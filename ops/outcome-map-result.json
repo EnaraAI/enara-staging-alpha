@@ -1,1028 +1,834 @@
 {
-  "at": "2026-12-18T19:04:16.676Z",
+  "at": "2026-12-18T20:57:05.183Z",
   "results": [
     {
-      "route": "outcome-map/run",
-      "body": {
-        "dryRun": false,
-        "useAi": true,
-        "gradeBands": true
-      },
-      "status": 200,
-      "ms": 68826,
-      "result": {
-        "enabled": true,
-        "dryRun": false,
-        "useAi": true,
-        "thresholds": {
-          "hi": 0.88,
-          "margin": 0.03,
-          "twoGap": 0.01,
-          "lo": 0.78
-        },
-        "gradeBands": true,
-        "objectivesSeen": 115,
-        "keys": 13,
-        "evaluated": 13,
-        "skipped": {
-          "not_saudi": 54,
-          "grade_not_in_nafs": 9,
-          "no_grade": 12,
-          "subject_not_in_nafs": 24
-        },
-        "appliedByEmbedding": 2,
-        "twoOutcomeLinks": 2,
-        "unclear": 11,
-        "noCloseOutcome": 0,
-        "sentToAi": 11,
-        "appliedByAi": 4,
-        "aiNoLink": {
-          "no_fitting_outcome": 6,
-          "low_confidence": 1
-        },
-        "notSentBudget": 0,
-        "ai": {
-          "capUsd": 1,
-          "spentBeforeUsd": 0,
-          "wouldSend": 11,
-          "estimatedAllUsd": 0.009998,
-          "estimatedWithinCapUsd": 0.009998,
-          "actualUsd": 0.004336,
-          "status": "ran"
-        },
-        "linksWritten": 8,
-        "distribution": {
-          "n": 13,
-          "top1": {
-            "min": 0.818,
-            "p10": 0.829,
-            "p25": 0.832,
-            "median": 0.873,
-            "p75": 0.891,
-            "p90": 0.893,
-            "max": 0.909
-          },
-          "margin": {
-            "min": 0.001,
-            "p10": 0.001,
-            "p25": 0.002,
-            "median": 0.007,
-            "p75": 0.011,
-            "p90": 0.016,
-            "max": 0.018
-          },
-          "histogramTop1": {
-            "0.80-0.82": 1,
-            "0.82-0.84": 3,
-            "0.84-0.86": 1,
-            "0.86-0.88": 3,
-            "0.88-0.90": 4,
-            "0.90-0.92": 1
-          }
-        }
-      }
-    },
-    {
-      "route": "outcome-map/report",
+      "route": "outcome-map/objectives",
       "body": null,
       "status": 200,
-      "ms": 344,
+      "ms": 1317,
       "result": {
-        "framework": "nafs2026",
-        "links": {
-          "total": 8,
-          "keys": 6,
-          "byMethod": {
-            "embedding": 4,
-            "ai": 4
-          },
-          "byStatus": {
-            "active": 8
-          },
-          "bySubject": {
-            "math": 6,
-            "reading": 1,
-            "science": 1
-          },
-          "byGrade": {
-            "9": 8
-          }
+        "total": 216,
+        "byStatus": {
+          "approved": 115,
+          "archived": 6,
+          "draft": 95
         },
-        "decisions": {
-          "total": 13,
-          "byResult": {
-            "linked:embedding": 2,
-            "linked:ai": 4,
-            "no_link:ai": 7
-          },
-          "noLinkReasons": {
-            "no_fitting_outcome": 6,
-            "low_confidence": 1
-          }
+        "byOrigin": {
+          "teacher": 121,
+          "seed": 95
         },
-        "aiSpentUsd": 0.004336,
-        "aiCapUsd": 1,
-        "coverage": {
-          "outcomes": 149,
-          "covered": 6,
-          "perOutcome": [
-            {
-              "code": "3-2-1-1-1",
-              "subject": "reading",
-              "grade": 3,
-              "links": 0
-            },
-            {
-              "code": "3-2-1-1-2",
-              "subject": "reading",
-              "grade": 3,
-              "links": 0
-            },
-            {
-              "code": "3-2-1-1-3",
-              "subject": "reading",
-              "grade": 3,
-              "links": 0
-            },
-            {
-              "code": "6-2-1-1-1",
-              "subject": "reading",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-2-1-1-2",
-              "subject": "reading",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-2-1-1-3",
-              "subject": "reading",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "9-2-1-1-1",
-              "subject": "reading",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-2-1-1-2",
-              "subject": "reading",
-              "grade": 9,
-              "links": 1
-            },
-            {
-              "code": "9-2-1-1-3",
-              "subject": "reading",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "3-4-1-1-1",
-              "subject": "math",
-              "grade": 3,
-              "links": 0
-            },
-            {
-              "code": "3-4-1-1-2",
-              "subject": "math",
-              "grade": 3,
-              "links": 0
-            },
-            {
-              "code": "3-4-1-2-1",
-              "subject": "math",
-              "grade": 3,
-              "links": 0
-            },
-            {
-              "code": "3-4-1-2-2",
-              "subject": "math",
-              "grade": 3,
-              "links": 0
-            },
-            {
-              "code": "3-4-2-1-1",
-              "subject": "math",
-              "grade": 3,
-              "links": 0
-            },
-            {
-              "code": "3-4-2-2-1",
-              "subject": "math",
-              "grade": 3,
-              "links": 0
-            },
-            {
-              "code": "3-4-2-2-2",
-              "subject": "math",
-              "grade": 3,
-              "links": 0
-            },
-            {
-              "code": "3-4-3-1-1",
-              "subject": "math",
-              "grade": 3,
-              "links": 0
-            },
-            {
-              "code": "3-4-3-2-1",
-              "subject": "math",
-              "grade": 3,
-              "links": 0
-            },
-            {
-              "code": "3-4-3-2-2",
-              "subject": "math",
-              "grade": 3,
-              "links": 0
-            },
-            {
-              "code": "3-4-3-2-3",
-              "subject": "math",
-              "grade": 3,
-              "links": 0
-            },
-            {
-              "code": "3-4-3-2-4",
-              "subject": "math",
-              "grade": 3,
-              "links": 0
-            },
-            {
-              "code": "3-4-4-1-1",
-              "subject": "math",
-              "grade": 3,
-              "links": 0
-            },
-            {
-              "code": "6-4-1-1-1",
-              "subject": "math",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-4-1-1-2",
-              "subject": "math",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-4-1-1-3",
-              "subject": "math",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-4-1-2-1",
-              "subject": "math",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-4-1-2-2",
-              "subject": "math",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-4-1-2-3",
-              "subject": "math",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-4-1-2-4",
-              "subject": "math",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-4-1-2-5",
-              "subject": "math",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-4-1-2-6",
-              "subject": "math",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-4-1-2-7",
-              "subject": "math",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-4-2-1-1",
-              "subject": "math",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-4-2-2-1",
-              "subject": "math",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-4-3-1-1",
-              "subject": "math",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-4-3-1-2",
-              "subject": "math",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-4-3-2-1",
-              "subject": "math",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-4-3-3-1",
-              "subject": "math",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-4-3-3-2",
-              "subject": "math",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-4-3-3-3",
-              "subject": "math",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-4-4-1-1",
-              "subject": "math",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-4-4-2-1",
-              "subject": "math",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-4-4-3-1",
-              "subject": "math",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "9-4-1-1-1",
-              "subject": "math",
-              "grade": 9,
-              "links": 2
-            },
-            {
-              "code": "9-4-1-1-2",
-              "subject": "math",
-              "grade": 9,
-              "links": 1
-            },
-            {
-              "code": "9-4-1-2-1",
-              "subject": "math",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-4-1-2-2",
-              "subject": "math",
-              "grade": 9,
-              "links": 2
-            },
-            {
-              "code": "9-4-1-2-3",
-              "subject": "math",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-4-2-1-1",
-              "subject": "math",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-4-2-1-2",
-              "subject": "math",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-4-2-2-1",
-              "subject": "math",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-4-2-2-2",
-              "subject": "math",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-4-2-2-3",
-              "subject": "math",
-              "grade": 9,
-              "links": 1
-            },
-            {
-              "code": "9-4-2-2-4",
-              "subject": "math",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-4-2-2-5",
-              "subject": "math",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-4-3-1-1",
-              "subject": "math",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-4-3-1-2",
-              "subject": "math",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-4-3-1-3",
-              "subject": "math",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-4-3-1-4",
-              "subject": "math",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-4-3-1-5",
-              "subject": "math",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-4-3-2-1",
-              "subject": "math",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-4-3-2-2",
-              "subject": "math",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-4-3-3-1",
-              "subject": "math",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-4-3-3-2",
-              "subject": "math",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-4-3-3-3",
-              "subject": "math",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-4-4-1-1",
-              "subject": "math",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-4-4-2-1",
-              "subject": "math",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-4-4-3-1",
-              "subject": "math",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "6-5-1-1-1",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-1-1-2",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-1-1-3",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-1-1-4",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-1-2-1",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-1-3-1",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-1-3-2",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-1-3-3",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-1-3-4",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-1-3-5",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-1-4-1",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-2-1-1",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-2-1-2",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-2-1-3",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-2-1-4",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-2-2-1",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-2-2-2",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-2-2-3",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-2-3-1",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-2-3-2",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-2-4-1",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-2-4-2",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-2-5-1",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-2-5-2",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-3-1-1",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-3-1-2",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-3-1-3",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-3-1-4",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-3-2-1",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-3-2-2",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-3-2-3",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-3-2-4",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "6-5-3-2-5",
-              "subject": "science",
-              "grade": 6,
-              "links": 0
-            },
-            {
-              "code": "9-5-1-1-1",
-              "subject": "science",
-              "grade": 9,
-              "links": 1
-            },
-            {
-              "code": "9-5-1-1-2",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-1-1-3",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-1-2-1",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-1-3-1",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-1-3-2",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-1-3-3",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-1-3-4",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-1-3-5",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-1-3-6",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-1-4-1",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-1-4-2",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-1-1",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-1-2",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-1-3",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-1-4",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-1-5",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-1-6",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-1-7",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-1-8",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-2-1",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-2-2",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-2-3",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-2-4",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-2-5",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-2-6",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-3-1",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-3-2",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-3-3",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-3-4",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-4-1",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-4-2",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-4-3",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-4-4",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-4-5",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-5-1",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-2-5-2",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-3-1-1",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-3-1-2",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-3-2-1",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-3-2-2",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-3-2-3",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-3-2-4",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-3-2-5",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-3-2-6",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-3-2-7",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-3-3-1",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
-            },
-            {
-              "code": "9-5-3-3-2",
-              "subject": "science",
-              "grade": 9,
-              "links": 0
+        "groups": [
+          {
+            "institutionId": "ENARA-SHARED",
+            "school": null,
+            "country": null,
+            "curriculumId": "seed:cefr:A1:english",
+            "curriculum": null,
+            "course": null,
+            "level": "A1",
+            "curriculumKey": "cefr",
+            "subjectKey": "english",
+            "origin": "seed",
+            "language": "en",
+            "status": "draft",
+            "n": 49,
+            "scope": {
+              "not_saudi": 49
             }
-          ]
-        },
-        "itemFlags": []
+          },
+          {
+            "institutionId": "ENARA-SHARED",
+            "school": null,
+            "country": null,
+            "curriculumId": "seed:cefr:A2:english",
+            "curriculum": null,
+            "course": null,
+            "level": "A2",
+            "curriculumKey": "cefr",
+            "subjectKey": "english",
+            "origin": "seed",
+            "language": "en",
+            "status": "draft",
+            "n": 46,
+            "scope": {
+              "not_saudi": 46
+            }
+          },
+          {
+            "institutionId": "SA-RIYADH-DEMO",
+            "school": "مدارس الرياض الأهلية (تجريبية)",
+            "country": "SA",
+            "curriculumId": "CUR-SA-ENG7S2",
+            "curriculum": "English: SuperGoal 1 (Semester 2)",
+            "course": "English",
+            "level": "الصف الأول المتوسط",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "archived",
+            "n": 5,
+            "scope": {
+              "subject_not_in_nafs": 5
+            }
+          },
+          {
+            "institutionId": "SA-RIYADH-DEMO",
+            "school": "مدارس الرياض الأهلية (تجريبية)",
+            "country": "SA",
+            "curriculumId": "CUR-SA-MATH",
+            "curriculum": "الرياضيات",
+            "course": "الرياضيات",
+            "level": "الصف الأول المتوسط",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "ar",
+            "status": "approved",
+            "n": 4,
+            "scope": {
+              "nafs:math:g9": 4
+            }
+          },
+          {
+            "institutionId": "SA-RIYADH-DEMO",
+            "school": "مدارس الرياض الأهلية (تجريبية)",
+            "country": "SA",
+            "curriculumId": "CUR-SA-SCI",
+            "curriculum": "العلوم",
+            "course": "العلوم",
+            "level": "الصف الأول المتوسط",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "ar",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "nafs:science:g9": 3
+            }
+          },
+          {
+            "institutionId": "SA-RIYADH-DEMO",
+            "school": "مدارس الرياض الأهلية (تجريبية)",
+            "country": "SA",
+            "curriculumId": "CUR-SA-ARB",
+            "curriculum": "لغتي الخالدة",
+            "course": "لغتي الخالدة",
+            "level": "الصف الأول المتوسط",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "ar",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "nafs:reading:g9": 3
+            }
+          },
+          {
+            "institutionId": "SCH-NVIS",
+            "school": "Nile Valley International School",
+            "country": "EG",
+            "curriculumId": "CUR-NVIS-ENG",
+            "curriculum": "English",
+            "course": "English",
+            "level": "A2",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "not_saudi": 3
+            }
+          },
+          {
+            "institutionId": "SCH-NVIS",
+            "school": "Nile Valley International School",
+            "country": "EG",
+            "curriculumId": "CUR-NVIS-MATH",
+            "curriculum": "Mathematics",
+            "course": "Mathematics",
+            "level": "Grade",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "not_saudi": 3
+            }
+          },
+          {
+            "institutionId": "SCH-NVIS",
+            "school": "Nile Valley International School",
+            "country": "EG",
+            "curriculumId": "CUR-NVIS-ARB",
+            "curriculum": "اللغة العربية",
+            "course": "اللغة العربية",
+            "level": "Grade",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "ar",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "not_saudi": 3
+            }
+          },
+          {
+            "institutionId": "SCH-NVIS",
+            "school": "Nile Valley International School",
+            "country": "EG",
+            "curriculumId": "CUR-NVIS-SCI",
+            "curriculum": "Science",
+            "course": "Science",
+            "level": "Grade",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "not_saudi": 3
+            }
+          },
+          {
+            "institutionId": "SCH-NOUR",
+            "school": "Al Nour Language School",
+            "country": "EG",
+            "curriculumId": "CUR-NOUR-ARB",
+            "curriculum": "اللغة العربية",
+            "course": "اللغة العربية",
+            "level": "Grade 2",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "ar",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "not_saudi": 3
+            }
+          },
+          {
+            "institutionId": "SCH-NOUR",
+            "school": "Al Nour Language School",
+            "country": "EG",
+            "curriculumId": "CUR-NOUR-SCI",
+            "curriculum": "Science",
+            "course": "Science",
+            "level": "Grade 2",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "not_saudi": 3
+            }
+          },
+          {
+            "institutionId": "SCH-NOUR",
+            "school": "Al Nour Language School",
+            "country": "EG",
+            "curriculumId": "CUR-NOUR-ENG",
+            "curriculum": "English",
+            "course": "English",
+            "level": "A2",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "not_saudi": 3
+            }
+          },
+          {
+            "institutionId": "SCH-NOUR",
+            "school": "Al Nour Language School",
+            "country": "EG",
+            "curriculumId": "CUR-NOUR-MATH",
+            "curriculum": "Mathematics",
+            "course": "Mathematics",
+            "level": "Grade 2",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "not_saudi": 3
+            }
+          },
+          {
+            "institutionId": "SCH-RLC",
+            "school": "Riverside Language Centre",
+            "country": "EG",
+            "curriculumId": "CUR-RLC-ENG",
+            "curriculum": "English",
+            "course": "English",
+            "level": "B1",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "not_saudi": 3
+            }
+          },
+          {
+            "institutionId": "SCH-GHA",
+            "school": "Green Hills Academy",
+            "country": "EG",
+            "curriculumId": "CUR-GHA-ENG",
+            "curriculum": "English",
+            "course": "English",
+            "level": "A2",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "not_saudi": 3
+            }
+          },
+          {
+            "institutionId": "SCH-GHA",
+            "school": "Green Hills Academy",
+            "country": "EG",
+            "curriculumId": "CUR-GHA-MATH",
+            "curriculum": "Mathematics",
+            "course": "Mathematics",
+            "level": "Grade",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "not_saudi": 3
+            }
+          },
+          {
+            "institutionId": "SCH-ANIS",
+            "school": "Al Nour International School",
+            "country": "EG",
+            "curriculumId": "CUR-ANIS-ARB",
+            "curriculum": "اللغة العربية",
+            "course": "اللغة العربية",
+            "level": "Grade",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "ar",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "not_saudi": 3
+            }
+          },
+          {
+            "institutionId": "SCH-ANIS",
+            "school": "Al Nour International School",
+            "country": "EG",
+            "curriculumId": "CUR-ANIS-MATH",
+            "curriculum": "Mathematics",
+            "course": "Mathematics",
+            "level": "Grade",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "not_saudi": 3
+            }
+          },
+          {
+            "institutionId": "SCH-ANIS",
+            "school": "Al Nour International School",
+            "country": "EG",
+            "curriculumId": "CUR-ANIS-ENG",
+            "curriculum": "English",
+            "course": "English",
+            "level": "A2",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "not_saudi": 3
+            }
+          },
+          {
+            "institutionId": "SCH-ANIS",
+            "school": "Al Nour International School",
+            "country": "EG",
+            "curriculumId": "CUR-ANIS-SCI",
+            "curriculum": "Science",
+            "course": "Science",
+            "level": "Grade",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "not_saudi": 3
+            }
+          },
+          {
+            "institutionId": "SCH-ANIS",
+            "school": "Al Nour International School",
+            "country": "EG",
+            "curriculumId": "CUR-ANIS-SOC",
+            "curriculum": "Social Studies",
+            "course": "Social Studies",
+            "level": "Grade",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "not_saudi": 3
+            }
+          },
+          {
+            "institutionId": "SA-JEDDAH-WAAD",
+            "school": "مدارس أكاديمية وعد (تجريبية)",
+            "country": "SA",
+            "curriculumId": "CUR-WA-ENG",
+            "curriculum": "English Language Arts",
+            "course": "English Language Arts",
+            "level": "Grade 7",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "subject_not_in_nafs": 3
+            }
+          },
+          {
+            "institutionId": "SA-JEDDAH-WAAD",
+            "school": "مدارس أكاديمية وعد (تجريبية)",
+            "country": "SA",
+            "curriculumId": "CUR-WA-SCI",
+            "curriculum": "Science",
+            "course": "Science",
+            "level": "Grade 7",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "subject_not_in_nafs": 3
+            }
+          },
+          {
+            "institutionId": "SA-JEDDAH-WAAD",
+            "school": "مدارس أكاديمية وعد (تجريبية)",
+            "country": "SA",
+            "curriculumId": "CUR-WA-MATH",
+            "curriculum": "Mathematics",
+            "course": "Mathematics",
+            "level": "Grade 7",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "subject_not_in_nafs": 3
+            }
+          },
+          {
+            "institutionId": "SA-JEDDAH-WAAD",
+            "school": "مدارس أكاديمية وعد (تجريبية)",
+            "country": "SA",
+            "curriculumId": "CUR-WA-ARB",
+            "curriculum": "لغتي",
+            "course": "لغتي",
+            "level": "Grade 7",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "ar",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "nafs:reading:g9": 3
+            }
+          },
+          {
+            "institutionId": "SA-JEDDAH-WAAD",
+            "school": "مدارس أكاديمية وعد (تجريبية)",
+            "country": "SA",
+            "curriculumId": "CUR-WA-AP",
+            "curriculum": "AP Biology",
+            "course": "AP Biology",
+            "level": "Grade 11",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "grade_not_in_nafs": 3
+            }
+          },
+          {
+            "institutionId": "SA-JEDDAH-WAAD",
+            "school": "مدارس أكاديمية وعد (تجريبية)",
+            "country": "SA",
+            "curriculumId": "CUR-WA-IGCSE",
+            "curriculum": "Cambridge IGCSE Physics",
+            "course": "Cambridge IGCSE Physics",
+            "level": "Year 11",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "grade_not_in_nafs": 3
+            }
+          },
+          {
+            "institutionId": "SA-JEDDAH-WAAD",
+            "school": "مدارس أكاديمية وعد (تجريبية)",
+            "country": "SA",
+            "curriculumId": "CUR-WA-ISL",
+            "curriculum": "الدراسات الإسلامية",
+            "course": "الدراسات الإسلامية",
+            "level": "Grade 7",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "ar",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "subject_not_in_nafs": 3
+            }
+          },
+          {
+            "institutionId": "SA-JEDDAH-WAAD",
+            "school": "مدارس أكاديمية وعد (تجريبية)",
+            "country": "SA",
+            "curriculumId": "CUR-WA-SOC",
+            "curriculum": "الدراسات الاجتماعية",
+            "course": "الدراسات الاجتماعية",
+            "level": "Grade 7",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "ar",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "subject_not_in_nafs": 3
+            }
+          },
+          {
+            "institutionId": "SA-JEDDAH-WAAD",
+            "school": "مدارس أكاديمية وعد (تجريبية)",
+            "country": "SA",
+            "curriculumId": "CUR-WA-ENGK",
+            "curriculum": "English",
+            "course": "English",
+            "level": "KG–Grade 2",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "subject_not_in_nafs": 3
+            }
+          },
+          {
+            "institutionId": "SA-JEDDAH-WAAD",
+            "school": "مدارس أكاديمية وعد (تجريبية)",
+            "country": "SA",
+            "curriculumId": "CUR-WA-MATHK",
+            "curriculum": "Mathematics",
+            "course": "Mathematics",
+            "level": "KG–Grade 2",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "subject_not_in_nafs": 3
+            }
+          },
+          {
+            "institutionId": "SA-JEDDAH-WAAD",
+            "school": "مدارس أكاديمية وعد (تجريبية)",
+            "country": "SA",
+            "curriculumId": "CUR-WA-ARBK",
+            "curriculum": "لغتي",
+            "course": "لغتي",
+            "level": "KG–Grade 2",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "ar",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "nafs:reading:g3": 3
+            }
+          },
+          {
+            "institutionId": "SA-JEDDAH-WAAD",
+            "school": "مدارس أكاديمية وعد (تجريبية)",
+            "country": "SA",
+            "curriculumId": "CUR-WA-ISLK",
+            "curriculum": "الدراسات الإسلامية",
+            "course": "الدراسات الإسلامية",
+            "level": "KG–Grade 2",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "ar",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "subject_not_in_nafs": 3
+            }
+          },
+          {
+            "institutionId": "SA-JEDDAH-WAAD",
+            "school": "مدارس أكاديمية وعد (تجريبية)",
+            "country": "SA",
+            "curriculumId": "CUR-WA-ENGH",
+            "curriculum": "English Language Arts",
+            "course": "English Language Arts",
+            "level": "Grades 10–12",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "no_grade": 3
+            }
+          },
+          {
+            "institutionId": "SA-JEDDAH-WAAD",
+            "school": "مدارس أكاديمية وعد (تجريبية)",
+            "country": "SA",
+            "curriculumId": "CUR-WA-ISLH",
+            "curriculum": "الدراسات الإسلامية",
+            "course": "الدراسات الإسلامية",
+            "level": "Grades 10–12",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "ar",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "no_grade": 3
+            }
+          },
+          {
+            "institutionId": "SA-JEDDAH-WAAD",
+            "school": "مدارس أكاديمية وعد (تجريبية)",
+            "country": "SA",
+            "curriculumId": "CUR-WA-ARBH",
+            "curriculum": "اللغة العربية",
+            "course": "اللغة العربية",
+            "level": "Grades 10–12",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "ar",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "no_grade": 3
+            }
+          },
+          {
+            "institutionId": "SA-JEDDAH-WAAD",
+            "school": "مدارس أكاديمية وعد (تجريبية)",
+            "country": "SA",
+            "curriculumId": "CUR-WA-MATHH",
+            "curriculum": "Mathematics",
+            "course": "Mathematics",
+            "level": "Grades 10–12",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "no_grade": 3
+            }
+          },
+          {
+            "institutionId": "SA-JEDDAH-WAAD",
+            "school": "مدارس أكاديمية وعد (تجريبية)",
+            "country": "SA",
+            "curriculumId": "CUR-WA-CHEM",
+            "curriculum": "Chemistry",
+            "course": "Chemistry",
+            "level": "Grade 12",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 3,
+            "scope": {
+              "grade_not_in_nafs": 3
+            }
+          },
+          {
+            "institutionId": "inst-408b12539ab1",
+            "school": "Gateway English",
+            "country": null,
+            "curriculumId": "CUR-YG7POG-9558",
+            "curriculum": "Connectivity Beginner 1",
+            "course": "Connectivity Beginner 1",
+            "level": "",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 2,
+            "scope": {
+              "not_saudi": 2
+            }
+          },
+          {
+            "institutionId": "inst-f1bc56916ed1",
+            "school": "P21C_Adaptive teaching live check (synthetic)",
+            "country": null,
+            "curriculumId": "CUR-QU1SS0-0242",
+            "curriculum": "P21C_Mathematics: Adding fractions",
+            "course": "P21C_Mathematics",
+            "level": "",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 1,
+            "scope": {
+              "not_saudi": 1
+            }
+          },
+          {
+            "institutionId": "inst-f1bc56916ed1",
+            "school": "P21C_Adaptive teaching live check (synthetic)",
+            "country": null,
+            "curriculumId": "CUR-LFX523-5633",
+            "curriculum": "P21C_History: The Industrial Revolution",
+            "course": "P21C_History",
+            "level": "",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 1,
+            "scope": {
+              "not_saudi": 1
+            }
+          },
+          {
+            "institutionId": "inst-f1bc56916ed1",
+            "school": "P21C_Adaptive teaching live check (synthetic)",
+            "country": null,
+            "curriculumId": "CUR-S149GO-0685",
+            "curriculum": "P21C_Biology: Photosynthesis",
+            "course": "P21C_Biology",
+            "level": "",
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 1,
+            "scope": {
+              "not_saudi": 1
+            }
+          },
+          {
+            "institutionId": "inst-49edb76fd531",
+            "school": "4Level1",
+            "country": null,
+            "curriculumId": "CUR-9IHZPX-1124",
+            "curriculum": null,
+            "course": null,
+            "level": null,
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "archived",
+            "n": 1,
+            "scope": {
+              "not_saudi": 1
+            }
+          },
+          {
+            "institutionId": "inst-49edb76fd531",
+            "school": "4Level1",
+            "country": null,
+            "curriculumId": "CUR-FU82QM-9898",
+            "curriculum": null,
+            "course": null,
+            "level": null,
+            "curriculumKey": null,
+            "subjectKey": null,
+            "origin": "teacher",
+            "language": "en",
+            "status": "approved",
+            "n": 1,
+            "scope": {
+              "not_saudi": 1
+            }
+          }
+        ]
       }
     }
   ]
