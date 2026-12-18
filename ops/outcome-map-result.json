@@ -1,31 +1,130 @@
 {
-  "at": "2026-12-18T19:01:26.374Z",
+  "at": "2026-12-18T19:04:16.676Z",
   "results": [
+    {
+      "route": "outcome-map/run",
+      "body": {
+        "dryRun": false,
+        "useAi": true,
+        "gradeBands": true
+      },
+      "status": 200,
+      "ms": 68826,
+      "result": {
+        "enabled": true,
+        "dryRun": false,
+        "useAi": true,
+        "thresholds": {
+          "hi": 0.88,
+          "margin": 0.03,
+          "twoGap": 0.01,
+          "lo": 0.78
+        },
+        "gradeBands": true,
+        "objectivesSeen": 115,
+        "keys": 13,
+        "evaluated": 13,
+        "skipped": {
+          "not_saudi": 54,
+          "grade_not_in_nafs": 9,
+          "no_grade": 12,
+          "subject_not_in_nafs": 24
+        },
+        "appliedByEmbedding": 2,
+        "twoOutcomeLinks": 2,
+        "unclear": 11,
+        "noCloseOutcome": 0,
+        "sentToAi": 11,
+        "appliedByAi": 4,
+        "aiNoLink": {
+          "no_fitting_outcome": 6,
+          "low_confidence": 1
+        },
+        "notSentBudget": 0,
+        "ai": {
+          "capUsd": 1,
+          "spentBeforeUsd": 0,
+          "wouldSend": 11,
+          "estimatedAllUsd": 0.009998,
+          "estimatedWithinCapUsd": 0.009998,
+          "actualUsd": 0.004336,
+          "status": "ran"
+        },
+        "linksWritten": 8,
+        "distribution": {
+          "n": 13,
+          "top1": {
+            "min": 0.818,
+            "p10": 0.829,
+            "p25": 0.832,
+            "median": 0.873,
+            "p75": 0.891,
+            "p90": 0.893,
+            "max": 0.909
+          },
+          "margin": {
+            "min": 0.001,
+            "p10": 0.001,
+            "p25": 0.002,
+            "median": 0.007,
+            "p75": 0.011,
+            "p90": 0.016,
+            "max": 0.018
+          },
+          "histogramTop1": {
+            "0.80-0.82": 1,
+            "0.82-0.84": 3,
+            "0.84-0.86": 1,
+            "0.86-0.88": 3,
+            "0.88-0.90": 4,
+            "0.90-0.92": 1
+          }
+        }
+      }
+    },
     {
       "route": "outcome-map/report",
       "body": null,
       "status": 200,
-      "ms": 879,
+      "ms": 344,
       "result": {
         "framework": "nafs2026",
         "links": {
-          "total": 0,
-          "keys": 0,
-          "byMethod": {},
-          "byStatus": {},
-          "bySubject": {},
-          "byGrade": {}
+          "total": 8,
+          "keys": 6,
+          "byMethod": {
+            "embedding": 4,
+            "ai": 4
+          },
+          "byStatus": {
+            "active": 8
+          },
+          "bySubject": {
+            "math": 6,
+            "reading": 1,
+            "science": 1
+          },
+          "byGrade": {
+            "9": 8
+          }
         },
         "decisions": {
-          "total": 0,
-          "byResult": {},
-          "noLinkReasons": {}
+          "total": 13,
+          "byResult": {
+            "linked:embedding": 2,
+            "linked:ai": 4,
+            "no_link:ai": 7
+          },
+          "noLinkReasons": {
+            "no_fitting_outcome": 6,
+            "low_confidence": 1
+          }
         },
-        "aiSpentUsd": 0,
+        "aiSpentUsd": 0.004336,
         "aiCapUsd": 1,
         "coverage": {
           "outcomes": 149,
-          "covered": 0,
+          "covered": 6,
           "perOutcome": [
             {
               "code": "3-2-1-1-1",
@@ -73,7 +172,7 @@
               "code": "9-2-1-1-2",
               "subject": "reading",
               "grade": 9,
-              "links": 0
+              "links": 1
             },
             {
               "code": "9-2-1-1-3",
@@ -289,13 +388,13 @@
               "code": "9-4-1-1-1",
               "subject": "math",
               "grade": 9,
-              "links": 0
+              "links": 2
             },
             {
               "code": "9-4-1-1-2",
               "subject": "math",
               "grade": 9,
-              "links": 0
+              "links": 1
             },
             {
               "code": "9-4-1-2-1",
@@ -307,7 +406,7 @@
               "code": "9-4-1-2-2",
               "subject": "math",
               "grade": 9,
-              "links": 0
+              "links": 2
             },
             {
               "code": "9-4-1-2-3",
@@ -343,7 +442,7 @@
               "code": "9-4-2-2-3",
               "subject": "math",
               "grade": 9,
-              "links": 0
+              "links": 1
             },
             {
               "code": "9-4-2-2-4",
@@ -637,7 +736,7 @@
               "code": "9-5-1-1-1",
               "subject": "science",
               "grade": 9,
-              "links": 0
+              "links": 1
             },
             {
               "code": "9-5-1-1-2",
@@ -924,128 +1023,6 @@
           ]
         },
         "itemFlags": []
-      }
-    },
-    {
-      "route": "outcome-map/run",
-      "body": {
-        "dryRun": true,
-        "useAi": true,
-        "gradeBands": true
-      },
-      "status": 200,
-      "ms": 16921,
-      "result": {
-        "enabled": true,
-        "dryRun": true,
-        "useAi": true,
-        "thresholds": {
-          "hi": 0.88,
-          "margin": 0.03,
-          "twoGap": 0.01,
-          "lo": 0.78
-        },
-        "gradeBands": true,
-        "objectivesSeen": 115,
-        "keys": 13,
-        "evaluated": 13,
-        "skipped": {
-          "not_saudi": 54,
-          "grade_not_in_nafs": 9,
-          "no_grade": 12,
-          "subject_not_in_nafs": 24
-        },
-        "appliedByEmbedding": 2,
-        "twoOutcomeLinks": 2,
-        "unclear": 11,
-        "noCloseOutcome": 0,
-        "sentToAi": 0,
-        "appliedByAi": 0,
-        "aiNoLink": {},
-        "notSentBudget": 0,
-        "ai": {
-          "capUsd": 1,
-          "spentBeforeUsd": 0,
-          "wouldSend": 11,
-          "estimatedAllUsd": 0.009998,
-          "estimatedWithinCapUsd": 0.009998,
-          "actualUsd": 0,
-          "status": "dry_run_not_called"
-        },
-        "linksWritten": 0,
-        "distribution": {
-          "n": 13,
-          "top1": {
-            "min": 0.818,
-            "p10": 0.829,
-            "p25": 0.832,
-            "median": 0.873,
-            "p75": 0.891,
-            "p90": 0.893,
-            "max": 0.909
-          },
-          "margin": {
-            "min": 0.001,
-            "p10": 0.001,
-            "p25": 0.002,
-            "median": 0.007,
-            "p75": 0.011,
-            "p90": 0.016,
-            "max": 0.018
-          },
-          "histogramTop1": {
-            "0.80-0.82": 1,
-            "0.82-0.84": 3,
-            "0.84-0.86": 1,
-            "0.86-0.88": 3,
-            "0.88-0.90": 4,
-            "0.90-0.92": 1
-          }
-        }
-      }
-    },
-    {
-      "route": "outcome-map/qmatrix",
-      "body": {
-        "dryRun": true
-      },
-      "status": 200,
-      "ms": 25977,
-      "result": {
-        "dryRun": true,
-        "minAnswers": 30,
-        "assessments": 129,
-        "links": 489,
-        "judged": 0,
-        "notJudged": {
-          "too_few_answers": 489,
-          "too_few_per_group": 0
-        },
-        "flagged": {
-          "masters_fail": 0,
-          "no_mastery_gap": 0
-        },
-        "cleared": 0,
-        "sample": []
-      }
-    },
-    {
-      "route": "method-bandit/report",
-      "body": null,
-      "status": 200,
-      "ms": 784,
-      "result": {
-        "institutionId": "all",
-        "logs": 0,
-        "agreementRate": null,
-        "armSpread": {
-          "bandit": {},
-          "rules": {}
-        },
-        "logsPerRule": {},
-        "rewardStatus": {},
-        "meanRewardPerArm": {},
-        "perSchool": []
       }
     }
   ]
