@@ -36,7 +36,7 @@ export async function runSelfEvolve(opts: { jobs?: SelfEvolveJob[]; institutionI
 /** Counts and rates only (no learner ids): what each loop has collected so far. */
 export async function selfEvolveReport(p: { institutionId?: string } = {}) {
   const school = p.institutionId ? { institutionId: p.institutionId } : {};
-  const [labels, items, measured, flagged, pooledItems, patterns, pooledPatterns, events, worked, runs, calibGroups, calibActive, cards, approvedCards] = await Promise.all([
+  const [labels, items, measured, flagged, pooledItems, patterns, pooledPatterns, events, worked, runs, calibGroups, calibActive, cards, approvedCards, publishedCards, stoppedCards] = await Promise.all([
     labelReport(p),
     ItemCalibration.countDocuments({ scope: 'school', ...school }),
     ItemCalibration.countDocuments({ scope: 'school', measured: true, ...school }),
@@ -49,8 +49,10 @@ export async function selfEvolveReport(p: { institutionId?: string } = {}) {
     SelfEvolveRun.find({}).select('job lastRunAt lastResult').lean(),
     MishkatCalibration.countDocuments(school),
     MishkatCalibration.countDocuments({ ...school, active: true }),
-    ExplanationCard.countDocuments({ status: 'suggested' }),
+    ExplanationCard.countDocuments({ status: { $in: ['suggested', 'published'] } }),
     ExplanationCard.countDocuments({ status: 'suggested', ...(p.institutionId ? { approvedSchools: p.institutionId } : { 'approvedSchools.0': { $exists: true } }) }),
+    ExplanationCard.countDocuments({ status: 'published' }),
+    ExplanationCard.countDocuments({ status: { $in: ['suggested', 'published'] }, ...(p.institutionId ? { stoppedSchools: p.institutionId } : { 'stoppedSchools.0': { $exists: true } }) }),
   ]);
   return {
     switches: { mishkatLabels: mishkatLabelsOn(), itemCalibration: itemCalibrationOn(), mistakePatterns: mistakePatternsOn(), explainCards: explainCardsOn(), mishkatCalib: mishkatCalibOn(), explainReuse: explainReuseOn() },
@@ -59,7 +61,7 @@ export async function selfEvolveReport(p: { institutionId?: string } = {}) {
     itemCalibration: { schoolItems: items, measured, flagged, pooledItems },
     mistakePatterns: { schoolRows: patterns, pooledActionable: pooledPatterns },
     explainEvents: { events, worked, workedRate: events ? Math.round((worked / events) * 1000) / 1000 : null },
-    explainCards: { cards, approved: approvedCards },
+    explainCards: { cards, published: publishedCards, approved: approvedCards, stopped: stoppedCards },
     lastRuns: Object.fromEntries(runs.map((r) => [r.job, { at: r.lastRunAt, result: r.lastResult }])),
   };
 }

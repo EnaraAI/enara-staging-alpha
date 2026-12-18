@@ -273,12 +273,15 @@ export const SelfEvolveRun: Model<ISelfEvolveRun> = (models.SelfEvolveRun as Mod
 
 // ------------------------------------------------------------------------------------------------ loop 3: explanation cards
 // explanation_cards   A general explanation for one objective (shared key) and one mistake, rewritten from tutor replies that worked
-//                     (no learner words, names or session details), checked by a judge, and used in a school only after a teacher
-//                     there approved it (approvedSchools). Retired when it stops beating a fresh explanation, or by a teacher.
+//                     (no learner words, names or session details) and checked by an AI review (correct, teaches rather than gives the
+//                     answer). Published (offered in every school that teaches the objective) once that check passed and the replies it
+//                     came from worked for enough learners; until then 'suggested', offered only where a teacher turned it on
+//                     (approvedSchools). A teacher can stop any card in their school at any time (stoppedSchools). Retired for every
+//                     school when it stops beating a fresh explanation.
 // explain_offers      Which arm a session got for one objective (a card, or 'fresh'), so the next explanation outcome credits it.
 //                     Erased with the student.
 // explain_arm_stats   Summed rewards per objective key and arm (card id or 'fresh'): S += r, F += 1 - r, r = (1 + y - pHat) / 2.
-export const CARD_STATUSES = ['suggested', 'retired'] as const;
+export const CARD_STATUSES = ['suggested', 'published', 'retired'] as const;
 export interface IExplanationCard {
   id: string;
   objectiveKey: string;
@@ -290,10 +293,16 @@ export interface IExplanationCard {
   /** How many replies that worked the card was written from, and their success rate against the expected rate. */
   sourceEvents: number;
   sourceLift: number;
+  /** Distinct learners behind sourceEvents. */
+  sourceLearners?: number;
   judge: { pass: boolean; notes?: string };
   status: (typeof CARD_STATUSES)[number];
   approvedSchools: string[];
   approvals: { institutionId: string; by: string; at: Date }[];
+  /** Schools where a teacher stopped the card; it is never offered there (until a teacher there starts it again). */
+  stoppedSchools: string[];
+  stops: { institutionId: string; by: string; at: Date; action: 'stop' | 'start' }[];
+  publishedAt?: Date;
   retiredReason?: string;
   retiredAt?: Date;
   model?: string;
@@ -311,10 +320,14 @@ const cardSchema = new Schema<IExplanationCard>(
     text: { type: String, required: true, maxlength: 1500 },
     sourceEvents: { type: Number, required: true },
     sourceLift: { type: Number, required: true },
+    sourceLearners: Number,
     judge: { type: new Schema({ pass: Boolean, notes: String }, { _id: false }), required: true },
     status: { type: String, enum: CARD_STATUSES, default: 'suggested' },
     approvedSchools: { type: [String], default: [] },
     approvals: { type: [{ institutionId: String, by: String, at: Date, _id: false }], default: [] },
+    stoppedSchools: { type: [String], default: [] },
+    stops: { type: [{ institutionId: String, by: String, at: Date, action: String, _id: false }], default: [] },
+    publishedAt: Date,
     retiredReason: String,
     retiredAt: Date,
     model: String,
@@ -325,6 +338,7 @@ const cardSchema = new Schema<IExplanationCard>(
 );
 cardSchema.index({ objectiveKey: 1, errorCode: 1, status: 1 });
 cardSchema.index({ approvedSchools: 1, status: 1 });
+cardSchema.index({ objectiveKey: 1, status: 1 });
 export const ExplanationCard: Model<IExplanationCard> = (models.ExplanationCard as Model<IExplanationCard>) || model<IExplanationCard>('ExplanationCard', cardSchema);
 
 export interface IExplainOffer { sessionId: string; objectiveId: string; institutionId?: string; studentId: string; objectiveKey: string; arm: string; probs?: Record<string, number>; at: Date; settled?: boolean }

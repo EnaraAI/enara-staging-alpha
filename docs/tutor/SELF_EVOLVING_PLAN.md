@@ -261,11 +261,16 @@ E2E: scenario 88 (`e2e/tests/88-self-evolve-capture.spec.ts`).
 - Candidates (`services/selfEvolve/explainCards.ts`): per objective (shared key) and mistake, tutor replies to a wrong answer whose
   learners then got the next one right on their own more often than expected: 8+ events and a lift (mean of y minus expected) of 0.1+.
 - Cards (paid): a model rewrites the best 3 replies into one general card (no learner words, names or details; new examples), a second
-  call checks it; only cards that pass are kept (`explanation_cards`). `POST /self-evolve/explain-cards` is a dry run unless `capUsd`
+  call checks it (AI review: every statement correct, on the mistake, teaches rather than gives the answer, no personal detail); only
+  cards that pass are kept (`explanation_cards`, card-v2). `POST /self-evolve/explain-cards` is a dry run unless `capUsd`
   (at most $5; about $0.02 a card, an estimate). Not run yet: waits for Mohamed's yes with the amount.
-- Teachers: the Question bank page lists the cards for their school's objectives ("Explanations that worked"); Approve or Take out,
-  per school (`/api/self-evolve/cards`). A card reaches a school's tutor only after a teacher there approved it.
-- Tutor (explainReuse): in a session on that objective, Thompson sampling picks an approved card or "fresh" (today's tutor), logged in
+- Publishing (Mohamed's word, 18 Dec 2026, replacing teacher approval): a card that passed the AI review is **published**, offered in
+  every school that teaches the objective, once its source replies worked for 20+ events from 15+ learners with a lift of 0.15+.
+  Below that it stays **suggested** (used only where a teacher turns it on); the nightly job publishes it when the evidence grows.
+- Teachers: the Question bank page lists the cards for their school's objectives ("Explanations that worked"). A teacher can **Stop**
+  any card for their school at any time, and **Start** it again (`/api/self-evolve/cards/:id/stop|start`; approve/remove still work).
+- Tutor (explainReuse): in a session on that objective, Thompson sampling picks a card offered there or "fresh" (today's tutor), logged in
   `explain_offers`; a card goes into the tutor's learning-focus lines as a starting point to adapt. The nightly job credits the arm from
   the session's next explanation outcome (`explain_arm_stats`) and retires a card that does worse than fresh by 0.05 after 30 uses.
-- Inert today: no card exists until the paid step runs and a teacher approves one. E2E: scenario 90.
+- Inert today: no card exists until the paid step runs (about $0.02 a card; Mohamed hears the expected cost before any bulk run).
+  E2E: scenario 90.
