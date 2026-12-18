@@ -217,6 +217,8 @@ export interface ChatMessage {
   streaming?: boolean;
   // The reply's sources (meta.citations), shown on its [n] chips.
   citations?: { n: number; fileName?: string; page?: number | null; section?: string }[];
+  // Tutor reaction (Calm chat, 18 Dec 2026): on a tutor reply, the emoji it put on the learner's message just before (meta.reaction).
+  reaction?: string;
 }
 
 export interface ChatSession {

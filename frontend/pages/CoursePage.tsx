@@ -19,6 +19,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { SparkPageHeader } from '../components/spark/Cards';
 import { useUiDesign } from '../services/useUiDesign';
 import { MessageContent } from '../components/MessageContent';
+import { TutorThinking, TutorImage, TutorVisualFrame, TutorSuggestions, TutorReactionBadge, asTutorReaction, langOf } from '../components/tutor/TutorMotion';
 import {
   PlayCircle,
   Lock,
@@ -83,6 +84,7 @@ const toChatMessage = (m: any): ChatMessage => ({
   text: m.text || '',
   timestamp: m.timestamp ? new Date(m.timestamp) : new Date(),
   ...(Array.isArray(m.meta?.citations) ? { citations: m.meta.citations } : {}),
+  ...(asTutorReaction(m.meta?.reaction) ? { reaction: m.meta.reaction } : {}),
 });
 
 const errorMessage = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
@@ -117,6 +119,8 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
   ]);
   const [inputText, setInputText] = useState('');
   const [isTyping, setIsTyping] = useState(false);
+  // Calm chat: what the tutor is busy with while isTyping (a reply, or a picture).
+  const [typingKind, setTypingKind] = useState<'thinking' | 'drawing'>('thinking');
   const [tutorSessionId, setTutorSessionId] = useState<string | null>(null);
   const [isListening, setIsListening] = useState(false);
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
@@ -185,6 +189,7 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
     
     const userMsg: ChatMessage = { id: Date.now().toString(), role: 'user', text, timestamp: new Date() };
     setChatMessages(prev => [...prev, userMsg]);
+    setTypingKind('drawing');
     setIsTyping(true);
 
     // Drawn by the same diagram generator as the live call (no image service needed).
@@ -339,13 +344,14 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
     const userMsg: ChatMessage = { id: Date.now().toString(), role: 'user', text: textToSend, timestamp: new Date() };
     setChatMessages(prev => [...prev, userMsg]);
     setInputText('');
+    setTypingKind('thinking');
     setIsTyping(true);
 
     // The reply appears as the tutor writes it (streamed), in one message bubble.
     const replyId = (Date.now() + 1).toString();
-    const showReply = (text: string, streaming = false, citations?: ChatMessage['citations']) => {
+    const showReply = (text: string, streaming = false, citations?: ChatMessage['citations'], reaction?: string) => {
       setIsTyping(false);
-      const update = { text, streaming, ...(citations ? { citations } : {}) };
+      const update = { text, streaming, ...(citations ? { citations } : {}), ...(reaction ? { reaction } : {}) };
       setChatMessages(prev => prev.some(m => m.id === replyId)
         ? prev.map(m => (m.id === replyId ? { ...m, ...update } : m))
         : [...prev, { id: replyId, role: 'ai', timestamp: new Date(), ...update }]);
@@ -363,7 +369,7 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
         subject: selectedCourse?.subject,
         lessonTitle: selectedLesson?.title,
       }, (soFar) => showReply(soFar, true));
-      showReply(result.assistantMessage?.text || 'No response received.', false, Array.isArray(result.assistantMessage?.meta?.citations) ? result.assistantMessage.meta.citations : undefined);
+      showReply(result.assistantMessage?.text || 'No response received.', false, Array.isArray(result.assistantMessage?.meta?.citations) ? result.assistantMessage.meta.citations : undefined, asTutorReaction(result.assistantMessage?.meta?.reaction));
     } catch (err) {
       const message = errorMessage(err, 'The tutor is unavailable right now.');
       toast.error('AI Tutor error', message);
@@ -632,17 +638,22 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
       <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-3">
         {tutorView === 'chat' ? (
           <>
-            {chatMessages.map(msg => (
-              <div key={msg.id} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+            {chatMessages.map((msg, i) => {
+              // The tutor's reaction to this learner message rides on the reply that follows it.
+              const next = chatMessages[i + 1];
+              const reaction = msg.role === 'user' && next?.role === 'ai' && !next.streaming ? asTutorReaction(next.reaction) : undefined;
+              return (
+              <div key={msg.id} className={`tm-enter flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                 <div
-                  className={`max-w-[88%] rounded-lg px-3 py-2 text-sm ${
+                  className={`tm-rx-host max-w-[88%] rounded-lg px-3 py-2 text-sm ${
                     msg.role === 'user' ? 'bg-teal-600 text-white' : 'bg-slate-50 text-slate-800 border border-[#e5e7eb]'
                   }`}
+                  data-rx={reaction ? 'true' : undefined}
                 >
                   {msg.role === 'user' ? msg.text : <MessageContent text={msg.text} streaming={msg.streaming} citations={msg.citations} />}
                   {msg.visualHtml && (
                     <div className="mt-3 rounded-md overflow-hidden border border-[#e5e7eb] bg-white">
-                      <iframe srcDoc={msg.visualHtml} sandbox="" title="Lesson visual" className="w-full h-[420px] border-0" />
+                      <TutorVisualFrame html={msg.visualHtml} />
                       <button
                         type="button"
                         onClick={() => setLargeVisual(msg.visualHtml!)}
@@ -654,29 +665,27 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
                   )}
                   {msg.imageUrl && (
                     <div className="mt-3 rounded-md overflow-hidden border border-[#e5e7eb] bg-white">
-                      <img
-                        src={msg.imageUrl}
-                        alt={msg.imagePrompt || 'Visualization'}
-                        className="w-full h-auto object-cover"
-                        referrerPolicy="no-referrer"
-                      />
+                      <TutorImage src={msg.imageUrl} alt={msg.imagePrompt || 'Visualization'} />
                     </div>
                   )}
+                  {reaction && <TutorReactionBadge reaction={reaction} lang={langOf(msg.text)} />}
                 </div>
               </div>
-            ))}
+              );
+            })}
             {isTyping && (
-              <div className="flex justify-start" role="status">
-                <div className="bg-slate-50 border border-[#e5e7eb] rounded-lg px-3 py-2 flex items-center gap-2 text-xs text-slate-600">
-                  <span className="flex gap-1" aria-hidden="true">
-                    <span className="w-1.5 h-1.5 bg-teal-600 rounded-full animate-bounce" />
-                    <span className="w-1.5 h-1.5 bg-teal-600 rounded-full animate-bounce" style={{ animationDelay: '0.15s' }} />
-                    <span className="w-1.5 h-1.5 bg-teal-600 rounded-full animate-bounce" style={{ animationDelay: '0.3s' }} />
-                  </span>
-                  Tutor is thinking...
+              <div className="tm-enter flex justify-start">
+                <div className="bg-slate-50 border border-[#e5e7eb] rounded-lg px-3 py-2">
+                  <TutorThinking kind={typingKind} lang={langOf([...chatMessages].reverse().find(m => m.role === 'user')?.text)} />
                 </div>
               </div>
             )}
+            {(() => {
+              // Next-step chips under the tutor's latest finished reply (once the learner has asked something).
+              const last = chatMessages[chatMessages.length - 1];
+              if (isTyping || !last || last.role !== 'ai' || last.streaming || !chatMessages.some(m => m.role === 'user')) return null;
+              return <TutorSuggestions key={last.id} lang={langOf(last.text)} onPick={prompt => handleSendMessage(prompt)} />;
+            })()}
           </>
         ) : (
           <div className="space-y-2">

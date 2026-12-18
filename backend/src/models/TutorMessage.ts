@@ -54,6 +54,8 @@ export interface ITutorMessageDoc extends Document {
     repaired?: boolean;
     // injectionCheck: where text that tries to change the tutor's instructions was found.
     injection?: 'learner' | 'passage';
+    /** tutorReactions: the emoji the tutor put on the learner's message before this reply. */
+    reaction?: 'celebrate' | 'good_try' | 'idea' | 'think_again';
     practiceTurn?: { assessment: { verdict: string }; answeringCheck: boolean; objectiveId?: string; lessonId?: string; next?: string };
     // liveExpressive: the live avatar's cues for this reply and the verdict they followed (tags only).
     expressive?: { cues: string[]; verdict?: string; stuck?: boolean };
@@ -106,6 +108,7 @@ const tutorMessageDocSchema = new Schema<ITutorMessageDoc>(
       outOfScope: Boolean,
       repaired: Boolean,
       injection: { type: String, enum: ['learner', 'passage'] },
+      reaction: { type: String, enum: ['celebrate', 'good_try', 'idea', 'think_again'] },
       gestures: { type: [String], default: undefined },
       rolePlay: { type: { scene: String, phase: String, beat: Number, tries: Number, errs: { type: [String], default: undefined }, err: String, via: String, help: String, closing: Boolean, _id: false }, default: undefined },
       practiceTurn: {
