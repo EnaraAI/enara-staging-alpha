@@ -130,7 +130,7 @@ describe('Mishkat labels', () => {
   const ids = { institutionId: 'S1', studentId: 'st1', attemptId: 'at1', assessmentId: 'as1', teacherId: 't1' };
   const answer = {
     questionId: 'q1', grader: 'mishkat:mishkat7b-r3', points: 6, maxPoints: 10, mishkat: { version: 'r3' }, answerText: 'one two three four',
-    criteria: [{ code: 'content', points: 3, max: 5 }, { code: 'language', points: 3, max: 5 }],
+    criteria: [{ code: 'content', points: 3, max: 5, scoredBy: 'mishkat' }, { code: 'language', points: 3, max: 5, scoredBy: 'mishkat' }],
     criterionScores: [{ criterionId: 'content', levelId: 'l3', points: 3 }, { criterionId: 'language', levelId: 'l3', points: 3 }],
   };
   const question = { type: 'engine', engine: { type: 'essay', language: 'ar', domain: 'humanities' } };
@@ -139,6 +139,13 @@ describe('Mishkat labels', () => {
     expect(modelGraded({ grader: 'model:v3b' })).toBe(true);
     expect(modelGraded({ grader: 'teacher' })).toBe(false);
     expect(modelGraded({})).toBe(false);
+    // After the teacher scored it the grader reads 'teacher', but Mishkat's criteria are still there: a correction is still a label.
+    expect(modelGraded({ grader: 'teacher', mishkat: { version: 'r3' }, criteria: [{ scoredBy: 'mishkat' }] })).toBe(true);
+    expect(modelGraded({ grader: 'teacher', criteria: [{ scoredBy: 'code' }] })).toBe(false);
+  });
+  it('a correction after the teacher scored keeps the Mishkat grader name', () => {
+    const l = buildLabel({ answer: { ...answer, grader: 'teacher' }, after: { points: 8 }, stage: 'correction', ids, question, now: new Date() });
+    expect(l.grader).toBe('mishkat:r3');
   });
   it('keeping the model levels is a "kept" label', () => {
     const l = buildLabel({ answer, after: { points: 6, criterionScores: answer.criterionScores }, stage: 'review', ids, question, submittedAt: new Date(0), now: new Date(60_000) });

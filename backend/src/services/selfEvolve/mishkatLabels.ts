@@ -8,7 +8,7 @@ import { countWords, mishkatLabelsOn } from './keys';
 
 export const LABEL_VERSION = 'labels-v1';
 
-type Crit = { code: string; points: number; max?: number; rawPoints?: number };
+type Crit = { code: string; points: number; max?: number; rawPoints?: number; scoredBy?: string; rule?: string };
 type Lvl = { criterionId: string; levelId?: string; points: number };
 
 export interface LabelAnswer {
@@ -23,8 +23,22 @@ export interface LabelAnswer {
   studentAnswer?: unknown;
 }
 
-/** A model grade the label is about: Mishkat ('mishkat:...') or another model ('model:...'). */
-export const modelGraded = (a: { grader?: string | null }): boolean => typeof a.grader === 'string' && (a.grader.startsWith('mishkat:') || a.grader.startsWith('model:'));
+type GraderInfo = { grader?: string | null; mishkat?: { status?: string; version?: string } | null; criteria?: { scoredBy?: string; rule?: string }[] };
+
+/**
+ * The model behind an answer's engine grade: 'mishkat:<version>' or 'model:<name>', or null when no model graded it. Once a teacher
+ * has scored the answer its grader reads 'teacher', but the engine's own result (criteria, mishkat) stays on it, so a later
+ * correction still knows Mishkat graded it first.
+ */
+export function modelOf(a: GraderInfo): string | null {
+  if (typeof a.grader === 'string' && (a.grader.startsWith('mishkat:') || a.grader.startsWith('model:'))) return a.grader;
+  const byMishkat = (a.criteria ?? []).find((c) => c.scoredBy === 'mishkat');
+  if (byMishkat) return `mishkat:${a.mishkat?.version ?? byMishkat.rule ?? 'unknown'}`;
+  if ((a.criteria ?? []).some((c) => c.scoredBy === 'model')) return 'model:unknown';
+  return null;
+}
+/** A model grade the label is about: Mishkat or another model. */
+export const modelGraded = (a: GraderInfo): boolean => modelOf(a) !== null;
 
 const sameLevels = (a: ILabelCriterion[], b: ILabelCriterion[]): boolean => {
   if (!a.length || !b.length) return true;
@@ -72,7 +86,7 @@ export function buildLabel(p: {
     assessmentId: p.ids.assessmentId,
     ...(typeof p.ids.assessmentVersion === 'number' ? { assessmentVersion: p.ids.assessmentVersion } : {}),
     questionId: a.questionId,
-    grader: String(a.grader ?? ''),
+    grader: modelOf(a as GraderInfo) ?? String(a.grader ?? ''),
     ...(a.mishkat?.version ? { mishkatVersion: a.mishkat.version } : {}),
     ...(eng?.language ? { language: eng.language } : {}),
     ...(eng?.domain ? { domain: eng.domain } : {}),
