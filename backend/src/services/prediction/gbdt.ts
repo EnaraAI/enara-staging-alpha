@@ -42,8 +42,8 @@ export const GBDT_FEATURES = [
 ] as const;
 export const NF = GBDT_FEATURES.length;
 
-/** The per-assessment shared logit shift u ~ Normal(0, sigma^2) used when the model file has no rangeShift. PLACEHOLDER: not fitted.
- * It must be replaced by the value fitted offline on Eedi (the JSON's rangeShift, being added on the Eedi branch). */
+/** The per-assessment shared logit shift u ~ Normal(0, sigma^2) used only when the model file has no rangeShift (the shipped file has
+ * the fitted table: docs/tutor/EEDI_SIM_REPORT.md, Range fix). */
 export const DEFAULT_RANGE_SHIFT_SIGMA = 0.5;
 const SIGMA_MAX = 5;
 
@@ -75,6 +75,18 @@ export function parseRangeShift(rs: unknown): { sigma: number | null; buckets: R
   if (!rs || typeof rs !== 'object') return { sigma: null, buckets: [] };
   const o = rs as Record<string, unknown>;
   const sigma = okSigma(o.sigma) ? o.sigma : okSigma(o.value) ? o.value : null;
+  // The Eedi export (eediSim.ts fitRanges): historyBuckets [{ earlierAnswersMin, earlierAnswersMax }] with sigma.oneSitting[bucket]
+  // (an ENARA assessment is taken in one go) and pooledSigma.oneSitting.
+  if (Array.isArray(o.historyBuckets) && o.sigma && typeof o.sigma === 'object' && Array.isArray((o.sigma as Record<string, unknown>).oneSitting)) {
+    const sig = (o.sigma as { oneSitting: unknown[] }).oneSitting;
+    const out: RangeShiftBucket[] = [];
+    (o.historyBuckets as Record<string, unknown>[]).forEach((b, i) => {
+      if (!b || typeof b !== 'object' || !okSigma(sig[i])) return;
+      out.push({ sigma: sig[i] as number, ...(finite(b.earlierAnswersMin) ? { minAnswers: b.earlierAnswersMin } : {}), ...(finite(b.earlierAnswersMax) ? { maxAnswers: b.earlierAnswersMax } : {}) });
+    });
+    const pooled = (o.pooledSigma as Record<string, unknown> | undefined)?.oneSitting;
+    return { sigma: okSigma(pooled) ? pooled : null, buckets: out };
+  }
   const table = Array.isArray(o.byHistory) ? o.byHistory : Array.isArray(o.buckets) ? o.buckets : [];
   const buckets: RangeShiftBucket[] = [];
   for (const b of table as Record<string, unknown>[]) {

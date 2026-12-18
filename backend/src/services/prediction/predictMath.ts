@@ -458,6 +458,8 @@ export function predictScoreShift(items: ShiftItem[], sigma: number, opts: Pick<
   const target = opts.target ?? DEFAULT_TARGET;
   const tail = (1 - (opts.coverage ?? 0.8)) / 2;
   const sd = Number.isFinite(sigma) && sigma > 0 ? sigma : 0;
+  // Logits scaled by sqrt(1 + pi sigma^2 / 8) so the average P(right) over u stays the model's own (as fitted offline, eediSim.ts).
+  const scale = Math.sqrt(1 + (Math.PI * sd * sd) / 8);
   const rng = seededRng(opts.seed ?? 1);
   const maxPoints = items.reduce((a, it) => a + Math.max(0, it.pts), 0);
   const itemQ: Record<string, number> = {};
@@ -478,7 +480,7 @@ export function predictScoreShift(items: ShiftItem[], sigma: number, opts: Pick<
     const u = sd > 0 ? sd * normal(rng) : 0;
     let total = 0;
     for (const it of items) {
-      const got = drawPoints(it.pts, sigmoid(it.z + u), rng);
+      const got = drawPoints(it.pts, sigmoid(scale * it.z + u), rng);
       total += got;
       for (const s of skillsOfItem(it)) perSkill.get(s)![m] += got;
     }

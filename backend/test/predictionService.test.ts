@@ -177,7 +177,7 @@ describe('teacher view', () => {
     expect(row.fallbackReason).toBeUndefined();
     expect(row.predicted).toBe(row.median);
     expect(typeof row.mean).toBe('number');
-    expect(row.rangeSigma).toBe(0.5); // the shipped file has no rangeShift yet: the named default
+    expect(row.rangeSigma).toBe(0.947); // the fitted table (Eedi Range fix): one sitting, 20-99 earlier answers
     expect(row.alt.modelVersion).toBe('pred-blend-v2');
     // mock reads return every row for any filter, so the history holds all six attempts; s1's own: 'h1' (20 answers) and 'own' (1)
     expect(row.features.g0).toBeCloseTo(g0, 4);

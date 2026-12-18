@@ -140,3 +140,21 @@ describe('range: the shared logit shift', () => {
     expect(Math.abs(two.mean - 50)).toBeLessThan(2);
   });
 });
+
+describe('rangeShift from the Eedi export', () => {
+  it('reads sigma.oneSitting by history bucket and the pooled value', async () => {
+    const { parseRangeShift, rangeSigmaFor } = await import('../src/services/prediction/gbdt');
+    const rs = parseRangeShift({
+      historyBuckets: [{ bucket: 0, earlierAnswersMin: 0, earlierAnswersMax: 19 }, { bucket: 1, earlierAnswersMin: 20, earlierAnswersMax: 99 }, { bucket: 2, earlierAnswersMin: 100, earlierAnswersMax: 399 }, { bucket: 3, earlierAnswersMin: 400, earlierAnswersMax: null }],
+      sigma: { oneSitting: [1.108, 0.947, 0.9, 0.876], overDays: [1.035, 0.85, 0.746, 0.744] },
+      pooledSigma: { oneSitting: 0.95, overDays: 0.844 },
+    });
+    const m = { rangeSigma: rs.sigma, rangeBuckets: rs.buckets };
+    expect(rangeSigmaFor(m, 0)).toBe(1.108);
+    expect(rangeSigmaFor(m, 50)).toBe(0.947);
+    expect(rangeSigmaFor(m, 250)).toBe(0.9);
+    expect(rangeSigmaFor(m, 5000)).toBe(0.876);
+    expect(rs.sigma).toBe(0.95);
+  });
+});
+
