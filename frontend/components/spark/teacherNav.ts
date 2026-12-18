@@ -3,7 +3,7 @@
 // link that opens one) still works.
 //
 //   Today         teaching (the teaching dashboard)
-//   Classes       Class insights · Objectives · Outcomes · Parents
+//   Classes       Class insights · Objectives · Outcomes · Parents · Accessibility
 //   Assessments   Create (assessment-builder) · Review (assignments) · Assign (class-assignments) · Question bank · Exam integrity
 //   Grading       grading
 //   Lesson plans  Lesson planner · Curriculum
@@ -26,7 +26,7 @@ const SPEC: { id: Exclude<TeacherSectionId, 'more'>; label: string; tabs: { page
   { id: 'today', label: 'Today', tabs: [{ page: 'teaching', label: 'Today' }] },
   {
     id: 'classes', label: 'Classes',
-    tabs: [{ page: 'class-insights', label: 'Class insights' }, { page: 'learning-objectives', label: 'Objectives' }, { page: 'outcomes', label: 'Outcomes' }, { page: 'parents-admin', label: 'Parents' }],
+    tabs: [{ page: 'class-insights', label: 'Class insights' }, { page: 'learning-objectives', label: 'Objectives' }, { page: 'outcomes', label: 'Outcomes' }, { page: 'parents-admin', label: 'Parents' }, { page: 'accessibility', label: 'Accessibility' }],
   },
   {
     id: 'assessments', label: 'Assessments',

@@ -58,6 +58,7 @@ const PAGE: Record<string, Text> = {
   'parents-admin': { ar: 'أولياء الأمور: تشغّل أو تقفل دخول أولياء الأمور، وتختار النتايج توصلهم إمتى (بعد ما المدرّس يعتمدها)، وتطلّع أكواد الربط.', en: 'Parents: turn parent access on or off, choose when results reach parents (after the teacher releases them), and make link codes.' },
   'bus-admin': { ar: 'الباصات: مشرفين الباص، والخطوط، وخريطة الباص المباشرة اللي أولياء الأمور بيشوفوها.', en: 'Buses: bus supervisors, routes, and the live bus map parents see.' },
   'age-bands': { ar: 'الفئات العمرية: تحدّد سن الأطفال والمراهقين والكبار، والمدرّس الذكي بيغيّر أسلوبه مع كل فئة.', en: 'Age bands: set the ages for children, teens and adults; the AI tutor adapts its style to each band.' },
+  accessibility: { ar: 'إمكانية الوصول: إنت أو المدرّس بتختاروا لكل طالب أو فصل حجم الخط، والتباين العالي، والترجمة في الحصة المباشرة، والكتابة بدل الكلام. الطالب بيشوفها شغّالة ومقفولة.', en: 'Accessibility: you or the teacher choose, per student or class, larger text, high contrast, captions in the live lesson, and typing instead of speaking. The student sees them switched on and locked.' },
   teaching: { ar: '«الفصول»: لوحة التدريس لكل فصول المدرسة: الطلبة، مين محتاج متابعة، والمواعيد.', en: 'Classes: the teaching dashboard for every class in the school: students, who needs support, and due dates.' },
   curriculum: { ar: 'المنهج: الكورسات والوحدات والدروس. المدرّس الذكي بيشرح من نفس الدروس دي.', en: 'Curriculum: courses, units and lessons. The AI tutor teaches from these same lessons.' },
   'lesson-planner': { ar: 'تحضير الدروس: تحضّر خطة الدرس وتحفظ نسخها. زرار المسودة بالذكاء الاصطناعي بيستهلك رصيد، والجولة مش بتدوس عليه.', en: 'Lesson planner: write lesson plans and keep their versions. Its AI draft button uses credit, so the tour never presses it.' },
@@ -125,7 +126,7 @@ export const STUDENT_STEPS: Step[] = [
 
 // ---------- teacher: Today · Classes (insights, objectives, outcomes, parents) · Assessments (create, review, assign, bank,
 // integrity) · Grading · Lesson plans (planner, curriculum) · Content · Ask Enara · account
-const TEACHER_PAGES = ['teaching', 'class-insights', 'learning-objectives', 'outcomes', 'parents-admin', 'assessment-builder', 'assignments', 'class-assignments', 'question-bank', 'exam-integrity', 'grading', 'lesson-planner', 'curriculum', 'documents', 'ai-chat'];
+const TEACHER_PAGES = ['teaching', 'class-insights', 'learning-objectives', 'outcomes', 'parents-admin', 'accessibility', 'assessment-builder', 'assignments', 'class-assignments', 'question-bank', 'exam-integrity', 'grading', 'lesson-planner', 'curriculum', 'documents', 'ai-chat'];
 export const TEACHER_STEPS: Step[] = [
   { id: 't-welcome', page: 'teaching', ...welcome({ ar: 'الجولة دي هتوريك كل صفحة وكل زرار عندك كمدرّس، خطوة خطوة.', en: 'This tour shows you every page and button you have as a teacher, step by step.' }) },
   { id: 't-menu', page: 'teaching', ...MENU_TEXT, targets: [MENU, MENU_BUTTON] },
@@ -144,7 +145,7 @@ export const TEACHER_STEPS: Step[] = [
 // ---------- admin: Overview · People · Classes & courses · Assessments · Insights · AI tutor · Settings (Moodle) · account
 const ADMIN_PAGES = [
   'dashboard',
-  'people', 'students', 'parents-admin', 'bus-admin', 'age-bands',
+  'people', 'students', 'parents-admin', 'bus-admin', 'age-bands', 'accessibility',
   'teaching', 'curriculum', 'lesson-planner', 'documents',
   'assessment-builder', 'assignments', 'class-assignments', 'grading', 'question-bank', 'exam-integrity',
   'school-insights', 'class-insights', 'course-intelligence', 'outcomes', 'learning-objectives', 'institution-analytics', 'engagement', 'learning-events',

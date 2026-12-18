@@ -9,6 +9,8 @@ import { SaDemoTour } from './components/saDemoTour/SaDemoTour';
 import { GuideTour } from './components/guideTour/GuideTour';
 // Last, so Tailwind comes after the other CSS (as the former in-browser compiler did).
 import './tailwind.css';
+// Accessibility week 1: only classes the app sets on <html> for a student whose teacher set them (nothing applies otherwise).
+import './accessibility.css';
 
 // Pages load on demand (lms-speed-3). After a deploy, a tab opened earlier may ask for a page file that no
 // longer exists: reload once to get the new version instead of showing an error.

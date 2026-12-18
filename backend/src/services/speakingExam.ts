@@ -135,10 +135,12 @@ export function checkSpeakingQuestions(questions: { type: string; engine?: { typ
 
 // Teacher policy → the mode a student gets. Student input only chooses
 // between modes the teacher allowed.
-export async function resolveDeliveryMode(a: Pick<IAssignment, 'institutionId' | 'speaking'>, studentId: string, requested: unknown) {
+// Accessibility week 1 (typedByProfile): a student whose teacher or director switched on "type instead of speaking" in their
+// accessibility settings has the typed accommodation as well (LMS_ACCESSIBILITY_ENABLED; services/accessibility.ts).
+export async function resolveDeliveryMode(a: Pick<IAssignment, 'institutionId' | 'speaking'>, studentId: string, requested: unknown, typedByProfile = false) {
   const s = a.speaking!;
   if (requested === 'text_accommodation') {
-    if (!s.accommodationStudentIds.includes(studentId)) throw new AppError('A typed accommodation has not been arranged for you', 403, 'ACCOMMODATION_NOT_ALLOWED');
+    if (!s.accommodationStudentIds.includes(studentId) && !typedByProfile) throw new AppError('A typed accommodation has not been arranged for you', 403, 'ACCOMMODATION_NOT_ALLOWED');
     return { mode: 'text_accommodation' as const };
   }
   const want = requested === 'voice_avatar' ? 'voice_avatar' : requested === 'voice_only' || requested === undefined ? 'voice_only' : null;
@@ -155,7 +157,7 @@ export async function resolveDeliveryMode(a: Pick<IAssignment, 'institutionId' |
 }
 
 // What a student may see of the settings (no persona prompts or rubric).
-export function publicSettings(s: ISpeakingSettings, studentId: string) {
+export function publicSettings(s: ISpeakingSettings, studentId: string, typedByProfile = false) {
   return {
     language: s.language,
     cefrLevel: s.cefrLevel ?? null,
@@ -165,7 +167,9 @@ export function publicSettings(s: ISpeakingSettings, studentId: string) {
     prepSeconds: s.prepSeconds,
     maxStudentTurns: s.maxStudentTurns,
     deliveryPolicy: s.deliveryPolicy,
-    accommodationAllowed: s.accommodationStudentIds.includes(studentId),
+    accommodationAllowed: s.accommodationStudentIds.includes(studentId) || typedByProfile,
+    // Accessibility week 1: the typed answer box comes from the student's accessibility settings (shown as such).
+    ...(typedByProfile ? { accommodationFromAccessibility: true } : {}),
     consentText: CONSENT_TEXT,
     notAssessed: NOT_ASSESSED_FROM_TRANSCRIPT,
   };

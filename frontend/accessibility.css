@@ -1,0 +1,56 @@
+/* Accessibility week 1 (docs/accessibility/WEEK1_NOTES.md). Applied only through classes the app puts on <html> for a student
+   whose teacher or director set these, and only while LMS_ACCESSIBILITY_ENABLED is on (services/accessibility.ts):
+     a11y-on  the switch is on (honours the device's "reduce motion" too)
+     a11y-hc  high contrast: yellow on black, clear borders and focus
+     a11y-rm  reduce motion: no animations or transitions
+   Text size is the root font size (every rem scales with it). Without these classes nothing here applies. */
+
+html.a11y-hc,
+html.a11y-hc body,
+html.a11y-hc *:not(img):not(video):not(canvas):not(iframe):not(svg):not(svg *) {
+  background-color: #000 !important;
+  background-image: none !important;
+  color: #ffeb3b !important;
+  border-color: #ffeb3b !important;
+  text-shadow: none !important;
+  box-shadow: none !important;
+}
+html.a11y-hc svg { color: #ffeb3b !important; }
+html.a11y-hc button,
+html.a11y-hc a,
+html.a11y-hc input,
+html.a11y-hc select,
+html.a11y-hc textarea,
+html.a11y-hc [role="button"] {
+  border: 2px solid #ffeb3b !important;
+}
+html.a11y-hc a { text-decoration: underline !important; }
+html.a11y-hc button:disabled { opacity: 0.6 !important; }
+html.a11y-hc *:focus,
+html.a11y-hc *:focus-visible {
+  outline: 3px solid #00e5ff !important;
+  outline-offset: 2px !important;
+}
+html.a11y-hc ::placeholder { color: #fff59d !important; opacity: 1 !important; }
+
+html.a11y-rm *,
+html.a11y-rm *::before,
+html.a11y-rm *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  html.a11y-on *,
+  html.a11y-on *::before,
+  html.a11y-on *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Visual alerts in the live call: a clear banner, gently flashing unless motion is reduced. */
+.a11y-alert { animation: a11y-flash 1s ease-in-out 3; }
+@keyframes a11y-flash { 50% { opacity: 0.35; } }

@@ -30,6 +30,7 @@ import { OpenInNewTab } from '../OpenInNewTab';
 import { MicOffNotice } from './MicOffNotice';
 import { LiveUsageLine, NO_CALLS_LEFT, clock, noCallsLeft, useLiveUsage } from './LiveUsage';
 import { fetchMyLiveUsage, type LiveUsage } from '../../services/apiService';
+import { myAccessibility, useA11y } from '../../services/accessibility';
 
 interface LiveAvatarModalProps {
   isOpen: boolean;
@@ -241,7 +242,19 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
   const [roomOn, setRoomOn] = useState(false);
   const [roomTeacher, setRoomTeacher] = useState(false);
   // liveCaptions: off until the learner turns them on; the choice is remembered in this browser.
-  const [captionsOn, setCaptionsOn] = useState(readCaptionsChoice);
+  // Accessibility (LMS_ACCESSIBILITY_ENABLED; set by the teacher): captions start on, the tutor waits longer, and "your turn"
+  // shows on the screen. Nothing changes without settings.
+  const a11y = useA11y();
+  const a11yRef = useRef(a11y);
+  a11yRef.current = a11y;
+  const [yourTurn, setYourTurn] = useState(false);
+  const [captionsOn, setCaptionsOn] = useState(() => {
+    const mine = myAccessibility();
+    return readCaptionsChoice() || (mine.enabled && !!mine.settings?.captionsDefault);
+  });
+  useEffect(() => {
+    if (a11y?.captionsDefault) setCaptionsOn(true);
+  }, [a11y?.captionsDefault]);
   const [captions, setCaptions] = useState<CaptionLine[]>([]);
   const captionIdRef = useRef(0);
   // mode 'append': add to the speaker's open line; 'replace': the speaker's open line becomes text (live
@@ -551,6 +564,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
     const sessionId = sessionIdRef.current;
     if (!voice || !sessionId) return;
     clearSilenceTimer();
+    setYourTurn(false);
     if (kind === 'turn') nudgesRef.current = 0;
     const turn = ++voiceTurnRef.current;
     const current = () => turn === voiceTurnRef.current && !closingRef.current;
@@ -673,6 +687,8 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
       if (!inline) for (const sentence of splitter.flush()) voice.say(sentence);
       if (reply) voiceHistoryRef.current = [...messages, { role: 'assistant' as const, content: reply }].slice(-12);
       await voice.finishTurn();
+      // Accessibility (visualAlerts): the tutor has finished; the student's turn shows on the screen.
+      if (current() && a11yRef.current?.visualAlerts) setYourTurn(true);
       // smartScreen: the reply is over: the whole drawing stays on the board (parts the tutor did not get to included).
       if (current()) { pendingRevealsRef.current = []; setBoardRevealed(ALL_PARTS); }
       // Ended on a question: if the student stays quiet, help them along.
@@ -683,7 +699,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
           if (!current() || micMutedRef.current) return;
           nudgesRef.current += 1;
           void answerSpokenTurnRef.current(null, undefined, 'nudge');
-        }, 22_000);
+        }, 22_000 + (a11yRef.current?.extraWaitSeconds ?? 0) * 1000);
       }
     } catch (e) {
       setPreparing(preparingAfterTurn(preparingRef.current));
@@ -747,7 +763,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
         void voiceRef.current.finishTurn();
       },
       // The student is talking: no nudge.
-      onHearing: (text) => { clearSilenceTimer(); hearingSinceRef.current ??= Date.now(); caption('learner', text, 'replace'); },
+      onHearing: (text) => { clearSilenceTimer(); setYourTurn(false); hearingSinceRef.current ??= Date.now(); caption('learner', text, 'replace'); },
       // liveCaptions: each sentence as its audio starts.
       onSpeaking: (text) => {
         setPreparing(preparingAfterSpeech(preparingRef.current));
@@ -773,6 +789,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
       onListenWaiting: (waiting) => setStatus(waiting ? LISTEN_WAITING : 'Listening…'),
     });
     voiceRef.current = voice;
+    voice.setExtraWait((a11yRef.current?.extraWaitSeconds ?? 0) * 1000);
     voice.setJoinSpeech(!!featuresRef.current.joinSpeech);
     // liveMute: a reconnect keeps the learner's microphone choice. No microphone: nothing listens (the learner types).
     if (micMutedRef.current || noMicRef.current) voice.setMicMuted(true);
@@ -1537,8 +1554,17 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
           />
         )}
 
+        {yourTurn && a11y?.visualAlerts && !showEnding && (
+          <div data-testid="a11y-your-turn" role="status" className="a11y-alert flex items-center gap-3 px-5 py-2 bg-sky-400 text-slate-900 text-sm font-bold shrink-0">
+            <Mic size={16} aria-hidden="true" />
+            <span lang="en">Your turn: speak or type your answer.</span>
+            <span aria-hidden="true">·</span>
+            <span lang="ar" dir="rtl">دورك: تكلّم أو اكتب إجابتك.</span>
+          </div>
+        )}
+
         {showEnding && endsIn !== null && (
-          <div data-testid="live-call-ending" className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2 bg-amber-400 text-slate-900 text-sm font-bold shrink-0">
+          <div data-testid="live-call-ending" data-a11y-alert={a11y?.visualAlerts ? 'on' : undefined} className={`${a11y?.visualAlerts ? 'a11y-alert ' : ''}flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-2 bg-amber-400 text-slate-900 text-sm font-bold shrink-0`}>
             <Clock size={16} aria-hidden="true" />
             {endsIn > 0 ? (
               <>
@@ -1554,6 +1580,9 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
             )}
           </div>
         )}
+
+        {/* Accessibility (typeInsteadOfSpeaking): a typed answer goes to the tutor like something said. The smart board has its own box. */}
+        {a11y?.typeInsteadOfSpeaking && callUnderway && !smart && <A11yTypedAnswer onAnswer={answerTyped} />}
 
         {/* Body */}
         <div className={`flex-1 relative flex flex-col ${smart ? 'bg-[#071530] lg:flex-row-reverse' : `bg-black ${expressiveUi?.panel === 'left' ? 'lg:flex-row-reverse' : 'lg:flex-row'}`} overflow-hidden`}>
@@ -1817,3 +1846,24 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
     </>
   );
 };
+
+/** Accessibility: the typed answer bar of a live call (no smart board), both languages. */
+function A11yTypedAnswer({ onAnswer }: { onAnswer: (text: string) => void }) {
+  const [text, setText] = useState('');
+  const send = () => {
+    const t = text.trim();
+    if (!t) return;
+    onAnswer(t);
+    setText('');
+  };
+  return (
+    <form data-testid="a11y-live-typed" className="flex items-center gap-2 px-4 py-2 bg-slate-800 shrink-0" onSubmit={(e) => { e.preventDefault(); send(); }}>
+      <input data-testid="a11y-live-typed-input" value={text} onChange={(e) => setText(e.target.value)} dir="auto"
+        aria-label="Type your answer · اكتب إجابتك" placeholder="Type your answer · اكتب إجابتك"
+        className="h-10 min-w-0 flex-1 rounded-lg bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-300" />
+      <button type="submit" data-testid="a11y-live-typed-send" className="h-10 rounded-lg bg-teal-600 px-4 text-sm font-semibold text-white hover:bg-teal-500">
+        <span lang="en">Send</span> · <span lang="ar">إرسال</span>
+      </button>
+    </form>
+  );
+}
