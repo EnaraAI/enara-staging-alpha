@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-18T18:06:41.693Z",
+  "generatedAt": "2026-12-18T18:49:58.017Z",
   "engine": {
     "paramVersion": "kt-v1",
     "params": {
@@ -18,9 +18,3820 @@
     "learnerForgettingUsedInPrediction": false,
     "prerequisites": "none (Eedi has no prerequisite links)"
   },
+  "fit": {
+    "method": "maximum likelihood, grid search (coarse grid, then coordinate sweeps on fine grids), engine arithmetic incl. forgetting",
+    "bounds": {
+      "G": [
+        0,
+        0.35
+      ],
+      "S": [
+        0,
+        0.3
+      ],
+      "T": [
+        0.01,
+        0.5
+      ],
+      "L0": [
+        0.02,
+        0.98
+      ]
+    },
+    "grids": {
+      "coarse": {
+        "L0": [
+          0.1,
+          0.3,
+          0.5,
+          0.7,
+          0.9
+        ],
+        "T": [
+          0.02,
+          0.05,
+          0.1,
+          0.2,
+          0.4
+        ],
+        "S": [
+          0.05,
+          0.15,
+          0.25
+        ],
+        "G": [
+          0.1,
+          0.2,
+          0.3
+        ]
+      },
+      "fine": {
+        "L0": [
+          0.02,
+          0.06,
+          0.1,
+          0.14,
+          0.18,
+          0.22,
+          0.26,
+          0.3,
+          0.34,
+          0.38,
+          0.42,
+          0.46,
+          0.5,
+          0.54,
+          0.58,
+          0.62,
+          0.66,
+          0.7,
+          0.74,
+          0.78,
+          0.82,
+          0.86,
+          0.9,
+          0.94,
+          0.98
+        ],
+        "T": [
+          0.01,
+          0.02,
+          0.03,
+          0.05,
+          0.075,
+          0.1,
+          0.15,
+          0.2,
+          0.3,
+          0.4,
+          0.5
+        ],
+        "S": [
+          0,
+          0.025,
+          0.05,
+          0.075,
+          0.1,
+          0.125,
+          0.15,
+          0.175,
+          0.2,
+          0.225,
+          0.25,
+          0.275,
+          0.3
+        ],
+        "G": [
+          0,
+          0.025,
+          0.05,
+          0.075,
+          0.1,
+          0.125,
+          0.15,
+          0.175,
+          0.2,
+          0.225,
+          0.25,
+          0.275,
+          0.3,
+          0.325,
+          0.35
+        ]
+      },
+      "H": [
+        3,
+        7,
+        14,
+        30,
+        180
+      ]
+    },
+    "trainingAnswers": 12668848,
+    "trainingStudents": 95074,
+    "answersUsedForSkillFits": 7876252,
+    "capPerSkill": 60000,
+    "subsample": "per skill, whole student sequences, students in a seeded hashed order, until the cap",
+    "pooledAnswersForGlobalAndH": 473306,
+    "halfLifeByPooledLogLoss": [
+      {
+        "H": 3,
+        "logLoss": 0.6217946745718618,
+        "fit": {
+          "L0": 0.54,
+          "T": 0.01,
+          "S": 0.15,
+          "G": 0.35
+        }
+      },
+      {
+        "H": 7,
+        "logLoss": 0.6205802306452757,
+        "fit": {
+          "L0": 0.54,
+          "T": 0.01,
+          "S": 0.15,
+          "G": 0.35
+        }
+      },
+      {
+        "H": 14,
+        "logLoss": 0.6192745293894586,
+        "fit": {
+          "L0": 0.54,
+          "T": 0.01,
+          "S": 0.15,
+          "G": 0.35
+        }
+      },
+      {
+        "H": 30,
+        "logLoss": 0.617946489826374,
+        "fit": {
+          "L0": 0.54,
+          "T": 0.01,
+          "S": 0.15,
+          "G": 0.35
+        }
+      },
+      {
+        "H": 180,
+        "logLoss": 0.6163207930489472,
+        "fit": {
+          "L0": 0.54,
+          "T": 0.01,
+          "S": 0.15,
+          "G": 0.35
+        }
+      }
+    ],
+    "H": 180,
+    "global": {
+      "L0": 0.54,
+      "T": 0.01,
+      "S": 0.15,
+      "G": 0.35
+    },
+    "minAnswersPerSkill": 500,
+    "skillsFitted": 247,
+    "skillsOnGlobal": 49,
+    "perSkillDistribution": {
+      "L0": {
+        "p10": 0.38,
+        "median": 0.54,
+        "p90": 0.74
+      },
+      "T": {
+        "p10": 0.01,
+        "median": 0.01,
+        "p90": 0.05
+      },
+      "S": {
+        "p10": 0.125,
+        "median": 0.15,
+        "p90": 0.2
+      },
+      "G": {
+        "p10": 0.275,
+        "median": 0.35,
+        "p90": 0.35
+      }
+    },
+    "atFitBounds": {
+      "sAtMax": 0,
+      "gAtMax": 148
+    },
+    "outsideEngineBounds": {
+      "sAbove": 230,
+      "gAbove": 182,
+      "engineS": [
+        0,
+        0.1
+      ],
+      "engineG": [
+        0,
+        0.3
+      ]
+    },
+    "kernelSelfCheckMaxLogLikDiff": 0,
+    "blend": {
+      "weights": {
+        "intercept": -0.7241376775448779,
+        "ktFitted": 0.4387062733257101,
+        "questionAccuracy": 0.9296794131965005,
+        "runningAccuracy": 0.7084731922684346
+      },
+      "trainingAnswers": 3000026,
+      "trainingStudents": 22514,
+      "newtonSteps": 6,
+      "trainLogLoss": 0.5299186038853398,
+      "questionAccuracyOnTraining": "leave-one-out (own answer removed), prior weight 5",
+      "runningAccuracyPriorWeight": 2
+    },
+    "seconds": {
+      "skillFits": 230,
+      "blend": 3
+    },
+    "perSkill": [
+      {
+        "name": "BIDMAS",
+        "skillId": 33,
+        "trainAnswers": 203727,
+        "usedAnswers": 60004,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.02,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.5887219871283563
+      },
+      {
+        "name": "Upper and Lower Bounds",
+        "skillId": 34,
+        "trainAnswers": 76581,
+        "usedAnswers": 60000,
+        "fitted": true,
+        "L0": 0.38,
+        "T": 0.01,
+        "S": 0.2,
+        "G": 0.35,
+        "logLoss": 0.6421396121999569
+      },
+      {
+        "name": "Basic Money",
+        "skillId": 41,
+        "trainAnswers": 74531,
+        "usedAnswers": 60001,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.5387614999047217
+      },
+      {
+        "name": "Standard Form",
+        "skillId": 47,
+        "trainAnswers": 138695,
+        "usedAnswers": 60014,
+        "fitted": true,
+        "L0": 0.58,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.6053071500139892
+      },
+      {
+        "name": "Expanding Single Brackets",
+        "skillId": 50,
+        "trainAnswers": 127171,
+        "usedAnswers": 60007,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.5947139534570808
+      },
+      {
+        "name": "Expanding Double Brackets",
+        "skillId": 51,
+        "trainAnswers": 82536,
+        "usedAnswers": 60000,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.3,
+        "logLoss": 0.6210928822260382
+      },
+      {
+        "name": "Factorising into a Single Bracket",
+        "skillId": 52,
+        "trainAnswers": 78224,
+        "usedAnswers": 60017,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.325,
+        "logLoss": 0.6005164906688368
+      },
+      {
+        "name": "Factorising into a Double Bracket",
+        "skillId": 53,
+        "trainAnswers": 82676,
+        "usedAnswers": 60000,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.5802433175839327
+      },
+      {
+        "name": "Graphs of Trigonometric Functions",
+        "skillId": 56,
+        "trainAnswers": 16148,
+        "usedAnswers": 16148,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.6184037414050515
+      },
+      {
+        "name": "Cubics and Reciprocals",
+        "skillId": 57,
+        "trainAnswers": 24011,
+        "usedAnswers": 24011,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.1,
+        "G": 0.35,
+        "logLoss": 0.5694840414541326
+      },
+      {
+        "name": "Real Life Graphs",
+        "skillId": 58,
+        "trainAnswers": 76701,
+        "usedAnswers": 60001,
+        "fitted": true,
+        "L0": 0.34,
+        "T": 0.01,
+        "S": 0.2,
+        "G": 0.35,
+        "logLoss": 0.656162244351205
+      },
+      {
+        "name": "Rearranging Formula and Equations",
+        "skillId": 60,
+        "trainAnswers": 80123,
+        "usedAnswers": 60005,
+        "fitted": true,
+        "L0": 0.42,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6281450544223376
+      },
+      {
+        "name": "Simultaneous Equations",
+        "skillId": 63,
+        "trainAnswers": 98061,
+        "usedAnswers": 60003,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5782101873526034
+      },
+      {
+        "name": "Linear Equations",
+        "skillId": 64,
+        "trainAnswers": 341809,
+        "usedAnswers": 60013,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.6064962298940564
+      },
+      {
+        "name": "Quadratic Equations",
+        "skillId": 65,
+        "trainAnswers": 86819,
+        "usedAnswers": 60006,
+        "fitted": true,
+        "L0": 0.42,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.6255400411633792
+      },
+      {
+        "name": "Solving Other Powers of x",
+        "skillId": 66,
+        "trainAnswers": 4899,
+        "usedAnswers": 4899,
+        "fitted": true,
+        "L0": 0.7,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5973940385499137
+      },
+      {
+        "name": "Substitution into Formula",
+        "skillId": 67,
+        "trainAnswers": 174754,
+        "usedAnswers": 60001,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6221796872420735
+      },
+      {
+        "name": "Trial and Improvement and Iterative Methods",
+        "skillId": 69,
+        "trainAnswers": 21297,
+        "usedAnswers": 21297,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.5790871067837793
+      },
+      {
+        "name": "Writing Expressions",
+        "skillId": 70,
+        "trainAnswers": 174871,
+        "usedAnswers": 60002,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.01,
+        "S": 0.2,
+        "G": 0.35,
+        "logLoss": 0.6513799931807853
+      },
+      {
+        "name": "3D Pythagoras",
+        "skillId": 72,
+        "trainAnswers": 15813,
+        "usedAnswers": 15813,
+        "fitted": true,
+        "L0": 0.42,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.3,
+        "logLoss": 0.6491932784632322
+      },
+      {
+        "name": "Types, Naming and Estimating",
+        "skillId": 73,
+        "trainAnswers": 50905,
+        "usedAnswers": 50905,
+        "fitted": true,
+        "L0": 0.7,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5655966160042469
+      },
+      {
+        "name": "Area of Simple Shapes",
+        "skillId": 75,
+        "trainAnswers": 208586,
+        "usedAnswers": 60000,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.6254533457138902
+      },
+      {
+        "name": "Bearings",
+        "skillId": 76,
+        "trainAnswers": 50592,
+        "usedAnswers": 50592,
+        "fitted": true,
+        "L0": 0.42,
+        "T": 0.01,
+        "S": 0.2,
+        "G": 0.325,
+        "logLoss": 0.6434792609446944
+      },
+      {
+        "name": "Circle Theorems",
+        "skillId": 78,
+        "trainAnswers": 50445,
+        "usedAnswers": 50445,
+        "fitted": true,
+        "L0": 0.62,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.5943649179354212
+      },
+      {
+        "name": "Congruency in Triangles",
+        "skillId": 80,
+        "trainAnswers": 32133,
+        "usedAnswers": 32133,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6263283071251622
+      },
+      {
+        "name": "Properties of Polygons",
+        "skillId": 84,
+        "trainAnswers": 36285,
+        "usedAnswers": 36285,
+        "fitted": true,
+        "L0": 0.58,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6113453318769592
+      },
+      {
+        "name": "Nets",
+        "skillId": 85,
+        "trainAnswers": 29397,
+        "usedAnswers": 29397,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.05,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.6302155949122252
+      },
+      {
+        "name": "Perimeter",
+        "skillId": 86,
+        "trainAnswers": 141396,
+        "usedAnswers": 60001,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.616072779391818
+      },
+      {
+        "name": "Plans and Elevations",
+        "skillId": 87,
+        "trainAnswers": 24745,
+        "usedAnswers": 24745,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.03,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.6432352215665292
+      },
+      {
+        "name": "Properties of Quadrilaterals",
+        "skillId": 88,
+        "trainAnswers": 55503,
+        "usedAnswers": 55503,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.01,
+        "S": 0.225,
+        "G": 0.35,
+        "logLoss": 0.6651566387388173
+      },
+      {
+        "name": "2D Pythagoras",
+        "skillId": 89,
+        "trainAnswers": 122172,
+        "usedAnswers": 60006,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6037594101996857
+      },
+      {
+        "name": "Length Scale Factors in Similar Shapes",
+        "skillId": 90,
+        "trainAnswers": 65269,
+        "usedAnswers": 60000,
+        "fitted": true,
+        "L0": 0.58,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.620153697726667
+      },
+      {
+        "name": "Reflection",
+        "skillId": 92,
+        "trainAnswers": 57457,
+        "usedAnswers": 57457,
+        "fitted": true,
+        "L0": 0.42,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.325,
+        "logLoss": 0.6381201264903915
+      },
+      {
+        "name": "Rotation",
+        "skillId": 93,
+        "trainAnswers": 37188,
+        "usedAnswers": 37188,
+        "fitted": true,
+        "L0": 0.42,
+        "T": 0.01,
+        "S": 0.2,
+        "G": 0.325,
+        "logLoss": 0.6623279777083857
+      },
+      {
+        "name": "Enlargement",
+        "skillId": 94,
+        "trainAnswers": 55077,
+        "usedAnswers": 55077,
+        "fitted": true,
+        "L0": 0.38,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.639651614131574
+      },
+      {
+        "name": "Translation and Vectors",
+        "skillId": 95,
+        "trainAnswers": 78196,
+        "usedAnswers": 60000,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.622987992050414
+      },
+      {
+        "name": "Combined Transformations",
+        "skillId": 96,
+        "trainAnswers": 2192,
+        "usedAnswers": 2192,
+        "fitted": true,
+        "L0": 0.3,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.3,
+        "logLoss": 0.680482435130038
+      },
+      {
+        "name": "Averages (mean, median, mode) from a List of Data",
+        "skillId": 102,
+        "trainAnswers": 153024,
+        "usedAnswers": 60003,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.2,
+        "G": 0.35,
+        "logLoss": 0.6238715821525348
+      },
+      {
+        "name": "Averages and Range from Grouped Data",
+        "skillId": 103,
+        "trainAnswers": 52831,
+        "usedAnswers": 52831,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.6400201976047849
+      },
+      {
+        "name": "Box Plots",
+        "skillId": 104,
+        "trainAnswers": 33805,
+        "usedAnswers": 33805,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6170742239421764
+      },
+      {
+        "name": "Cumulative Frequency Diagram",
+        "skillId": 105,
+        "trainAnswers": 27851,
+        "usedAnswers": 27851,
+        "fitted": true,
+        "L0": 0.26,
+        "T": 0.03,
+        "S": 0.15,
+        "G": 0.325,
+        "logLoss": 0.649078763813879
+      },
+      {
+        "name": "Block Graphs and Bar Charts",
+        "skillId": 106,
+        "trainAnswers": 55984,
+        "usedAnswers": 55984,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.05,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.5224910958314924
+      },
+      {
+        "name": "Histogram",
+        "skillId": 107,
+        "trainAnswers": 25955,
+        "usedAnswers": 25955,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.03,
+        "S": 0.15,
+        "G": 0.325,
+        "logLoss": 0.6065616590470592
+      },
+      {
+        "name": "Pictogram",
+        "skillId": 108,
+        "trainAnswers": 26870,
+        "usedAnswers": 26870,
+        "fitted": true,
+        "L0": 0.78,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.3,
+        "logLoss": 0.5337142865943131
+      },
+      {
+        "name": "Pie Chart",
+        "skillId": 109,
+        "trainAnswers": 68557,
+        "usedAnswers": 60011,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.6419444919655646
+      },
+      {
+        "name": "Experimental Probability and Relative Frequency",
+        "skillId": 110,
+        "trainAnswers": 33580,
+        "usedAnswers": 33580,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.6157641888583429
+      },
+      {
+        "name": "Probability of Single Events",
+        "skillId": 111,
+        "trainAnswers": 135828,
+        "usedAnswers": 60030,
+        "fitted": true,
+        "L0": 0.58,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5911892801511446
+      },
+      {
+        "name": "Tree Diagrams with Dependent Events",
+        "skillId": 112,
+        "trainAnswers": 18219,
+        "usedAnswers": 18219,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.02,
+        "S": 0.125,
+        "G": 0.3,
+        "logLoss": 0.6141147436030735
+      },
+      {
+        "name": "Sampling and Bias",
+        "skillId": 114,
+        "trainAnswers": 8274,
+        "usedAnswers": 8274,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.01,
+        "S": 0.225,
+        "G": 0.3,
+        "logLoss": 0.6735113011820842
+      },
+      {
+        "name": "Scatter Diagram",
+        "skillId": 115,
+        "trainAnswers": 94378,
+        "usedAnswers": 60007,
+        "fitted": true,
+        "L0": 0.7,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.5871139291520623
+      },
+      {
+        "name": "Stem and Leaf Diagram",
+        "skillId": 116,
+        "trainAnswers": 24653,
+        "usedAnswers": 24653,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.325,
+        "logLoss": 0.5649420662447012
+      },
+      {
+        "name": "Time Series and Line Graphs",
+        "skillId": 117,
+        "trainAnswers": 38719,
+        "usedAnswers": 38719,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5829122297723928
+      },
+      {
+        "name": "Two Way Tables",
+        "skillId": 118,
+        "trainAnswers": 19621,
+        "usedAnswers": 19621,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.325,
+        "logLoss": 0.5812922008901014
+      },
+      {
+        "name": "Factor Theorem",
+        "skillId": 120,
+        "trainAnswers": 703,
+        "usedAnswers": 703,
+        "fitted": true,
+        "L0": 0.82,
+        "T": 0.01,
+        "S": 0.225,
+        "G": 0.275,
+        "logLoss": 0.591776411101801
+      },
+      {
+        "name": "Writing Formula",
+        "skillId": 157,
+        "trainAnswers": 29615,
+        "usedAnswers": 29615,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.225,
+        "G": 0.275,
+        "logLoss": 0.6699025192681664
+      },
+      {
+        "name": "Equation of a Circle",
+        "skillId": 159,
+        "trainAnswers": 21595,
+        "usedAnswers": 21595,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.5781455730759756
+      },
+      {
+        "name": "Graphs of Exponentials and Other Powers of x",
+        "skillId": 160,
+        "trainAnswers": 8121,
+        "usedAnswers": 8121,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.02,
+        "S": 0.15,
+        "G": 0.3,
+        "logLoss": 0.6453059409452837
+      },
+      {
+        "name": "Transformations of functions in the form y =",
+        "skillId": 163,
+        "trainAnswers": 13294,
+        "usedAnswers": 13294,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.625513372852037
+      },
+      {
+        "name": "Transformations of functions in the form f(x)",
+        "skillId": 164,
+        "trainAnswers": 6854,
+        "usedAnswers": 6854,
+        "fitted": true,
+        "L0": 0.42,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6217557787903714
+      },
+      {
+        "name": "Inequalities on Number Lines",
+        "skillId": 165,
+        "trainAnswers": 68797,
+        "usedAnswers": 60004,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6229690507208757
+      },
+      {
+        "name": "Solving Linear Inequalities",
+        "skillId": 166,
+        "trainAnswers": 54480,
+        "usedAnswers": 54480,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.6418837987298743
+      },
+      {
+        "name": "Graphing Linear Inequalities (Shading Regions)",
+        "skillId": 167,
+        "trainAnswers": 16808,
+        "usedAnswers": 16808,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.03,
+        "S": 0.15,
+        "G": 0.325,
+        "logLoss": 0.6193696659832201
+      },
+      {
+        "name": "Solving Quadratic Inequalities",
+        "skillId": 168,
+        "trainAnswers": 17986,
+        "usedAnswers": 17986,
+        "fitted": true,
+        "L0": 0.34,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.325,
+        "logLoss": 0.6654001042803013
+      },
+      {
+        "name": "Linear Sequences (nth term)",
+        "skillId": 171,
+        "trainAnswers": 175270,
+        "usedAnswers": 60001,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.5958545248980679
+      },
+      {
+        "name": "Quadratic Sequences",
+        "skillId": 172,
+        "trainAnswers": 27668,
+        "usedAnswers": 27668,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.6288901908984739
+      },
+      {
+        "name": "Other Sequences",
+        "skillId": 173,
+        "trainAnswers": 71834,
+        "usedAnswers": 60000,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.01,
+        "S": 0.25,
+        "G": 0.325,
+        "logLoss": 0.6470113634182912
+      },
+      {
+        "name": "Properties of Triangles",
+        "skillId": 175,
+        "trainAnswers": 21639,
+        "usedAnswers": 21639,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.657640678101407
+      },
+      {
+        "name": "Names and Properties of 3D Shapes",
+        "skillId": 177,
+        "trainAnswers": 42425,
+        "usedAnswers": 42425,
+        "fitted": true,
+        "L0": 0.74,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5507375088339237
+      },
+      {
+        "name": "Compound Area",
+        "skillId": 179,
+        "trainAnswers": 36119,
+        "usedAnswers": 36119,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.3,
+        "logLoss": 0.6375603066040455
+      },
+      {
+        "name": "Measuring Angles",
+        "skillId": 180,
+        "trainAnswers": 34385,
+        "usedAnswers": 34385,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.5929387225585492
+      },
+      {
+        "name": "Basic Angle Facts (straight line, opposite, around a point, etc)",
+        "skillId": 181,
+        "trainAnswers": 125318,
+        "usedAnswers": 60000,
+        "fitted": true,
+        "L0": 0.58,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.601944779558378
+      },
+      {
+        "name": "Angle Facts with Parallel Lines",
+        "skillId": 182,
+        "trainAnswers": 105978,
+        "usedAnswers": 60002,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.6154238836026074
+      },
+      {
+        "name": "Angles in Polygons",
+        "skillId": 183,
+        "trainAnswers": 114297,
+        "usedAnswers": 60005,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.6306140100131278
+      },
+      {
+        "name": "Parts of a Circle",
+        "skillId": 184,
+        "trainAnswers": 29788,
+        "usedAnswers": 29788,
+        "fitted": true,
+        "L0": 0.74,
+        "T": 0.05,
+        "S": 0.075,
+        "G": 0.35,
+        "logLoss": 0.4785235342645203
+      },
+      {
+        "name": "Circumference",
+        "skillId": 185,
+        "trainAnswers": 45156,
+        "usedAnswers": 45156,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6339886211233184
+      },
+      {
+        "name": "Area of a Circle",
+        "skillId": 186,
+        "trainAnswers": 55967,
+        "usedAnswers": 55967,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.325,
+        "logLoss": 0.6285956569535134
+      },
+      {
+        "name": "Sectors of a Circle",
+        "skillId": 187,
+        "trainAnswers": 31124,
+        "usedAnswers": 31124,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.01,
+        "S": 0.225,
+        "G": 0.325,
+        "logLoss": 0.6727117590184891
+      },
+      {
+        "name": "Surface Area of Prisms",
+        "skillId": 188,
+        "trainAnswers": 36713,
+        "usedAnswers": 36713,
+        "fitted": true,
+        "L0": 0.38,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.3,
+        "logLoss": 0.6513958387155715
+      },
+      {
+        "name": "Volume of Prisms",
+        "skillId": 189,
+        "trainAnswers": 114418,
+        "usedAnswers": 60000,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.01,
+        "S": 0.2,
+        "G": 0.325,
+        "logLoss": 0.6389520769834012
+      },
+      {
+        "name": "Construct Angle",
+        "skillId": 190,
+        "trainAnswers": 284,
+        "usedAnswers": 284,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Construct Triangle",
+        "skillId": 191,
+        "trainAnswers": 2840,
+        "usedAnswers": 2840,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.01,
+        "S": 0.25,
+        "G": 0.3,
+        "logLoss": 0.6854920859691078
+      },
+      {
+        "name": "Construct Angle and Line Bisectors",
+        "skillId": 192,
+        "trainAnswers": 33429,
+        "usedAnswers": 33429,
+        "fitted": true,
+        "L0": 0.62,
+        "T": 0.01,
+        "S": 0.225,
+        "G": 0.35,
+        "logLoss": 0.6400686933410615
+      },
+      {
+        "name": "Loci Scenarios",
+        "skillId": 193,
+        "trainAnswers": 39827,
+        "usedAnswers": 39827,
+        "fitted": true,
+        "L0": 0.42,
+        "T": 0.01,
+        "S": 0.2,
+        "G": 0.35,
+        "logLoss": 0.6610520571264805
+      },
+      {
+        "name": "Length Units",
+        "skillId": 195,
+        "trainAnswers": 113628,
+        "usedAnswers": 60001,
+        "fitted": true,
+        "L0": 0.58,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5864934678898451
+      },
+      {
+        "name": "Area Units",
+        "skillId": 196,
+        "trainAnswers": 9208,
+        "usedAnswers": 9208,
+        "fitted": true,
+        "L0": 0.34,
+        "T": 0.05,
+        "S": 0.175,
+        "G": 0.2,
+        "logLoss": 0.6438707950780713
+      },
+      {
+        "name": "Volume and Capacity Units",
+        "skillId": 197,
+        "trainAnswers": 48379,
+        "usedAnswers": 48379,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6224366174943413
+      },
+      {
+        "name": "Weight Units",
+        "skillId": 198,
+        "trainAnswers": 34679,
+        "usedAnswers": 34679,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.05,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.5622446894279521
+      },
+      {
+        "name": "Temperature units",
+        "skillId": 199,
+        "trainAnswers": 5436,
+        "usedAnswers": 5436,
+        "fitted": true,
+        "L0": 0.94,
+        "T": 0.01,
+        "S": 0.225,
+        "G": 0.225,
+        "logLoss": 0.5673272962682531
+      },
+      {
+        "name": "Counting",
+        "skillId": 200,
+        "trainAnswers": 17756,
+        "usedAnswers": 17756,
+        "fitted": true,
+        "L0": 0.9,
+        "T": 0.02,
+        "S": 0.075,
+        "G": 0.35,
+        "logLoss": 0.34660590239983186
+      },
+      {
+        "name": "Place Value",
+        "skillId": 202,
+        "trainAnswers": 412741,
+        "usedAnswers": 60014,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.02,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.5228959474498716
+      },
+      {
+        "name": "Mental Addition and Subtraction",
+        "skillId": 203,
+        "trainAnswers": 315093,
+        "usedAnswers": 60009,
+        "fitted": true,
+        "L0": 0.62,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.5216005846670058
+      },
+      {
+        "name": "Mental Multiplication and Division",
+        "skillId": 204,
+        "trainAnswers": 268286,
+        "usedAnswers": 60001,
+        "fitted": true,
+        "L0": 0.62,
+        "T": 0.02,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.5173393901518872
+      },
+      {
+        "name": "Written Addition",
+        "skillId": 205,
+        "trainAnswers": 58728,
+        "usedAnswers": 58728,
+        "fitted": true,
+        "L0": 0.74,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5453527388450785
+      },
+      {
+        "name": "Written Subtraction",
+        "skillId": 206,
+        "trainAnswers": 66258,
+        "usedAnswers": 60001,
+        "fitted": true,
+        "L0": 0.7,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.5472694357317935
+      },
+      {
+        "name": "Written Multiplication",
+        "skillId": 207,
+        "trainAnswers": 83469,
+        "usedAnswers": 60008,
+        "fitted": true,
+        "L0": 0.7,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5720121145362036
+      },
+      {
+        "name": "Written Division",
+        "skillId": 208,
+        "trainAnswers": 100241,
+        "usedAnswers": 60004,
+        "fitted": true,
+        "L0": 0.7,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.5794737701337148
+      },
+      {
+        "name": "Time",
+        "skillId": 209,
+        "trainAnswers": 108395,
+        "usedAnswers": 60004,
+        "fitted": true,
+        "L0": 0.62,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.567591988724547
+      },
+      {
+        "name": "Ordering Negative Numbers",
+        "skillId": 210,
+        "trainAnswers": 91332,
+        "usedAnswers": 60001,
+        "fitted": true,
+        "L0": 0.74,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.5712899245549862
+      },
+      {
+        "name": "Adding and Subtracting Negative Numbers",
+        "skillId": 211,
+        "trainAnswers": 172475,
+        "usedAnswers": 60014,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.5790718120645575
+      },
+      {
+        "name": "Multiplying and Dividing Negative Numbers",
+        "skillId": 212,
+        "trainAnswers": 55856,
+        "usedAnswers": 55856,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.635103481280802
+      },
+      {
+        "name": "Rounding to the Nearest Whole (10, 100, etc)",
+        "skillId": 213,
+        "trainAnswers": 138181,
+        "usedAnswers": 60004,
+        "fitted": true,
+        "L0": 0.62,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5731843717414475
+      },
+      {
+        "name": "Rounding to Decimal Places",
+        "skillId": 214,
+        "trainAnswers": 56412,
+        "usedAnswers": 56412,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.02,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6229882478622153
+      },
+      {
+        "name": "Rounding to Significant Figures",
+        "skillId": 215,
+        "trainAnswers": 59370,
+        "usedAnswers": 59370,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.6332988661357793
+      },
+      {
+        "name": "Estimation",
+        "skillId": 216,
+        "trainAnswers": 63701,
+        "usedAnswers": 60007,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.325,
+        "logLoss": 0.6388366336578086
+      },
+      {
+        "name": "Basic Calculator Use",
+        "skillId": 217,
+        "trainAnswers": 14161,
+        "usedAnswers": 14161,
+        "fitted": true,
+        "L0": 0.86,
+        "T": 0.01,
+        "S": 0.225,
+        "G": 0.325,
+        "logLoss": 0.5787128022570274
+      },
+      {
+        "name": "Advanced Calculator Use",
+        "skillId": 218,
+        "trainAnswers": 2029,
+        "usedAnswers": 2029,
+        "fitted": true,
+        "L0": 0.74,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.2,
+        "logLoss": 0.6122027179662367
+      },
+      {
+        "name": "Factors and Highest Common Factor",
+        "skillId": 219,
+        "trainAnswers": 154715,
+        "usedAnswers": 60004,
+        "fitted": true,
+        "L0": 0.62,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.6110557323128059
+      },
+      {
+        "name": "Multiples and Lowest Common Multiple",
+        "skillId": 220,
+        "trainAnswers": 154609,
+        "usedAnswers": 60007,
+        "fitted": true,
+        "L0": 0.42,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.617541063933787
+      },
+      {
+        "name": "Prime Numbers and Prime Factors",
+        "skillId": 221,
+        "trainAnswers": 160581,
+        "usedAnswers": 60005,
+        "fitted": true,
+        "L0": 0.58,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.6151486728365594
+      },
+      {
+        "name": "Ordering Decimals",
+        "skillId": 222,
+        "trainAnswers": 55372,
+        "usedAnswers": 55372,
+        "fitted": true,
+        "L0": 0.74,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5514745693261899
+      },
+      {
+        "name": "Adding and Subtracting with Decimals",
+        "skillId": 223,
+        "trainAnswers": 71288,
+        "usedAnswers": 60000,
+        "fitted": true,
+        "L0": 0.7,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5572181663163509
+      },
+      {
+        "name": "Multiplying and Dividing with Decimals",
+        "skillId": 224,
+        "trainAnswers": 80881,
+        "usedAnswers": 60002,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.325,
+        "logLoss": 0.5808368724561558
+      },
+      {
+        "name": "Fractions of an Amount",
+        "skillId": 225,
+        "trainAnswers": 244652,
+        "usedAnswers": 60024,
+        "fitted": true,
+        "L0": 0.58,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5920117229024574
+      },
+      {
+        "name": "Equivalent Fractions",
+        "skillId": 226,
+        "trainAnswers": 129227,
+        "usedAnswers": 60004,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5759549091985243
+      },
+      {
+        "name": "Simplifying Fractions",
+        "skillId": 227,
+        "trainAnswers": 62125,
+        "usedAnswers": 60001,
+        "fitted": true,
+        "L0": 0.62,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5840710277290858
+      },
+      {
+        "name": "Ordering Fractions",
+        "skillId": 228,
+        "trainAnswers": 114671,
+        "usedAnswers": 60001,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.6251911439138124
+      },
+      {
+        "name": "Converting Mixed Number and Improper Fractions",
+        "skillId": 229,
+        "trainAnswers": 78258,
+        "usedAnswers": 60009,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.05,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.5603065324311571
+      },
+      {
+        "name": "Adding and Subtracting Fractions",
+        "skillId": 230,
+        "trainAnswers": 212915,
+        "usedAnswers": 60005,
+        "fitted": true,
+        "L0": 0.58,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5792101869537701
+      },
+      {
+        "name": "Multiplying Fractions",
+        "skillId": 231,
+        "trainAnswers": 129868,
+        "usedAnswers": 60006,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.5981013899237148
+      },
+      {
+        "name": "Dividing Fractions",
+        "skillId": 232,
+        "trainAnswers": 85796,
+        "usedAnswers": 60004,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6108842379092158
+      },
+      {
+        "name": "Percentages of an Amount",
+        "skillId": 233,
+        "trainAnswers": 195648,
+        "usedAnswers": 60000,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.597455534544723
+      },
+      {
+        "name": "Percentage Increase and Decrease",
+        "skillId": 234,
+        "trainAnswers": 115328,
+        "usedAnswers": 60006,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6130195617839348
+      },
+      {
+        "name": "Reverse Percentages (Original Amount)",
+        "skillId": 235,
+        "trainAnswers": 33028,
+        "usedAnswers": 33028,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.225,
+        "logLoss": 0.6262047706216214
+      },
+      {
+        "name": "Repeated Percentages and Compound Interest",
+        "skillId": 236,
+        "trainAnswers": 43012,
+        "usedAnswers": 43012,
+        "fitted": true,
+        "L0": 0.42,
+        "T": 0.02,
+        "S": 0.175,
+        "G": 0.325,
+        "logLoss": 0.6391930317006348
+      },
+      {
+        "name": "Converting between Fractions and Decimals",
+        "skillId": 237,
+        "trainAnswers": 194281,
+        "usedAnswers": 60000,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.574404508768372
+      },
+      {
+        "name": "Converting between Fractions and Percentages",
+        "skillId": 238,
+        "trainAnswers": 68869,
+        "usedAnswers": 60002,
+        "fitted": true,
+        "L0": 0.58,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6093257584454534
+      },
+      {
+        "name": "Converting between Decimals and Percentages",
+        "skillId": 239,
+        "trainAnswers": 51202,
+        "usedAnswers": 51202,
+        "fitted": true,
+        "L0": 0.58,
+        "T": 0.01,
+        "S": 0.1,
+        "G": 0.35,
+        "logLoss": 0.5739522074471219
+      },
+      {
+        "name": "Simplifying and Equivalent Ratios",
+        "skillId": 240,
+        "trainAnswers": 60266,
+        "usedAnswers": 60003,
+        "fitted": true,
+        "L0": 0.58,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6173637617096668
+      },
+      {
+        "name": "Sharing in a Ratio",
+        "skillId": 241,
+        "trainAnswers": 84552,
+        "usedAnswers": 60000,
+        "fitted": true,
+        "L0": 0.58,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6070511958807064
+      },
+      {
+        "name": "Find Missing Quantities",
+        "skillId": 242,
+        "trainAnswers": 42526,
+        "usedAnswers": 42526,
+        "fitted": true,
+        "L0": 0.58,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6113896153350469
+      },
+      {
+        "name": "Direct Proportion",
+        "skillId": 243,
+        "trainAnswers": 114899,
+        "usedAnswers": 60008,
+        "fitted": true,
+        "L0": 0.62,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.6168568301671189
+      },
+      {
+        "name": "Indirect (Inverse) Proportion",
+        "skillId": 244,
+        "trainAnswers": 18747,
+        "usedAnswers": 18747,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6143295598605862
+      },
+      {
+        "name": "Squares, Cubes, etc",
+        "skillId": 245,
+        "trainAnswers": 113412,
+        "usedAnswers": 60000,
+        "fitted": true,
+        "L0": 0.7,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.5965676142769866
+      },
+      {
+        "name": "Square Roots, Cube Roots, etc",
+        "skillId": 246,
+        "trainAnswers": 52597,
+        "usedAnswers": 52597,
+        "fitted": true,
+        "L0": 0.7,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.6038844210081464
+      },
+      {
+        "name": "Laws of Indices",
+        "skillId": 247,
+        "trainAnswers": 216569,
+        "usedAnswers": 60001,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.6019531291470726
+      },
+      {
+        "name": "Simplifying Surds",
+        "skillId": 248,
+        "trainAnswers": 50104,
+        "usedAnswers": 50104,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5757314145215914
+      },
+      {
+        "name": "Operations with Surds",
+        "skillId": 249,
+        "trainAnswers": 31712,
+        "usedAnswers": 31712,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6139933466070746
+      },
+      {
+        "name": "Rationalising the Denominator",
+        "skillId": 250,
+        "trainAnswers": 21221,
+        "usedAnswers": 21221,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.635493019012365
+      },
+      {
+        "name": "Simplifying Expressions by Collecting Like Terms",
+        "skillId": 251,
+        "trainAnswers": 137348,
+        "usedAnswers": 60007,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.624799069186008
+      },
+      {
+        "name": "Multiplying Terms",
+        "skillId": 252,
+        "trainAnswers": 29070,
+        "usedAnswers": 29070,
+        "fitted": true,
+        "L0": 0.58,
+        "T": 0.05,
+        "S": 0.15,
+        "G": 0.325,
+        "logLoss": 0.616094879651911
+      },
+      {
+        "name": "Dividing Terms",
+        "skillId": 253,
+        "trainAnswers": 18390,
+        "usedAnswers": 18390,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.325,
+        "logLoss": 0.6373160254053859
+      },
+      {
+        "name": "Difference of Two Squares",
+        "skillId": 254,
+        "trainAnswers": 27970,
+        "usedAnswers": 27970,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.3,
+        "logLoss": 0.6471922953832075
+      },
+      {
+        "name": "Completing the Square",
+        "skillId": 256,
+        "trainAnswers": 23006,
+        "usedAnswers": 23006,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.325,
+        "logLoss": 0.6004716566852457
+      },
+      {
+        "name": "Plotting Lines from Tables of Values",
+        "skillId": 257,
+        "trainAnswers": 52634,
+        "usedAnswers": 52634,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.325,
+        "logLoss": 0.6301325879045019
+      },
+      {
+        "name": "Horizontal and Vertical Lines",
+        "skillId": 258,
+        "trainAnswers": 24656,
+        "usedAnswers": 24656,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.05,
+        "S": 0.075,
+        "G": 0.325,
+        "logLoss": 0.6124616768558051
+      },
+      {
+        "name": "Finding the Equation of a Line",
+        "skillId": 259,
+        "trainAnswers": 50097,
+        "usedAnswers": 50097,
+        "fitted": true,
+        "L0": 0.42,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.325,
+        "logLoss": 0.6405144010985255
+      },
+      {
+        "name": "Finding the Gradient and Intercept of a Line from the Equation",
+        "skillId": 260,
+        "trainAnswers": 59641,
+        "usedAnswers": 59641,
+        "fitted": true,
+        "L0": 0.34,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.3,
+        "logLoss": 0.6474316347057529
+      },
+      {
+        "name": "Gradient as change in y over change in x",
+        "skillId": 261,
+        "trainAnswers": 23222,
+        "usedAnswers": 23222,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.03,
+        "S": 0.15,
+        "G": 0.3,
+        "logLoss": 0.6184904177468152
+      },
+      {
+        "name": "Parallel Lines",
+        "skillId": 262,
+        "trainAnswers": 11333,
+        "usedAnswers": 11333,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.075,
+        "S": 0.125,
+        "G": 0.275,
+        "logLoss": 0.6612316181431785
+      },
+      {
+        "name": "Perpendicular Lines",
+        "skillId": 263,
+        "trainAnswers": 18088,
+        "usedAnswers": 18088,
+        "fitted": true,
+        "L0": 0.34,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.25,
+        "logLoss": 0.6556443933112971
+      },
+      {
+        "name": "Graphical Solution of Simultaneous Equations",
+        "skillId": 264,
+        "trainAnswers": 20472,
+        "usedAnswers": 20472,
+        "fitted": true,
+        "L0": 0.3,
+        "T": 0.075,
+        "S": 0.05,
+        "G": 0.3,
+        "logLoss": 0.6552762272057454
+      },
+      {
+        "name": "Plotting Quadratics from Tables of Values",
+        "skillId": 265,
+        "trainAnswers": 33356,
+        "usedAnswers": 33356,
+        "fitted": true,
+        "L0": 0.38,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.325,
+        "logLoss": 0.6452855970352369
+      },
+      {
+        "name": "Sketching from Factorised Form",
+        "skillId": 266,
+        "trainAnswers": 32846,
+        "usedAnswers": 32846,
+        "fitted": true,
+        "L0": 0.34,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.3,
+        "logLoss": 0.6433022487184228
+      },
+      {
+        "name": "Sketching from Completing the Square Form",
+        "skillId": 267,
+        "trainAnswers": 13001,
+        "usedAnswers": 13001,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.25,
+        "logLoss": 0.6393908669119036
+      },
+      {
+        "name": "Graphical Solution of Quadratic Equations",
+        "skillId": 268,
+        "trainAnswers": 10480,
+        "usedAnswers": 10480,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.03,
+        "S": 0.25,
+        "G": 0.2,
+        "logLoss": 0.6748447528830376
+      },
+      {
+        "name": "Speed, Distance, Time",
+        "skillId": 269,
+        "trainAnswers": 48831,
+        "usedAnswers": 48831,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.225,
+        "G": 0.35,
+        "logLoss": 0.6500658129800755
+      },
+      {
+        "name": "Density",
+        "skillId": 270,
+        "trainAnswers": 14552,
+        "usedAnswers": 14552,
+        "fitted": true,
+        "L0": 0.58,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6326379562447134
+      },
+      {
+        "name": "Length, Area and Volume Scale Factors",
+        "skillId": 273,
+        "trainAnswers": 20901,
+        "usedAnswers": 20901,
+        "fitted": true,
+        "L0": 0.26,
+        "T": 0.05,
+        "S": 0.125,
+        "G": 0.275,
+        "logLoss": 0.6369346269072754
+      },
+      {
+        "name": "Congruency in Other Shapes",
+        "skillId": 274,
+        "trainAnswers": 11344,
+        "usedAnswers": 11344,
+        "fitted": true,
+        "L0": 0.86,
+        "T": 0.01,
+        "S": 0.25,
+        "G": 0.25,
+        "logLoss": 0.6235050152180516
+      },
+      {
+        "name": "Line Symmetry",
+        "skillId": 275,
+        "trainAnswers": 22923,
+        "usedAnswers": 22923,
+        "fitted": true,
+        "L0": 0.7,
+        "T": 0.03,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.5707648283887458
+      },
+      {
+        "name": "Rotational Symmetry",
+        "skillId": 276,
+        "trainAnswers": 5834,
+        "usedAnswers": 5834,
+        "fitted": true,
+        "L0": 0.58,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6061952536998572
+      },
+      {
+        "name": "3D Plane Symmetry",
+        "skillId": 277,
+        "trainAnswers": 3989,
+        "usedAnswers": 3989,
+        "fitted": true,
+        "L0": 0.34,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.3,
+        "logLoss": 0.6772268984109868
+      },
+      {
+        "name": "Right-angled Triangles (SOHCAHTOA)",
+        "skillId": 279,
+        "trainAnswers": 108519,
+        "usedAnswers": 60005,
+        "fitted": true,
+        "L0": 0.42,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.5933726623052185
+      },
+      {
+        "name": "Non Right-angled Triangles (Sine and Cosine Rules)",
+        "skillId": 280,
+        "trainAnswers": 30640,
+        "usedAnswers": 30640,
+        "fitted": true,
+        "L0": 0.62,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.588637959226684
+      },
+      {
+        "name": "Area of Non Right-angled Triangles",
+        "skillId": 281,
+        "trainAnswers": 8397,
+        "usedAnswers": 8397,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.1,
+        "S": 0.175,
+        "G": 0.25,
+        "logLoss": 0.6184282371392236
+      },
+      {
+        "name": "Exact Values of Trigonometric Ratios",
+        "skillId": 282,
+        "trainAnswers": 14400,
+        "usedAnswers": 14400,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.02,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.5685316673675147
+      },
+      {
+        "name": "Add and Subtract Vectors",
+        "skillId": 283,
+        "trainAnswers": 14303,
+        "usedAnswers": 14303,
+        "fitted": true,
+        "L0": 0.62,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6087120370647009
+      },
+      {
+        "name": "Vector Geometry",
+        "skillId": 284,
+        "trainAnswers": 13737,
+        "usedAnswers": 13737,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.02,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.6101840961015488
+      },
+      {
+        "name": "Currency Conversions",
+        "skillId": 332,
+        "trainAnswers": 20596,
+        "usedAnswers": 20596,
+        "fitted": true,
+        "L0": 0.42,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6347968188509956
+      },
+      {
+        "name": "Writing Ratios",
+        "skillId": 334,
+        "trainAnswers": 77629,
+        "usedAnswers": 60009,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6346975827795437
+      },
+      {
+        "name": "Expanding Triple Brackets and more",
+        "skillId": 335,
+        "trainAnswers": 11463,
+        "usedAnswers": 11463,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.15,
+        "S": 0.15,
+        "G": 0.2,
+        "logLoss": 0.6316262652822503
+      },
+      {
+        "name": "Tally Charts",
+        "skillId": 336,
+        "trainAnswers": 12568,
+        "usedAnswers": 12568,
+        "fitted": true,
+        "L0": 0.78,
+        "T": 0.1,
+        "S": 0.125,
+        "G": 0.275,
+        "logLoss": 0.530636371820215
+      },
+      {
+        "name": "Types of Data and Questionnaires",
+        "skillId": 337,
+        "trainAnswers": 33631,
+        "usedAnswers": 33631,
+        "fitted": true,
+        "L0": 0.42,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.325,
+        "logLoss": 0.6532991311300063
+      },
+      {
+        "name": "Range and Interquartile Range from a List of Data",
+        "skillId": 339,
+        "trainAnswers": 10291,
+        "usedAnswers": 10291,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.640974828262188
+      },
+      {
+        "name": "Averages and Range from Frequency Table",
+        "skillId": 340,
+        "trainAnswers": 30253,
+        "usedAnswers": 30253,
+        "fitted": true,
+        "L0": 0.42,
+        "T": 0.01,
+        "S": 0.2,
+        "G": 0.35,
+        "logLoss": 0.6479426951005435
+      },
+      {
+        "name": "Interpreting and Comparing Data using Averages and Range",
+        "skillId": 341,
+        "trainAnswers": 9021,
+        "usedAnswers": 9021,
+        "fitted": true,
+        "L0": 0.26,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.275,
+        "logLoss": 0.6690714633414039
+      },
+      {
+        "name": "Frequency Diagram and Frequency Polygon",
+        "skillId": 343,
+        "trainAnswers": 6811,
+        "usedAnswers": 6811,
+        "fitted": true,
+        "L0": 0.34,
+        "T": 0.03,
+        "S": 0.225,
+        "G": 0.3,
+        "logLoss": 0.6780294488019644
+      },
+      {
+        "name": "Venn Diagrams",
+        "skillId": 344,
+        "trainAnswers": 38169,
+        "usedAnswers": 38169,
+        "fitted": true,
+        "L0": 0.42,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6395190462713601
+      },
+      {
+        "name": "Combined Events",
+        "skillId": 349,
+        "trainAnswers": 51633,
+        "usedAnswers": 51633,
+        "fitted": true,
+        "L0": 0.34,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6443657748216284
+      },
+      {
+        "name": "Tree Diagrams with Independent Events",
+        "skillId": 350,
+        "trainAnswers": 33004,
+        "usedAnswers": 33004,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.6167798725099136
+      },
+      {
+        "name": "Using the Probability Addition Formula",
+        "skillId": 351,
+        "trainAnswers": 162,
+        "usedAnswers": 162,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Using the Conditional Probability Formula",
+        "skillId": 352,
+        "trainAnswers": 97,
+        "usedAnswers": 97,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Probability with Venn Diagrams",
+        "skillId": 353,
+        "trainAnswers": 34843,
+        "usedAnswers": 34843,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.6320527091924231
+      },
+      {
+        "name": "Algebraic Division",
+        "skillId": 354,
+        "trainAnswers": 145,
+        "usedAnswers": 145,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Remainder Theorem",
+        "skillId": 355,
+        "trainAnswers": 137,
+        "usedAnswers": 137,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Arithmetic Sequences",
+        "skillId": 361,
+        "trainAnswers": 885,
+        "usedAnswers": 885,
+        "fitted": true,
+        "L0": 0.74,
+        "T": 0.05,
+        "S": 0.1,
+        "G": 0.35,
+        "logLoss": 0.48702745968892824
+      },
+      {
+        "name": "Recurrence Relations",
+        "skillId": 365,
+        "trainAnswers": 34,
+        "usedAnswers": 34,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Sigma Notation",
+        "skillId": 366,
+        "trainAnswers": 39,
+        "usedAnswers": 39,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Basic dy/dx",
+        "skillId": 369,
+        "trainAnswers": 1392,
+        "usedAnswers": 1392,
+        "fitted": true,
+        "L0": 0.9,
+        "T": 0.01,
+        "S": 0.05,
+        "G": 0.35,
+        "logLoss": 0.3174813951952501
+      },
+      {
+        "name": "Differentiation from First Principals",
+        "skillId": 370,
+        "trainAnswers": 38,
+        "usedAnswers": 38,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Finding the Gradient",
+        "skillId": 371,
+        "trainAnswers": 1139,
+        "usedAnswers": 1139,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.1,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5840453259612419
+      },
+      {
+        "name": "Finding Maximums and Minimums",
+        "skillId": 372,
+        "trainAnswers": 1283,
+        "usedAnswers": 1283,
+        "fitted": true,
+        "L0": 0.74,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5573003849942709
+      },
+      {
+        "name": "Increasing and Decreasing Functions",
+        "skillId": 374,
+        "trainAnswers": 397,
+        "usedAnswers": 397,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Equations of Tangents",
+        "skillId": 375,
+        "trainAnswers": 307,
+        "usedAnswers": 307,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Equations of Normals",
+        "skillId": 376,
+        "trainAnswers": 31,
+        "usedAnswers": 31,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Basic Indefinite Integration",
+        "skillId": 388,
+        "trainAnswers": 136,
+        "usedAnswers": 136,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Naming Co-ordinates in 2D",
+        "skillId": 406,
+        "trainAnswers": 86884,
+        "usedAnswers": 60000,
+        "fitted": true,
+        "L0": 0.78,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5497025217240851
+      },
+      {
+        "name": "Naming Co-ordinates in 3D",
+        "skillId": 407,
+        "trainAnswers": 94,
+        "usedAnswers": 94,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Midpoint Between Two Co-ordinates",
+        "skillId": 408,
+        "trainAnswers": 17519,
+        "usedAnswers": 17519,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.325,
+        "logLoss": 0.6597235204359367
+      },
+      {
+        "name": "Gradient Between Two Co-ordinates",
+        "skillId": 409,
+        "trainAnswers": 9225,
+        "usedAnswers": 9225,
+        "fitted": true,
+        "L0": 0.34,
+        "T": 0.03,
+        "S": 0.075,
+        "G": 0.3,
+        "logLoss": 0.6783891767733772
+      },
+      {
+        "name": "Distance Between Two Co-ordinates",
+        "skillId": 410,
+        "trainAnswers": 4676,
+        "usedAnswers": 4676,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.03,
+        "S": 0.225,
+        "G": 0.175,
+        "logLoss": 0.6766333230590024
+      },
+      {
+        "name": "Converting Between Degrees and Radians",
+        "skillId": 412,
+        "trainAnswers": 365,
+        "usedAnswers": 365,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Solving Basic Trigonometric Equations",
+        "skillId": 416,
+        "trainAnswers": 651,
+        "usedAnswers": 651,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.01,
+        "S": 0.2,
+        "G": 0.35,
+        "logLoss": 0.6259853526044014
+      },
+      {
+        "name": "Basic Trigonometric Identities",
+        "skillId": 417,
+        "trainAnswers": 394,
+        "usedAnswers": 394,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Reciprocal Trigonometric Identities",
+        "skillId": 418,
+        "trainAnswers": 186,
+        "usedAnswers": 186,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Laws of Logarithms",
+        "skillId": 430,
+        "trainAnswers": 1102,
+        "usedAnswers": 1102,
+        "fitted": true,
+        "L0": 0.7,
+        "T": 0.05,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.5119408266211708
+      },
+      {
+        "name": "Solving Equations with Exps and Logs",
+        "skillId": 431,
+        "trainAnswers": 72,
+        "usedAnswers": 72,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Function Notation",
+        "skillId": 434,
+        "trainAnswers": 18086,
+        "usedAnswers": 18086,
+        "fitted": true,
+        "L0": 0.38,
+        "T": 0.075,
+        "S": 0.15,
+        "G": 0.3,
+        "logLoss": 0.6444894779446484
+      },
+      {
+        "name": "Domain and Range",
+        "skillId": 435,
+        "trainAnswers": 753,
+        "usedAnswers": 753,
+        "fitted": true,
+        "L0": 0.34,
+        "T": 0.3,
+        "S": 0.275,
+        "G": 0.35,
+        "logLoss": 0.6759220602521422
+      },
+      {
+        "name": "Inverse Functions",
+        "skillId": 436,
+        "trainAnswers": 8446,
+        "usedAnswers": 8446,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.1,
+        "S": 0.15,
+        "G": 0.2,
+        "logLoss": 0.6500217028272918
+      },
+      {
+        "name": "Composite Functions",
+        "skillId": 437,
+        "trainAnswers": 9472,
+        "usedAnswers": 9472,
+        "fitted": true,
+        "L0": 0.34,
+        "T": 0.075,
+        "S": 0.075,
+        "G": 0.25,
+        "logLoss": 0.6285368369190332
+      },
+      {
+        "name": "Angles in Triangles",
+        "skillId": 439,
+        "trainAnswers": 64736,
+        "usedAnswers": 60002,
+        "fitted": true,
+        "L0": 0.62,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5999444587731482
+      },
+      {
+        "name": "Addition and Subtraction of Vectors",
+        "skillId": 441,
+        "trainAnswers": 238,
+        "usedAnswers": 238,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Position Vectors and Geometrical Applications",
+        "skillId": 442,
+        "trainAnswers": 42,
+        "usedAnswers": 42,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Addition and Subtraction of Matrices",
+        "skillId": 446,
+        "trainAnswers": 620,
+        "usedAnswers": 620,
+        "fitted": true,
+        "L0": 0.9,
+        "T": 0.3,
+        "S": 0.125,
+        "G": 0.275,
+        "logLoss": 0.43725276704966154
+      },
+      {
+        "name": "Multiplication of Matrices",
+        "skillId": 447,
+        "trainAnswers": 720,
+        "usedAnswers": 720,
+        "fitted": true,
+        "L0": 0.78,
+        "T": 0.4,
+        "S": 0.075,
+        "G": 0.35,
+        "logLoss": 0.40019178079889095
+      },
+      {
+        "name": "Transformations of Matrices",
+        "skillId": 448,
+        "trainAnswers": 851,
+        "usedAnswers": 851,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.5591920980918265
+      },
+      {
+        "name": "Co-ordinate Geometry Problems (tangents, normals)",
+        "skillId": 462,
+        "trainAnswers": 111,
+        "usedAnswers": 111,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Standard Deviation and Variance from Discrete Data",
+        "skillId": 474,
+        "trainAnswers": 110,
+        "usedAnswers": 110,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Regression Equation",
+        "skillId": 487,
+        "trainAnswers": 41,
+        "usedAnswers": 41,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Velocity-Time Graphs",
+        "skillId": 539,
+        "trainAnswers": 97,
+        "usedAnswers": 97,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Function Machines",
+        "skillId": 649,
+        "trainAnswers": 18904,
+        "usedAnswers": 18904,
+        "fitted": true,
+        "L0": 0.74,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.3,
+        "logLoss": 0.5578192949749327
+      },
+      {
+        "name": "Relating Quadratic Graphs to the Discriminant",
+        "skillId": 654,
+        "trainAnswers": 1000,
+        "usedAnswers": 1000,
+        "fitted": true,
+        "L0": 0.9,
+        "T": 0.01,
+        "S": 0.25,
+        "G": 0.175,
+        "logLoss": 0.6046609145815873
+      },
+      {
+        "name": "Missing Lengths",
+        "skillId": 655,
+        "trainAnswers": 19253,
+        "usedAnswers": 19253,
+        "fitted": true,
+        "L0": 0.62,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6298944492960639
+      },
+      {
+        "name": "Co-ordinate Geometry with Straight Lines",
+        "skillId": 656,
+        "trainAnswers": 6791,
+        "usedAnswers": 6791,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.3,
+        "S": 0.175,
+        "G": 0.3,
+        "logLoss": 0.668094880983248
+      },
+      {
+        "name": "Isometric Drawings",
+        "skillId": 657,
+        "trainAnswers": 7909,
+        "usedAnswers": 7909,
+        "fitted": true,
+        "L0": 0.3,
+        "T": 0.05,
+        "S": 0.175,
+        "G": 0.325,
+        "logLoss": 0.6693838241386402
+      },
+      {
+        "name": "Best Value",
+        "skillId": 1059,
+        "trainAnswers": 8868,
+        "usedAnswers": 8868,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6478957909011697
+      },
+      {
+        "name": "Solving Trigonometric Equations",
+        "skillId": 1076,
+        "trainAnswers": 878,
+        "usedAnswers": 878,
+        "fitted": true,
+        "L0": 0.78,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5343659845780971
+      },
+      {
+        "name": "Simplifying Algebraic Fractions",
+        "skillId": 1077,
+        "trainAnswers": 25691,
+        "usedAnswers": 25691,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.6251302361317469
+      },
+      {
+        "name": "Adding and Subtracting Algebraic Fractions",
+        "skillId": 1078,
+        "trainAnswers": 19548,
+        "usedAnswers": 19548,
+        "fitted": true,
+        "L0": 0.58,
+        "T": 0.02,
+        "S": 0.125,
+        "G": 0.3,
+        "logLoss": 0.6074176139023527
+      },
+      {
+        "name": "Multiplying and Dividing Algebraic Fractions",
+        "skillId": 1079,
+        "trainAnswers": 7679,
+        "usedAnswers": 7679,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.03,
+        "S": 0.175,
+        "G": 0.2,
+        "logLoss": 0.6515165958219236
+      },
+      {
+        "name": "Solving Equations with Algebraic Fractions",
+        "skillId": 1080,
+        "trainAnswers": 5028,
+        "usedAnswers": 5028,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.03,
+        "S": 0.225,
+        "G": 0.3,
+        "logLoss": 0.6663826630721781
+      },
+      {
+        "name": "Algebraic Proof",
+        "skillId": 1081,
+        "trainAnswers": 7493,
+        "usedAnswers": 7493,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.02,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5886046933385304
+      },
+      {
+        "name": "Recurring Decimals to Fractions",
+        "skillId": 1082,
+        "trainAnswers": 27262,
+        "usedAnswers": 27262,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.325,
+        "logLoss": 0.6143311003585863
+      },
+      {
+        "name": "Maths-Others",
+        "skillId": 1156,
+        "trainAnswers": 2970,
+        "usedAnswers": 2970,
+        "fitted": true,
+        "L0": 0.7,
+        "T": 0.01,
+        "S": 0.25,
+        "G": 0.35,
+        "logLoss": 0.6303228767236975
+      },
+      {
+        "name": "Number-Others",
+        "skillId": 1157,
+        "trainAnswers": 861,
+        "usedAnswers": 861,
+        "fitted": true,
+        "L0": 0.82,
+        "T": 0.15,
+        "S": 0.175,
+        "G": 0.325,
+        "logLoss": 0.5601335929267282
+      },
+      {
+        "name": "Calculator Use-Others",
+        "skillId": 1158,
+        "trainAnswers": 484,
+        "usedAnswers": 484,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Decimals-Others",
+        "skillId": 1159,
+        "trainAnswers": 1200,
+        "usedAnswers": 1200,
+        "fitted": true,
+        "L0": 0.86,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.35,
+        "logLoss": 0.5516663997137236
+      },
+      {
+        "name": "Factors, Multiples and Primes-Others",
+        "skillId": 1160,
+        "trainAnswers": 2450,
+        "usedAnswers": 2450,
+        "fitted": true,
+        "L0": 0.9,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.275,
+        "logLoss": 0.5372383163930611
+      },
+      {
+        "name": "Fractions, Decimals and Percentage Equivalence-Others",
+        "skillId": 1161,
+        "trainAnswers": 1787,
+        "usedAnswers": 1787,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.15,
+        "S": 0.125,
+        "G": 0.275,
+        "logLoss": 0.653987970028927
+      },
+      {
+        "name": "Fractions-Others",
+        "skillId": 1162,
+        "trainAnswers": 1262,
+        "usedAnswers": 1262,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.05,
+        "S": 0.15,
+        "G": 0.325,
+        "logLoss": 0.6099095244189751
+      },
+      {
+        "name": "Indices, Powers and Roots-Others",
+        "skillId": 1163,
+        "trainAnswers": 253,
+        "usedAnswers": 253,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Negative Numbers-Others",
+        "skillId": 1164,
+        "trainAnswers": 563,
+        "usedAnswers": 563,
+        "fitted": true,
+        "L0": 0.9,
+        "T": 0.075,
+        "S": 0.125,
+        "G": 0,
+        "logLoss": 0.5082103390973909
+      },
+      {
+        "name": "Percentages-Others",
+        "skillId": 1165,
+        "trainAnswers": 593,
+        "usedAnswers": 593,
+        "fitted": true,
+        "L0": 0.94,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.125,
+        "logLoss": 0.4486583398859067
+      },
+      {
+        "name": "Proportion-Others",
+        "skillId": 1166,
+        "trainAnswers": 322,
+        "usedAnswers": 322,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Ratio-Others",
+        "skillId": 1167,
+        "trainAnswers": 502,
+        "usedAnswers": 502,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.5,
+        "S": 0.25,
+        "G": 0.3,
+        "logLoss": 0.6802963465316273
+      },
+      {
+        "name": "Surds-Others",
+        "skillId": 1168,
+        "trainAnswers": 399,
+        "usedAnswers": 399,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Algebra-Others",
+        "skillId": 1169,
+        "trainAnswers": 47,
+        "usedAnswers": 47,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Straight Line Graphs-Others",
+        "skillId": 1170,
+        "trainAnswers": 1932,
+        "usedAnswers": 1932,
+        "fitted": true,
+        "L0": 0.58,
+        "T": 0.03,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.5779938096735088
+      },
+      {
+        "name": "Quadratic Graphs-Others",
+        "skillId": 1171,
+        "trainAnswers": 318,
+        "usedAnswers": 318,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Inequalities-Others",
+        "skillId": 1172,
+        "trainAnswers": 355,
+        "usedAnswers": 355,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Sequences-Others",
+        "skillId": 1173,
+        "trainAnswers": 148,
+        "usedAnswers": 148,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Writing and Simplifying Expressions-Others",
+        "skillId": 1174,
+        "trainAnswers": 1881,
+        "usedAnswers": 1881,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.2,
+        "S": 0.15,
+        "G": 0.225,
+        "logLoss": 0.6151748219102656
+      },
+      {
+        "name": "Transformation of Functions-Others",
+        "skillId": 1175,
+        "trainAnswers": 9415,
+        "usedAnswers": 9415,
+        "fitted": true,
+        "L0": 0.3,
+        "T": 0.075,
+        "S": 0.2,
+        "G": 0.225,
+        "logLoss": 0.6385523764669473
+      },
+      {
+        "name": "Geometry and Measure-Others",
+        "skillId": 1176,
+        "trainAnswers": 792,
+        "usedAnswers": 792,
+        "fitted": true,
+        "L0": 0.62,
+        "T": 0.03,
+        "S": 0.1,
+        "G": 0.35,
+        "logLoss": 0.5657373163664586
+      },
+      {
+        "name": "Angles-Others",
+        "skillId": 1177,
+        "trainAnswers": 266,
+        "usedAnswers": 266,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Co-ordinates-Others",
+        "skillId": 1180,
+        "trainAnswers": 1813,
+        "usedAnswers": 1813,
+        "fitted": true,
+        "L0": 0.86,
+        "T": 0.01,
+        "S": 0.225,
+        "G": 0.3,
+        "logLoss": 0.5980477578412771
+      },
+      {
+        "name": "Construction, Loci and Scale Drawing-Others",
+        "skillId": 1181,
+        "trainAnswers": 6469,
+        "usedAnswers": 6469,
+        "fitted": true,
+        "L0": 0.46,
+        "T": 0.01,
+        "S": 0.25,
+        "G": 0.275,
+        "logLoss": 0.6832466947044773
+      },
+      {
+        "name": "Symmetry-Others",
+        "skillId": 1182,
+        "trainAnswers": 579,
+        "usedAnswers": 579,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.075,
+        "S": 0.05,
+        "G": 0.3,
+        "logLoss": 0.6351599047670282
+      },
+      {
+        "name": "Basic Trigonometry-Others",
+        "skillId": 1183,
+        "trainAnswers": 65,
+        "usedAnswers": 65,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Units of Measurement-Others",
+        "skillId": 1184,
+        "trainAnswers": 4906,
+        "usedAnswers": 4906,
+        "fitted": true,
+        "L0": 0.78,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": 0.5715583767308308
+      },
+      {
+        "name": "Volume and Surface Area-Others",
+        "skillId": 1186,
+        "trainAnswers": 584,
+        "usedAnswers": 584,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.02,
+        "S": 0.075,
+        "G": 0.1,
+        "logLoss": 0.6926034354388381
+      },
+      {
+        "name": "Data and Statistics-Others",
+        "skillId": 1187,
+        "trainAnswers": 296,
+        "usedAnswers": 296,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Data Collection-Others",
+        "skillId": 1188,
+        "trainAnswers": 8361,
+        "usedAnswers": 8361,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.01,
+        "S": 0.25,
+        "G": 0.35,
+        "logLoss": 0.6794643196546339
+      },
+      {
+        "name": "Rounding and Estimating-Others",
+        "skillId": 1201,
+        "trainAnswers": 307,
+        "usedAnswers": 307,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Basic Arithmetic-Others",
+        "skillId": 1203,
+        "trainAnswers": 5028,
+        "usedAnswers": 5028,
+        "fitted": true,
+        "L0": 0.78,
+        "T": 0.05,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.435023102321211
+      },
+      {
+        "name": "Functions-Others",
+        "skillId": 1204,
+        "trainAnswers": 48,
+        "usedAnswers": 48,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Expanding Brackets-Others",
+        "skillId": 1208,
+        "trainAnswers": 683,
+        "usedAnswers": 683,
+        "fitted": true,
+        "L0": 0.7,
+        "T": 0.3,
+        "S": 0.125,
+        "G": 0.1,
+        "logLoss": 0.6358218719265782
+      },
+      {
+        "name": "Factorising-Others",
+        "skillId": 1209,
+        "trainAnswers": 107,
+        "usedAnswers": 107,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Solving Equations-Others",
+        "skillId": 1210,
+        "trainAnswers": 1129,
+        "usedAnswers": 1129,
+        "fitted": true,
+        "L0": 0.74,
+        "T": 0.2,
+        "S": 0.125,
+        "G": 0.325,
+        "logLoss": 0.5309765653010903
+      },
+      {
+        "name": "Other Graphs-Others",
+        "skillId": 1212,
+        "trainAnswers": 6207,
+        "usedAnswers": 6207,
+        "fitted": true,
+        "L0": 0.94,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.225,
+        "logLoss": 0.4463494090755642
+      },
+      {
+        "name": "2D Names and Properties of Shapes-Others",
+        "skillId": 1213,
+        "trainAnswers": 2737,
+        "usedAnswers": 2737,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.6477492634476059
+      },
+      {
+        "name": "3D Shapes-Others",
+        "skillId": 1214,
+        "trainAnswers": 6115,
+        "usedAnswers": 6115,
+        "fitted": true,
+        "L0": 0.86,
+        "T": 0.02,
+        "S": 0.075,
+        "G": 0.35,
+        "logLoss": 0.36165877672793983
+      },
+      {
+        "name": "Perimeter and Area-Others",
+        "skillId": 1215,
+        "trainAnswers": 300,
+        "usedAnswers": 300,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Pythagoras-Others",
+        "skillId": 1217,
+        "trainAnswers": 117,
+        "usedAnswers": 117,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Similarity and Congruency-Others",
+        "skillId": 1218,
+        "trainAnswers": 774,
+        "usedAnswers": 774,
+        "fitted": true,
+        "L0": 0.3,
+        "T": 0.02,
+        "S": 0.075,
+        "G": 0.3,
+        "logLoss": 0.6928136487921055
+      },
+      {
+        "name": "Data Processing-Others",
+        "skillId": 1264,
+        "trainAnswers": 193,
+        "usedAnswers": 193,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Data Representation-Others",
+        "skillId": 1265,
+        "trainAnswers": 342,
+        "usedAnswers": 342,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Probability-Others",
+        "skillId": 1266,
+        "trainAnswers": 1763,
+        "usedAnswers": 1763,
+        "fitted": true,
+        "L0": 0.66,
+        "T": 0.2,
+        "S": 0.175,
+        "G": 0.275,
+        "logLoss": 0.6273030638003343
+      },
+      {
+        "name": "Systematic Listing Strategies",
+        "skillId": 1636,
+        "trainAnswers": 18696,
+        "usedAnswers": 18696,
+        "fitted": true,
+        "L0": 0.62,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.6183541672411748
+      },
+      {
+        "name": "Scale Drawing and Maps",
+        "skillId": 1647,
+        "trainAnswers": 18089,
+        "usedAnswers": 18089,
+        "fitted": true,
+        "L0": 0.3,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.3,
+        "logLoss": 0.6635936467796588
+      },
+      {
+        "name": "Surface Area of Non-Prisms",
+        "skillId": 1648,
+        "trainAnswers": 4510,
+        "usedAnswers": 4510,
+        "fitted": true,
+        "L0": 0.34,
+        "T": 0.1,
+        "S": 0.225,
+        "G": 0.2,
+        "logLoss": 0.6524712358629069
+      },
+      {
+        "name": "Volume of Non-Prisms",
+        "skillId": 1649,
+        "trainAnswers": 22328,
+        "usedAnswers": 22328,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.325,
+        "logLoss": 0.624110031163088
+      },
+      {
+        "name": "Frequency Trees",
+        "skillId": 1650,
+        "trainAnswers": 13325,
+        "usedAnswers": 13325,
+        "fitted": true,
+        "L0": 0.7,
+        "T": 0.01,
+        "S": 0.05,
+        "G": 0.3,
+        "logLoss": 0.4766986643030554
+      },
+      {
+        "name": "3D Trigonometry",
+        "skillId": 1651,
+        "trainAnswers": 4018,
+        "usedAnswers": 4018,
+        "fitted": true,
+        "L0": 0.5,
+        "T": 0.1,
+        "S": 0.15,
+        "G": 0.325,
+        "logLoss": 0.6614517863535063
+      },
+      {
+        "name": "Limiting Values of Sequences",
+        "skillId": 1675,
+        "trainAnswers": 117,
+        "usedAnswers": 117,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Roman Numerals",
+        "skillId": 1676,
+        "trainAnswers": 25473,
+        "usedAnswers": 25473,
+        "fitted": true,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.125,
+        "G": 0.35,
+        "logLoss": 0.5528308570770579
+      },
+      {
+        "name": "Pressure",
+        "skillId": 1750,
+        "trainAnswers": 4164,
+        "usedAnswers": 4164,
+        "fitted": true,
+        "L0": 0.74,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.3,
+        "logLoss": 0.5968143569505685
+      },
+      {
+        "name": "Combining Operations",
+        "skillId": 1975,
+        "trainAnswers": 292,
+        "usedAnswers": 292,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Frequency tables",
+        "skillId": 1976,
+        "trainAnswers": 223,
+        "usedAnswers": 223,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Types of number",
+        "skillId": 1980,
+        "trainAnswers": 591,
+        "usedAnswers": 591,
+        "fitted": true,
+        "L0": 0.86,
+        "T": 0.01,
+        "S": 0.175,
+        "G": 0.25,
+        "logLoss": 0.559392663069459
+      },
+      {
+        "name": "Mixed operation Fractions",
+        "skillId": 1982,
+        "trainAnswers": 88,
+        "usedAnswers": 88,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Drawing Axes",
+        "skillId": 1983,
+        "trainAnswers": 198,
+        "usedAnswers": 198,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Reading Scales",
+        "skillId": 1985,
+        "trainAnswers": 76,
+        "usedAnswers": 76,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Sorting Shapes",
+        "skillId": 1987,
+        "trainAnswers": 115,
+        "usedAnswers": 115,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      },
+      {
+        "name": "Labelling Shapes",
+        "skillId": 1988,
+        "trainAnswers": 302,
+        "usedAnswers": 302,
+        "fitted": false,
+        "L0": 0.54,
+        "T": 0.01,
+        "S": 0.15,
+        "G": 0.35,
+        "logLoss": null
+      }
+    ],
+    "testKernelVsEngineMaxPDiff": 0
+  },
   "data": {
     "answersInFile": 15867850,
     "trainStudents": 95074,
+    "trainAnswers": 12668848,
     "testStudentsInSplit": 23897,
     "testStudentsUsed": 23897,
     "testStudentCap": null,
@@ -60,6 +3871,22 @@
       "meanP": 0.5559973132375867,
       "accuracy": 0.6429245746017039
     },
+    "ktFit": {
+      "n": 3199002,
+      "auc": 0.6886551578805722,
+      "logLoss": 0.6002114433724365,
+      "brier": 0.20632593228367319,
+      "meanP": 0.6482023734126467,
+      "accuracy": 0.6429245746017039
+    },
+    "ktFitDiff": {
+      "n": 3199002,
+      "auc": 0.7836806354390177,
+      "logLoss": 0.5309896638545888,
+      "brier": 0.1785480719193931,
+      "meanP": 0.6428929541967648,
+      "accuracy": 0.6429245746017039
+    },
     "runningAccuracy": {
       "n": 3199002,
       "auc": 0.7184153194988177,
@@ -92,6 +3919,18 @@
       "coverage80": 0.643040859514895,
       "meanRangeWidthPct": 56.678124528325554
     },
+    "ktFit": {
+      "n": 460725,
+      "maePct": 26.03670018088057,
+      "coverage80": 0.7671669651093386,
+      "meanRangeWidthPct": 55.95214763733111
+    },
+    "ktFitDiff": {
+      "n": 460725,
+      "maePct": 21.189806590766633,
+      "coverage80": 0.8389842096695426,
+      "meanRangeWidthPct": 49.26094518843324
+    },
     "runningAccuracy": {
       "n": 460725,
       "maePct": 22.08922600159995,
@@ -121,6 +3960,22 @@
         "logLoss": 0.5802849991383005,
         "brier": 0.19889340103155248,
         "meanP": 0.6598833908707219,
+        "accuracy": 0.7408437780641131
+      },
+      "ktFit": {
+        "n": 102444,
+        "auc": 0.701124801532503,
+        "logLoss": 0.5248854899500426,
+        "brier": 0.17320704658478317,
+        "meanP": 0.7439576368433236,
+        "accuracy": 0.7408437780641131
+      },
+      "ktFitDiff": {
+        "n": 102444,
+        "auc": 0.7904192986284174,
+        "logLoss": 0.46844021264745894,
+        "brier": 0.15349968937415925,
+        "meanP": 0.772549611463286,
         "accuracy": 0.7408437780641131
       },
       "runningAccuracy": {
@@ -159,6 +4014,22 @@
         "meanP": 0.5983991387196168,
         "accuracy": 0.6229581484920389
       },
+      "ktFit": {
+        "n": 87237,
+        "auc": 0.6994375713860846,
+        "logLoss": 0.6052554951996358,
+        "brier": 0.20838405458006576,
+        "meanP": 0.6314472131236463,
+        "accuracy": 0.6229581484920389
+      },
+      "ktFitDiff": {
+        "n": 87237,
+        "auc": 0.7900119687897126,
+        "logLoss": 0.534332448388372,
+        "brier": 0.17952898749629953,
+        "meanP": 0.6098508857754913,
+        "accuracy": 0.6229581484920389
+      },
       "runningAccuracy": {
         "n": 87237,
         "auc": 0.7306710709020107,
@@ -193,6 +4064,22 @@
         "logLoss": 0.5813588351669117,
         "brier": 0.19873895029544428,
         "meanP": 0.6600527405888379,
+        "accuracy": 0.7294499745875119
+      },
+      "ktFit": {
+        "n": 80669,
+        "auc": 0.7109982680437288,
+        "logLoss": 0.5282324831440173,
+        "brier": 0.17462939927561477,
+        "meanP": 0.7285529774974793,
+        "accuracy": 0.7294499745875119
+      },
+      "ktFitDiff": {
+        "n": 80669,
+        "auc": 0.8007611571333543,
+        "logLoss": 0.47204536537918523,
+        "brier": 0.15506439183179277,
+        "meanP": 0.7741099276943723,
         "accuracy": 0.7294499745875119
       },
       "runningAccuracy": {
@@ -231,6 +4118,22 @@
         "meanP": 0.645323353366114,
         "accuracy": 0.7270199591198749
       },
+      "ktFit": {
+        "n": 66536,
+        "auc": 0.7090810899230469,
+        "logLoss": 0.5336306239403109,
+        "brier": 0.17744655879830598,
+        "meanP": 0.7261535466386622,
+        "accuracy": 0.7270199591198749
+      },
+      "ktFitDiff": {
+        "n": 66536,
+        "auc": 0.8122138691883188,
+        "logLoss": 0.4627843305005661,
+        "brier": 0.15283423893129983,
+        "meanP": 0.7674604615950918,
+        "accuracy": 0.7270199591198749
+      },
       "runningAccuracy": {
         "n": 66536,
         "auc": 0.7525851500737142,
@@ -265,6 +4168,22 @@
         "logLoss": 0.6550878743469293,
         "brier": 0.23014190129913856,
         "meanP": 0.5937474086689942,
+        "accuracy": 0.6453590052146009
+      },
+      "ktFit": {
+        "n": 62325,
+        "auc": 0.6970384199840368,
+        "logLoss": 0.5953479586502635,
+        "brier": 0.2037461309484349,
+        "meanP": 0.6606828198628053,
+        "accuracy": 0.6453590052146009
+      },
+      "ktFitDiff": {
+        "n": 62325,
+        "auc": 0.7899217058081572,
+        "logLoss": 0.5242855296344825,
+        "brier": 0.17612194061735478,
+        "meanP": 0.6538329488963425,
         "accuracy": 0.6453590052146009
       },
       "runningAccuracy": {
@@ -303,6 +4222,22 @@
         "meanP": 0.6068486306053132,
         "accuracy": 0.6488995009155866
       },
+      "ktFit": {
+        "n": 55702,
+        "auc": 0.6846676438090564,
+        "logLoss": 0.5985944249605518,
+        "brier": 0.20514161082382956,
+        "meanP": 0.6532400039437949,
+        "accuracy": 0.6488995009155866
+      },
+      "ktFitDiff": {
+        "n": 55702,
+        "auc": 0.7631757518111804,
+        "logLoss": 0.5458672049824794,
+        "brier": 0.18425096420202822,
+        "meanP": 0.6458031831229145,
+        "accuracy": 0.6488995009155866
+      },
       "runningAccuracy": {
         "n": 55702,
         "auc": 0.7106989127191924,
@@ -337,6 +4272,22 @@
         "logLoss": 0.6502809540678048,
         "brier": 0.22832649462293292,
         "meanP": 0.5869656085240762,
+        "accuracy": 0.6636090789720502
+      },
+      "ktFit": {
+        "n": 53310,
+        "auc": 0.6967275217718786,
+        "logLoss": 0.5824150826538914,
+        "brier": 0.19786952748879744,
+        "meanP": 0.6711643686522314,
+        "accuracy": 0.6636090789720502
+      },
+      "ktFitDiff": {
+        "n": 53310,
+        "auc": 0.8005721015046504,
+        "logLoss": 0.5094203971872477,
+        "brier": 0.16972077216458,
+        "meanP": 0.6756241985743273,
         "accuracy": 0.6636090789720502
       },
       "runningAccuracy": {
@@ -375,6 +4326,22 @@
         "meanP": 0.5735757701805988,
         "accuracy": 0.6468238874096615
       },
+      "ktFit": {
+        "n": 52580,
+        "auc": 0.7053267625205105,
+        "logLoss": 0.5896872751075042,
+        "brier": 0.20226196198410024,
+        "meanP": 0.6495916256149937,
+        "accuracy": 0.6468238874096615
+      },
+      "ktFitDiff": {
+        "n": 52580,
+        "auc": 0.7787632030998517,
+        "logLoss": 0.5333609488536651,
+        "brier": 0.1799801279125374,
+        "meanP": 0.6548631234713576,
+        "accuracy": 0.6468238874096615
+      },
       "runningAccuracy": {
         "n": 52580,
         "auc": 0.7134973661489217,
@@ -409,6 +4376,22 @@
         "logLoss": 0.6705891248847756,
         "brier": 0.23768357260184353,
         "meanP": 0.5491510047876506,
+        "accuracy": 0.5966171490147784
+      },
+      "ktFit": {
+        "n": 51968,
+        "auc": 0.6822927361831936,
+        "logLoss": 0.6252607856965415,
+        "brier": 0.2176671393507634,
+        "meanP": 0.599370680097951,
+        "accuracy": 0.5966171490147784
+      },
+      "ktFitDiff": {
+        "n": 51968,
+        "auc": 0.7635550462609638,
+        "logLoss": 0.5665615305656625,
+        "brier": 0.1929259966380073,
+        "meanP": 0.5809537665669905,
         "accuracy": 0.5966171490147784
       },
       "runningAccuracy": {
@@ -447,6 +4430,22 @@
         "meanP": 0.5836736797583144,
         "accuracy": 0.6567053642914331
       },
+      "ktFit": {
+        "n": 49960,
+        "auc": 0.7215071205447379,
+        "logLoss": 0.5732713800088821,
+        "brier": 0.19452152783845514,
+        "meanP": 0.6624165135787341,
+        "accuracy": 0.6567053642914331
+      },
+      "ktFitDiff": {
+        "n": 49960,
+        "auc": 0.8009794673680347,
+        "logLoss": 0.5082121036955473,
+        "brier": 0.16952729833045002,
+        "meanP": 0.6547875133870305,
+        "accuracy": 0.6567053642914331
+      },
       "runningAccuracy": {
         "n": 49960,
         "auc": 0.7519102622612982,
@@ -481,6 +4480,22 @@
         "logLoss": 0.6670099201251734,
         "brier": 0.2355264437211102,
         "meanP": 0.5976741376432225,
+        "accuracy": 0.6764503182389427
+      },
+      "ktFit": {
+        "n": 49334,
+        "auc": 0.6653605326779712,
+        "logLoss": 0.5878437327552702,
+        "brier": 0.19993956063088192,
+        "meanP": 0.6879534509025361,
+        "accuracy": 0.6764503182389427
+      },
+      "ktFitDiff": {
+        "n": 49334,
+        "auc": 0.7923537824678691,
+        "logLoss": 0.5082575672940494,
+        "brier": 0.16913268460853648,
+        "meanP": 0.6756316932301022,
         "accuracy": 0.6764503182389427
       },
       "runningAccuracy": {
@@ -519,6 +4534,22 @@
         "meanP": 0.5925704324801295,
         "accuracy": 0.6662766510660426
       },
+      "ktFit": {
+        "n": 46152,
+        "auc": 0.6601667907134856,
+        "logLoss": 0.5975063336564366,
+        "brier": 0.20419855778121365,
+        "meanP": 0.6835967530170443,
+        "accuracy": 0.6662766510660426
+      },
+      "ktFitDiff": {
+        "n": 46152,
+        "auc": 0.7821154553890689,
+        "logLoss": 0.5217490621575415,
+        "brier": 0.17490197088894185,
+        "meanP": 0.6696268111774119,
+        "accuracy": 0.6662766510660426
+      },
       "runningAccuracy": {
         "n": 46152,
         "auc": 0.697993624521364,
@@ -553,6 +4584,22 @@
         "logLoss": 0.7050526212069026,
         "brier": 0.2530591407040357,
         "meanP": 0.5250888709454743,
+        "accuracy": 0.5719491188551742
+      },
+      "ktFit": {
+        "n": 45282,
+        "auc": 0.6450822121692007,
+        "logLoss": 0.6518633278829724,
+        "brier": 0.229942065982205,
+        "meanP": 0.5839484931908951,
+        "accuracy": 0.5719491188551742
+      },
+      "ktFitDiff": {
+        "n": 45282,
+        "auc": 0.7605688175292526,
+        "logLoss": 0.5773856145662066,
+        "brier": 0.19719978403953006,
+        "meanP": 0.5403554823073728,
         "accuracy": 0.5719491188551742
       },
       "runningAccuracy": {
@@ -591,6 +4638,22 @@
         "meanP": 0.6136090930924212,
         "accuracy": 0.6950638027337541
       },
+      "ktFit": {
+        "n": 44042,
+        "auc": 0.6745397867129326,
+        "logLoss": 0.5724090292855104,
+        "brier": 0.19339445343351433,
+        "meanP": 0.6914704998239579,
+        "accuracy": 0.6950638027337541
+      },
+      "ktFitDiff": {
+        "n": 44042,
+        "auc": 0.7842728541282289,
+        "logLoss": 0.5041535852376737,
+        "brier": 0.16827643174177928,
+        "meanP": 0.7163732733013731,
+        "accuracy": 0.6950638027337541
+      },
       "runningAccuracy": {
         "n": 44042,
         "auc": 0.7193081854905522,
@@ -625,6 +4688,22 @@
         "logLoss": 0.6837566572387445,
         "brier": 0.24358764064420654,
         "meanP": 0.5524343760368021,
+        "accuracy": 0.6228191888633624
+      },
+      "ktFit": {
+        "n": 43963,
+        "auc": 0.6774938204650899,
+        "logLoss": 0.6166146633948086,
+        "brier": 0.21325169197587274,
+        "meanP": 0.6332520891561351,
+        "accuracy": 0.6228191888633624
+      },
+      "ktFitDiff": {
+        "n": 43963,
+        "auc": 0.789606105337014,
+        "logLoss": 0.5348434759234434,
+        "brier": 0.17996053972370402,
+        "meanP": 0.6074372204010268,
         "accuracy": 0.6228191888633624
       },
       "runningAccuracy": {
@@ -663,6 +4742,22 @@
         "meanP": 0.5435015721193415,
         "accuracy": 0.6378761502113902
       },
+      "ktFit": {
+        "n": 40210,
+        "auc": 0.6608948930459991,
+        "logLoss": 0.6170052067908641,
+        "brier": 0.21393077649350314,
+        "meanP": 0.6417145408342333,
+        "accuracy": 0.6378761502113902
+      },
+      "ktFitDiff": {
+        "n": 40210,
+        "auc": 0.7623027248277863,
+        "logLoss": 0.5503927855405748,
+        "brier": 0.18713664388661258,
+        "meanP": 0.6292700769885852,
+        "accuracy": 0.6378761502113902
+      },
       "runningAccuracy": {
         "n": 40210,
         "auc": 0.712992346324871,
@@ -697,6 +4792,22 @@
         "logLoss": 0.689777543574764,
         "brier": 0.24824938401741453,
         "meanP": 0.5404367521615192,
+        "accuracy": 0.6676346885639896
+      },
+      "ktFit": {
+        "n": 39944,
+        "auc": 0.6421390016293099,
+        "logLoss": 0.6067729485823413,
+        "brier": 0.2089202481715096,
+        "meanP": 0.6646833642007142,
+        "accuracy": 0.6676346885639896
+      },
+      "ktFitDiff": {
+        "n": 39944,
+        "auc": 0.77482415141822,
+        "logLoss": 0.5260619452441165,
+        "brier": 0.1767671071418941,
+        "meanP": 0.6656152502506631,
         "accuracy": 0.6676346885639896
       },
       "runningAccuracy": {
@@ -735,6 +4846,22 @@
         "meanP": 0.520682364384097,
         "accuracy": 0.609530874302962
       },
+      "ktFit": {
+        "n": 39094,
+        "auc": 0.6824851738359581,
+        "logLoss": 0.6178998893420042,
+        "brier": 0.21501872789020138,
+        "meanP": 0.6038515047737533,
+        "accuracy": 0.609530874302962
+      },
+      "ktFitDiff": {
+        "n": 39094,
+        "auc": 0.7798082478064552,
+        "logLoss": 0.5460228662799262,
+        "brier": 0.1855686185032763,
+        "meanP": 0.5943415327250215,
+        "accuracy": 0.609530874302962
+      },
       "runningAccuracy": {
         "n": 39094,
         "auc": 0.7176382242090464,
@@ -771,6 +4898,22 @@
         "meanP": 0.5589300306822993,
         "accuracy": 0.6199028100570463
       },
+      "ktFit": {
+        "n": 37864,
+        "auc": 0.6761453758559156,
+        "logLoss": 0.6184370119201852,
+        "brier": 0.2143225562907484,
+        "meanP": 0.6218530443643855,
+        "accuracy": 0.6199028100570463
+      },
+      "ktFitDiff": {
+        "n": 37864,
+        "auc": 0.7741584694907381,
+        "logLoss": 0.5496502345841423,
+        "brier": 0.18595310622980576,
+        "meanP": 0.6034020186630835,
+        "accuracy": 0.6199028100570463
+      },
       "runningAccuracy": {
         "n": 37864,
         "auc": 0.7168355292367796,
@@ -805,6 +4948,22 @@
         "logLoss": 0.6398881482606985,
         "brier": 0.22472965930831543,
         "meanP": 0.6137527757150827,
+        "accuracy": 0.6931035444379374
+      },
+      "ktFit": {
+        "n": 35859,
+        "auc": 0.6846151611736941,
+        "logLoss": 0.5703357867599431,
+        "brier": 0.19259490644943975,
+        "meanP": 0.6964447369682556,
+        "accuracy": 0.6931035444379374
+      },
+      "ktFitDiff": {
+        "n": 35859,
+        "auc": 0.7901528826575278,
+        "logLoss": 0.5019171856515219,
+        "brier": 0.16680632909869134,
+        "meanP": 0.7248434325994751,
         "accuracy": 0.6931035444379374
       },
       "runningAccuracy": {
@@ -846,6 +5005,22 @@
           "meanP": 0.5769424880769879,
           "accuracy": 0.669685845129504
         },
+        "ktFit": {
+          "n": 1497096,
+          "auc": 0.6907698433506434,
+          "logLoss": 0.5829998684999323,
+          "brier": 0.1985762817164706,
+          "meanP": 0.674031680012876,
+          "accuracy": 0.669685845129504
+        },
+        "ktFitDiff": {
+          "n": 1497096,
+          "auc": 0.788169289715073,
+          "logLoss": 0.5140979151282588,
+          "brier": 0.17191752519978715,
+          "meanP": 0.6807389549506757,
+          "accuracy": 0.669685845129504
+        },
         "runningAccuracy": {
           "n": 1497096,
           "auc": 0.7241571750784715,
@@ -878,6 +5053,18 @@
           "coverage80": 0.625622382420347,
           "meanRangeWidthPct": 55.34745300344674
         },
+        "ktFit": {
+          "n": 209879,
+          "maePct": 25.205637744344106,
+          "coverage80": 0.7669943157724213,
+          "meanRangeWidthPct": 53.9696382326267
+        },
+        "ktFitDiff": {
+          "n": 209879,
+          "maePct": 20.466288996138843,
+          "coverage80": 0.836939379356677,
+          "meanRangeWidthPct": 46.785638711749016
+        },
         "runningAccuracy": {
           "n": 209879,
           "maePct": 21.29796521361287,
@@ -908,6 +5095,22 @@
           "logLoss": 0.6769180581393277,
           "brier": 0.24106285755551543,
           "meanP": 0.5391334561708746,
+          "accuracy": 0.6117569917292323
+        },
+        "ktFit": {
+          "n": 718313,
+          "auc": 0.6850449051133042,
+          "logLoss": 0.6173117529608342,
+          "brier": 0.2140375429495238,
+          "meanP": 0.6200933272577822,
+          "accuracy": 0.6117569917292323
+        },
+        "ktFitDiff": {
+          "n": 718313,
+          "auc": 0.7790500517391746,
+          "logLoss": 0.5482044759173409,
+          "brier": 0.18526288800146273,
+          "meanP": 0.6018039280478766,
           "accuracy": 0.6117569917292323
         },
         "runningAccuracy": {
@@ -942,6 +5145,18 @@
           "coverage80": 0.6559759340638615,
           "meanRangeWidthPct": 56.9218694702605
         },
+        "ktFit": {
+          "n": 106042,
+          "maePct": 26.651688725672027,
+          "coverage80": 0.7564549895324494,
+          "meanRangeWidthPct": 56.85594255390986
+        },
+        "ktFitDiff": {
+          "n": 106042,
+          "maePct": 21.561479223975105,
+          "coverage80": 0.838356500254616,
+          "meanRangeWidthPct": 50.85649726924502
+        },
         "runningAccuracy": {
           "n": 106042,
           "maePct": 22.56790566130884,
@@ -972,6 +5187,22 @@
           "logLoss": 0.6783389299174625,
           "brier": 0.24205092299724298,
           "meanP": 0.5370743993818398,
+          "accuracy": 0.6237273530235464
+        },
+        "ktFit": {
+          "n": 696285,
+          "auc": 0.6782495387503801,
+          "logLoss": 0.6154856961283002,
+          "brier": 0.21318857617847584,
+          "meanP": 0.6280339215618803,
+          "accuracy": 0.6237273530235464
+        },
+        "ktFitDiff": {
+          "n": 696285,
+          "auc": 0.7752921349967237,
+          "logLoss": 0.5466247903475085,
+          "brier": 0.18479968588604545,
+          "meanP": 0.6147176604392447,
           "accuracy": 0.6237273530235464
         },
         "runningAccuracy": {
@@ -1006,6 +5237,18 @@
           "coverage80": 0.6624135236606887,
           "meanRangeWidthPct": 58.207797207012035
         },
+        "ktFit": {
+          "n": 104942,
+          "maePct": 26.625038833226565,
+          "coverage80": 0.7746564769110557,
+          "meanRangeWidthPct": 58.020782024515775
+        },
+        "ktFitDiff": {
+          "n": 104942,
+          "maePct": 21.851309698269592,
+          "coverage80": 0.840940710106535,
+          "meanRangeWidthPct": 51.529885436060525
+        },
         "runningAccuracy": {
           "n": 104942,
           "maePct": 22.719020183136855,
@@ -1036,6 +5279,22 @@
           "logLoss": 0.6789628064352909,
           "brier": 0.24227441894666393,
           "meanP": 0.5365856519872577,
+          "accuracy": 0.6281389233803228
+        },
+        "ktFit": {
+          "n": 273820,
+          "auc": 0.6847025157194104,
+          "logLoss": 0.6100817638125301,
+          "brier": 0.21074027155351158,
+          "meanP": 0.6336560131480604,
+          "accuracy": 0.6281389233803228
+        },
+        "ktFitDiff": {
+          "n": 273820,
+          "auc": 0.7834555425169576,
+          "logLoss": 0.5380483733294991,
+          "brier": 0.18118696316211202,
+          "meanP": 0.6151494291487469,
           "accuracy": 0.6281389233803228
         },
         "runningAccuracy": {
@@ -1070,6 +5329,18 @@
           "coverage80": 0.6509387158263049,
           "meanRangeWidthPct": 58.803895036402615
         },
+        "ktFit": {
+          "n": 38297,
+          "maePct": 27.128020354679258,
+          "coverage80": 0.7770060318040578,
+          "meanRangeWidthPct": 58.346962686203405
+        },
+        "ktFitDiff": {
+          "n": 38297,
+          "maePct": 22.27647020479428,
+          "coverage80": 0.8456275948507715,
+          "meanRangeWidthPct": 52.128910948393596
+        },
         "runningAccuracy": {
           "n": 38297,
           "maePct": 23.37557768544713,
@@ -1100,6 +5371,22 @@
           "logLoss": 0.6672707366116891,
           "brier": 0.23873690442337325,
           "meanP": 0.49193901725140154,
+          "accuracy": 0.6196284780355577
+        },
+        "ktFit": {
+          "n": 12543,
+          "auc": 0.6887050295181699,
+          "logLoss": 0.6097631825148043,
+          "brier": 0.21141686793204573,
+          "meanP": 0.6117847909365761,
+          "accuracy": 0.6196284780355577
+        },
+        "ktFitDiff": {
+          "n": 12543,
+          "auc": 0.7889120482914176,
+          "logLoss": 0.5381513946683578,
+          "brier": 0.18019274235632027,
+          "meanP": 0.6436591755083556,
           "accuracy": 0.6196284780355577
         },
         "runningAccuracy": {
@@ -1134,6 +5421,18 @@
           "coverage80": 0.6095617529880478,
           "meanRangeWidthPct": 64.43953437391482
         },
+        "ktFit": {
+          "n": 1506,
+          "maePct": 29.832914582233297,
+          "coverage80": 0.7729083665338645,
+          "meanRangeWidthPct": 63.59380846154359
+        },
+        "ktFitDiff": {
+          "n": 1506,
+          "maePct": 22.248834105714156,
+          "coverage80": 0.8625498007968128,
+          "meanRangeWidthPct": 51.15033987573248
+        },
         "runningAccuracy": {
           "n": 1506,
           "maePct": 22.090112488924085,
@@ -1164,6 +5463,22 @@
           "logLoss": 0.6802211231944073,
           "brier": 0.24140873091395657,
           "meanP": 0.6314381795306463,
+          "accuracy": 0.6898954703832753
+        },
+        "ktFit": {
+          "n": 861,
+          "auc": 0.5910793326523663,
+          "logLoss": 0.6163718316836785,
+          "brier": 0.21312898468551203,
+          "meanP": 0.6597198649440909,
+          "accuracy": 0.6898954703832753
+        },
+        "ktFitDiff": {
+          "n": 861,
+          "auc": 0.7674655418101111,
+          "logLoss": 0.527254212983118,
+          "brier": 0.1782947993058344,
+          "meanP": 0.7215796528770988,
           "accuracy": 0.6898954703832753
         },
         "runningAccuracy": {
@@ -1198,6 +5513,18 @@
           "coverage80": 0.5769230769230769,
           "meanRangeWidthPct": 47.126741722329946
         },
+        "ktFit": {
+          "n": 52,
+          "maePct": 21.895925178225802,
+          "coverage80": 0.75,
+          "meanRangeWidthPct": 48.82393341952165
+        },
+        "ktFitDiff": {
+          "n": 52,
+          "maePct": 14.454968478381858,
+          "coverage80": 0.8269230769230769,
+          "meanRangeWidthPct": 34.39748976513682
+        },
         "runningAccuracy": {
           "n": 52,
           "maePct": 18.462428672906274,
@@ -1228,6 +5555,22 @@
           "logLoss": 0.7599634255969903,
           "brier": 0.2813827605297602,
           "meanP": 0.38038801941703665,
+          "accuracy": 0.5423728813559322
+        },
+        "ktFit": {
+          "n": 59,
+          "auc": 0.4774305555555556,
+          "logLoss": 0.7282834910565281,
+          "brier": 0.266798314483055,
+          "meanP": 0.5763708565110872,
+          "accuracy": 0.5423728813559322
+        },
+        "ktFitDiff": {
+          "n": 59,
+          "auc": 0.5306712962962963,
+          "logLoss": 0.739911130481582,
+          "brier": 0.2680349158586124,
+          "meanP": 0.5746664110715343,
           "accuracy": 0.5423728813559322
         },
         "runningAccuracy": {
@@ -1262,6 +5605,18 @@
           "coverage80": 1,
           "meanRangeWidthPct": 100
         },
+        "ktFit": {
+          "n": 6,
+          "maePct": 52.44876906600385,
+          "coverage80": 1,
+          "meanRangeWidthPct": 100
+        },
+        "ktFitDiff": {
+          "n": 6,
+          "maePct": 46.62234565273054,
+          "coverage80": 1,
+          "meanRangeWidthPct": 91.66666666666667
+        },
         "runningAccuracy": {
           "n": 6,
           "maePct": 47.09363068656432,
@@ -1292,6 +5647,22 @@
           "logLoss": 0.7973675193716113,
           "brier": 0.30058072011537357,
           "meanP": 0.41687940738637025,
+          "accuracy": 0.52
+        },
+        "ktFit": {
+          "n": 25,
+          "auc": 0.2980769230769231,
+          "logLoss": 0.7923388789596499,
+          "brier": 0.2963013563024619,
+          "meanP": 0.6211534291712257,
+          "accuracy": 0.52
+        },
+        "ktFitDiff": {
+          "n": 25,
+          "auc": 0.5576923076923077,
+          "logLoss": 0.7184513620133797,
+          "brier": 0.26048003805967435,
+          "meanP": 0.5275786571408978,
           "accuracy": 0.52
         },
         "runningAccuracy": {
@@ -1326,6 +5697,18 @@
           "coverage80": 1,
           "meanRangeWidthPct": 100
         },
+        "ktFit": {
+          "n": 1,
+          "maePct": 38,
+          "coverage80": 1,
+          "meanRangeWidthPct": 100
+        },
+        "ktFitDiff": {
+          "n": 1,
+          "maePct": 26.735054713228408,
+          "coverage80": 1,
+          "meanRangeWidthPct": 100
+        },
         "runningAccuracy": {
           "n": 1,
           "maePct": 12.924220929652847,
@@ -1347,5 +5730,5 @@
       }
     }
   ],
-  "runtimeSeconds": 58
+  "runtimeSeconds": 299
 }
