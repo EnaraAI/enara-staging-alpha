@@ -33,7 +33,8 @@ vi.mock('../src/models/OutcomeLink', () => ({
 }));
 vi.mock('../src/services/engineV2', () => ({ engineV2: () => true }));
 
-import { bandGrade, curriculumKeyOf, fromSaMoeCode, gradeFromLevel, nafsSubjectOf, normaliseText, objectiveText, scopeOf } from '../src/services/outcomeMap/scope';
+import { bandGrade, curriculumKeyOf, fromSaMoeCode, gradeFromLevel, nafsPlacement, nafsSubjectOf, normaliseText, objectiveText } from '../src/services/outcomeMap/scope';
+import { pickFramework } from '../src/services/outcomeMap/pick';
 import { DEFAULT_THRESHOLDS, cosine, decide, distribution, thresholds, weights } from '../src/services/outcomeMap/match';
 import { AI_MAX_TOKENS, BudgetGuard, SYSTEM_PROMPT, budgetCapUsd, buildUserPrompt, estimateCallUsd, validateAiReply } from '../src/services/outcomeMap/aiStep';
 import { answerCorrect, judgeItem, MIN_GROUP } from '../src/services/outcomeMap/qmatrix';
@@ -82,16 +83,18 @@ describe('grade and subject mapping', () => {
     expect(nafsSubjectOf('ENG')).toBeNull();
     expect(nafsSubjectOf('SOC')).toBeNull();
   });
-  it('scopes objectives and records why others are skipped', () => {
+  it('places Saudi objectives for NAFS exactly as before; nothing is "outside"', () => {
     const o = { id: 'o1', title: 'جمع الأعداد', language: 'ar' as const };
-    expect(scopeOf(o, { level: 'الصف الثالث الابتدائي', courseName: 'الرياضيات' }, { saudiSchool: true })).toEqual({ ok: true, grade: 3, nafsGrade: 3, subject: 'math' });
-    expect(scopeOf(o, { level: 'الصف الثالث الابتدائي', courseName: 'الرياضيات' }, { saudiSchool: false })).toEqual({ ok: false, reason: 'not_saudi' });
-    expect(scopeOf(o, { level: 'الصف الأول المتوسط', courseName: 'الرياضيات' }, { saudiSchool: true })).toEqual({ ok: false, reason: 'grade_not_in_nafs' });
-    expect(scopeOf(o, { level: 'الصف الأول المتوسط', courseName: 'الرياضيات' }, { saudiSchool: true, gradeBands: true })).toEqual({ ok: true, grade: 7, nafsGrade: 9, subject: 'math' });
-    expect(scopeOf(o, { level: 'الصف السادس الابتدائي', courseName: 'اللغة الإنجليزية' }, { saudiSchool: true })).toEqual({ ok: false, reason: 'subject_not_in_nafs' });
-    expect(scopeOf(o, { courseName: 'الرياضيات' }, { saudiSchool: true })).toEqual({ ok: false, reason: 'no_grade' });
+    expect(nafsPlacement(o, { level: 'الصف الثالث الابتدائي', courseName: 'الرياضيات' }, {})).toEqual({ ok: true, grade: 3, nafsGrade: 3, subject: 'math' });
+    expect(nafsPlacement(o, { level: 'الصف الأول المتوسط', courseName: 'الرياضيات' }, {})).toMatchObject({ ok: false, reason: 'grade_not_in_nafs' });
+    expect(nafsPlacement(o, { level: 'الصف الأول المتوسط', courseName: 'الرياضيات' }, { gradeBands: true })).toEqual({ ok: true, grade: 7, nafsGrade: 9, subject: 'math' });
+    expect(nafsPlacement(o, { level: 'الصف السادس الابتدائي', courseName: 'اللغة الإنجليزية' }, {})).toMatchObject({ ok: false, reason: 'subject_not_in_nafs' });
+    expect(nafsPlacement(o, { courseName: 'الرياضيات' }, {})).toMatchObject({ ok: false, reason: 'no_grade' });
+    // The picker: a Saudi school goes to nafs2026; a school elsewhere waits for its own list, never "not_saudi".
+    expect(pickFramework(o, { level: 'الصف الثالث الابتدائي', courseName: 'الرياضيات' }, { country: 'SA' })).toEqual({ ok: true, framework: 'nafs2026', subject: 'math', level: '3', grade: 3, nafsGrade: 3, nafsSubject: 'math' });
+    expect(pickFramework(o, { level: 'الصف الثالث الابتدائي', courseName: 'الرياضيات' }, { country: null })).toMatchObject({ ok: false, waiting: 'no_list_yet:unknown:math' });
     // An SA-MOE code makes it Saudi and gives grade and subject.
-    expect(scopeOf({ ...o, curriculumCodes: [{ framework: 'SA-MOE', code: 'ENR-SA.SCI.G6.S1.U1.L1' }] }, null, { saudiSchool: false })).toEqual({ ok: true, grade: 6, nafsGrade: 6, subject: 'science' });
+    expect(pickFramework({ ...o, curriculumCodes: [{ framework: 'SA-MOE', code: 'ENR-SA.SCI.G6.S1.U1.L1' }] }, null, {})).toMatchObject({ ok: true, framework: 'nafs2026', grade: 6, nafsGrade: 6, nafsSubject: 'science' });
     expect([bandGrade(1), bandGrade(5), bandGrade(8), bandGrade(10)]).toEqual([3, 6, 9, null]);
   });
   it('shares one key across schools with the same objective text; seeded curricula use their code', () => {
@@ -255,14 +258,15 @@ describe('the run (in-memory models, fake embeddings and AI)', () => {
     expect(store.linkWrites.length).toBe(2);
   });
 
-  it('skips non-Saudi objectives and grades without NAFS outcomes, with reasons', async () => {
-    store.schools = [];
+  it('counts objectives without a list yet as waiting, with reasons (never "outside")', async () => {
+    store.schools = [{ id: 'SA1', country: 'EG' }];
     store.objectives = [obj('o1', 'near:3-4-1-1-1@1')];
     const r = await runOutcomeMap({}, { embed: fakeEmbed });
-    expect(r.skipped).toEqual({ not_saudi: 1 });
+    expect(r.waiting).toEqual({ 'no_list_yet:eg-national:math': 1 });
+    expect(r.skipped).toEqual({});
     store.schools = [{ id: 'SA1', country: 'SA' }];
     store.curricula = [{ id: 'CUR1', level: 'الصف الأول المتوسط', courseName: 'الرياضيات' }];
     const r2 = await runOutcomeMap({}, { embed: fakeEmbed });
-    expect(r2.skipped).toEqual({ grade_not_in_nafs: 1 });
+    expect(r2.waiting).toEqual({ 'no_list_yet:nafs2026:math:g7': 1 });
   });
 });

@@ -30,9 +30,10 @@ router.get('/method-bandit/report', async (req, res, next) => {
     res.json(await shadowStats({ institutionId }));
   } catch (e) { next(e); }
 });
-// outcomeMap (owner approved 18 Dec 2026; docs/tutor/OUTCOME_MAP_PLAN.md): link learning objectives to NAFS 2026 outcomes (embeddings
-// first; the tutor model only for unclear ones, under OUTCOME_MAP_AI_BUDGET_USD), the report, and the Q-matrix flags. Nothing runs
-// unless the switch is on. run and qmatrix are dry runs unless dryRun is false; run calls AI only with useAi true and dryRun false.
+// outcomeMap (owner approved 18 Dec 2026; docs/tutor/OUTCOME_MAP_PLAN.md): link learning objectives to the outcomes of their own
+// curriculum's list (nafs2026, cefr, ...; embeddings first; the tutor model only for unclear ones, under OUTCOME_MAP_AI_BUDGET_USD), the
+// report per list, and the Q-matrix flags. Nothing runs unless the switch is on. run and qmatrix are dry runs unless dryRun is false;
+// run calls AI only with useAi true and dryRun false. run and report take an optional framework (a registered list key).
 const OM_ID = /^[A-Za-z0-9_.:@-]{1,128}$/;
 const omOff = (res: Response) => res.status(409).json({ enabled: false, error: 'outcomeMap is off (ENARA_ENGINE_V2)' });
 router.post('/outcome-map/run', async (req, res, next) => {
@@ -43,22 +44,29 @@ router.post('/outcome-map/run', async (req, res, next) => {
     for (const k of ['curriculumKey', 'institutionId'] as const) {
       if (b[k] !== undefined && (typeof b[k] !== 'string' || !OM_ID.test(b[k] as string))) { res.status(400).json({ error: `${k}: letters, digits and _.:@- only` }); return; }
     }
+    const { frameworkKeys } = await import('../services/outcomeMap/frameworks');
+    if (b.framework !== undefined && (typeof b.framework !== 'string' || !frameworkKeys().includes(b.framework))) { res.status(400).json({ error: `framework: one of ${frameworkKeys().join(', ')}` }); return; }
     const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d);
     res.json(await runOutcomeMap({
+      framework: b.framework as string | undefined,
       curriculumKey: b.curriculumKey as string | undefined, institutionId: b.institutionId as string | undefined,
       dryRun: bool(b.dryRun, true), useAi: bool(b.useAi, false), force: bool(b.force, false), gradeBands: bool(b.gradeBands, false),
       limit: typeof b.limit === 'number' ? b.limit : undefined, capUsd: typeof b.capUsd === 'number' ? b.capUsd : undefined,
     }));
   } catch (e) { next(e); }
 });
-router.get('/outcome-map/report', async (_req, res, next) => {
+router.get('/outcome-map/report', async (req, res, next) => {
   try {
     const { outcomeMapOn, outcomeMapReport } = await import('../services/outcomeMap/run');
     if (!outcomeMapOn()) { omOff(res); return; }
-    res.json(await outcomeMapReport());
+    const { frameworkKeys } = await import('../services/outcomeMap/frameworks');
+    const fw = req.query.framework;
+    if (fw !== undefined && (typeof fw !== 'string' || !frameworkKeys().includes(fw))) { res.status(400).json({ error: `framework: one of ${frameworkKeys().join(', ')}` }); return; }
+    res.json(await outcomeMapReport({ framework: fw as string | undefined }));
   } catch (e) { next(e); }
 });
-// Where the objectives come from: grouped counts by school, curriculum, subject, origin, language and status, with the NAFS scope verdict.
+// Where the objectives come from: grouped counts by school, curriculum, subject, origin, language and status, with the picked list or
+// the waiting reason.
 router.get('/outcome-map/objectives', async (_req, res, next) => {
   try {
     const { outcomeMapOn, objectiveBreakdown } = await import('../services/outcomeMap/run');

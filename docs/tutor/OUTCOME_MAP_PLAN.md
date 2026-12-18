@@ -1,8 +1,47 @@
-# Plan: linking learning objectives to NAFS outcomes (outcome map)
+# Plan: linking learning objectives to their curriculum's outcomes (outcome map)
 
 Approved by Mohamed, Dec 18, 2026. Switch: `outcomeMap` (named-only, not part of `all`).
 Code: `backend/src/services/outcomeMap/`, models in `backend/src/models/OutcomeLink.ts`,
-tests in `backend/test/outcomeMap.test.ts`.
+tests in `backend/test/outcomeMap.test.ts` and `backend/test/outcomeFrameworks.test.ts`.
+
+## Outcome lists per curriculum (step 2 of OUTCOME_MAP_MULTI_PLAN, Mohamed's go Dec 18, 2026; no AI, $0)
+
+ENARA teaches many curricula, so each objective is linked to the outcome list ("framework") of its own curriculum. No objective
+is ever "outside": it either gets a list or waits for one, with the reason.
+
+- **Lists** (`frameworks.ts`): key, name, source (`official`, `official-draft`, `extracted`), status, language, and a loader that
+  returns outcomes `{code, text, passage, subject, level}`.
+  - `nafs2026`: the NAFS catalogue (149 outcomes; subjects reading, math, science; levels "3", "6", "9"). Key unchanged.
+  - `cefr`: the ENARA CEFR outcome bank, `data/outcomes/outcomes.json` (95 outcomes, English, A1 49 and A2 46; the bank is marked
+    DRAFT, so the list is `official-draft`). Embedded as `<skill>: <statement>`.
+  - `eg-national`: registered with no outcomes (its seed files are empty and unverified).
+  - Later lists (eg-national once filled, ap-biology, igcse-physics, Saudi subjects outside NAFS, lists extracted from a
+    curriculum) plug in with `registerFramework()`; the picker uses a list as soon as it has outcomes for the subject and level.
+- **Picker** (`pick.ts`), in order:
+  1. English (subject english, "English Language Arts", a course named English; any country) with a CEFR level (A1..C2, Pre-A1)
+     on the objective, its curriculum key or its curriculum (level, course name, name): `cefr` at that level. B1 and up wait with
+     `no_list_yet:cefr:english:<level>` until the bank grows.
+  2. AP, IGCSE / Cambridge, IB, A level (from the curriculum key, course or curriculum name): wait with `no_list_yet:<programme>-<subject>`
+     (e.g. `no_list_yet:ap-biology`, `no_list_yet:igcse-physics`).
+  3. A registered list named by the objective's own curriculumKey.
+  4. Saudi (as before: school country SA, an SA-MOE code, or a curriculumKey starting `sa`): NAFS subjects at NAFS grades go to
+     `nafs2026` exactly as before (`gradeBands` unchanged). NAFS subjects at other grades 1-9 wait with
+     `no_list_yet:nafs2026:<subject>:g<grade>` (gradeBands links them); other subjects, KG and grades 10-12 wait with
+     `no_list_yet:sa-moe:<subject>`.
+  5. Anything else: the curriculumKey, else the school country (`eg` -> `eg-national`), else `unknown`; waits with
+     `no_list_yet:<curriculum>:<subject>` until that list exists (e.g. `no_list_yet:eg-national:math`).
+  English course names ("Math", "Science") are now read as subjects too, so a Saudi course named in English can reach NAFS.
+- **Linking** is the same per list: embeddings first, the AI step only on request, the same thresholds and the same **$1 total cap
+  over all lists**. Links and decisions carry the list key; NAFS rows keep `nafsGrade`/`nafsSubject` and every row also stores
+  `subject` and `level`. NAFS curriculum keys are byte-for-byte the old ones, so existing links and decisions stay valid. Other
+  lists use `ck:...` for seeded curricula and `tx:<list>:<level>:<subject>:<hash>` (text in the list's language) otherwise. The AI
+  prompt names the list; the NAFS prompt is word for word the old one.
+- **Runs are embeddings-only by default** (`useAi` false unless set). Thresholds were tuned for Arabic NAFS text; check the
+  per-list distribution (`distributionByFramework`) before a real CEFR run.
+- **Reports**: the run returns `waiting` (reason -> count) and `byFramework`; the report returns one block per list (links,
+  decisions, coverage per outcome) plus the total AI spend; `objectives` shows `<list>:<subject>:<level>` or `waiting:<reason>` per
+  group and `approvedByList`.
+- Not in this step: extracting outcome lists from curriculum files with AI (step 3, needs Mohamed's separate go).
 
 ## What and why
 
@@ -14,20 +53,21 @@ There is no human review queue and teachers see nothing new.
 
 ## How
 
-1. **Scope.** Only approved objectives of Saudi schools (school country SA, an SA-MOE code, or a
-   curriculumKey starting `sa`). Grade comes from the SA-MOE code, else the objective's level,
+1. **Scope (NAFS).** Approved objectives that the picker sends to `nafs2026`: Saudi schools (school country SA, an SA-MOE
+   code, or a curriculumKey starting `sa`). Grade comes from the SA-MOE code, else the objective's level,
    else its curriculum's level (Arabic grade names are read, e.g. «الصف الثالث المتوسط» = 9).
    Subject comes from subjectKey, else the SA-MOE code, else the course name.
    - Math and science map to NAFS math and science.
    - **Arabic language (لغتي) maps to NAFS reading**, since NAFS reading is the Arabic reading
      test. Grammar, spelling and writing objectives usually find no close reading outcome and stay
      unlinked.
-   - English, social studies, Islamic studies and the rest: skipped (`subject_not_in_nafs`).
-   - Only grades 3, 6 and 9 are linked by default; others are skipped (`grade_not_in_nafs`).
+   - English, social studies, Islamic studies and the rest wait for a Saudi list (`no_list_yet:sa-moe:<subject>`), or go to
+     `cefr` when an English objective has a CEFR level.
+   - Only grades 3, 6 and 9 are linked by default; NAFS subjects at other grades 1-9 wait (`no_list_yet:nafs2026:<subject>:g<grade>`).
      Option `gradeBands: true` maps grades 1-3, 4-6 and 7-9 to NAFS 3, 6 and 9 (NAFS tests the
      content of the whole band). Note: the Saudi demo school is grade 7, so without this option it
      gets no links.
-   - Every skip is counted with its reason.
+   - Every waiting objective is counted with its reason.
 2. **Curriculum key.** Links are stored per key, not per objective. Seeded curricula use
    `ck:<curriculumKey>:<level>:<subject>:<code>`. A school's own objectives use
    `tx:g<NAFS grade>:<subject>:<hash of the normalised Arabic text>`, so two schools with the same
@@ -71,12 +111,14 @@ too) returns the score distribution (top-1 and margin percentiles, a top-1 histo
 ## Routes (maintenance token; do nothing while the switch is off)
 
 - `POST /api/maintenance/outcome-map/run` body
-  `{curriculumKey?, institutionId?, dryRun = true, useAi = false, limit?, force = false, gradeBands = false, capUsd?}`
+  `{curriculumKey?, institutionId?, framework?, dryRun = true, useAi = false, limit?, force = false, gradeBands = false, capUsd?}`
   returns counts (objectives seen, applied by embedding, unclear, no close outcome, sent to AI,
-  applied by AI, AI no-link reasons, not sent because of the cap, skipped by reason), the score
-  distribution, and estimated and actual AI cost.
-- `GET /api/maintenance/outcome-map/report`: links by method, status, subject and grade, coverage per
-  NAFS outcome, decisions, AI spent, Q-matrix flag counts. No learner ids.
+  applied by AI, AI no-link reasons, not sent because of the cap, skipped, waiting by reason, per list), the score
+  distribution (overall and per list), and estimated and actual AI cost. `framework` runs one list only.
+- `GET /api/maintenance/outcome-map/report[?framework=cefr]`: per list: links by method, status, subject and level, coverage
+  per outcome, decisions, AI spent; plus the total AI spent and Q-matrix flag counts. No learner ids.
+- `GET /api/maintenance/outcome-map/objectives`: objectives grouped by school and curriculum with the picked list or the
+  waiting reason.
 - `POST /api/maintenance/outcome-map/qmatrix` body `{institutionId?, minAnswers = 30, dryRun = true}`.
 
 ## Q-matrix refinement (flags only)
