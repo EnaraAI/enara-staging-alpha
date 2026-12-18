@@ -1,0 +1,171 @@
+Plan only. Nothing built until Mohamed says go. Dec 18, 2026.
+
+# Plan: predict each learner's level per skill and outcome, and their next assessment score
+
+**Mohamed's ask:** predict each learner's level per skill and per learning outcome, to serve his
+outcomes. The next-assessment prediction is a **score with a range**, not a chance of passing a fixed
+90% bar: "A strong student may get 99, a weak one 55."
+
+## Words used here
+
+- **Skill** = one ENARA `LearningObjective`. Knowledge tracing (KT) already tracks one state per
+  learner and objective (`kt_mastery_state.skill_id` is the objective id).
+- **Outcome** = a group of skills a school reports on: an official NAFS outcome (e.g. `6-4-3-3-1`), a
+  spec-table topic group, or a school's own outcome. With no group, the skill is its own outcome.
+
+## 1. Core: level per skill and per outcome
+
+KT today (`backend/src/services/kt/`) is Bayesian knowledge tracing with forgetting: per skill it keeps
+P(L) = `p_mastery`, plus `l0`, half-life `H`, `last_evidence_at` and `evidence_count` (guess G from the
+item format, slip S, learning T scaled by prerequisites; parameters `kt-v1`).
+
+**Skill level at date t** (KT's own forget step):
+- p_s(t) = l0_s + (p_s - l0_s) * 2^(-(t - last_s) / H_s)
+- Range: KT gives a point value, so we wrap it in a Beta whose strength grows with evidence:
+  p_s(t) ~ Beta(p * m_s, (1 - p) * m_s), m_s = 2 + min(n_s, 20), n_s = evidence count.
+  The 80% range is the 10th to 90th percentile. Coverage (section 5) checks this is honest.
+- Where KT is off: the same with `StudentObjectiveMastery.masteryEstimate` and its evidence count.
+  No evidence at all: the class mean for that skill with m = 2 (a wide range), marked "no evidence".
+
+**Outcome level:**
+- M_O(t) = sum over skills s in O of w_Os * p_s(t), with the weights w_Os summing to 1.
+- Range: from the same draws as the skills (draw every p_s, compute M_O, take the 10th-90th percentile).
+- Weights, first that exists: a teacher's weight; the spec table's topic weight (`sa_specs.topics`);
+  the share of the outcome's tagged items that test the skill; equal weights.
+- No mapping: an objective in no outcome is its own outcome. An outcome with no linked skill shows
+  "not mapped", never a guess (as in `objectiveLinks.ts`: only links a person made count).
+
+## 2. Next-assessment score, from the items it covers
+
+For assessment A taken at date t_A, each item i has points pts_i, skills K(i) (the question's
+`objectiveIds`, or a rubric criterion's `objectiveIds` for that criterion's points), author difficulty
+d_i (1-5) and format guess G_i (KT's `guessFor`: 1/options for multiple choice, 0.02 free response).
+
+**Chance the learner gets item i right:**
+- theta_i = average over s in K(i) of logit(p_s(t_A))   (the learner's skill state on the item)
+- q_i = G_i + (1 - G_i) * sigmoid(beta * theta_i + alpha - b_i)
+- b_i = item difficulty. Start: b_i = 0.75 * (d_i - 3), so 1 = easy (-1.5) and 5 = hard (+1.5).
+  With data: fitted per school, shrunk toward that start (section 4b).
+- With alpha = 0, beta = 1 and b_i = 0 this is close to KT's own answer model, p(1 - S) + (1 - p)G.
+- Item with no skill: q_i = the learner's smoothed right rate on that kind of assessment, wide range.
+
+**Expected score:**
+- E[X_A] = sum over items i of pts_i * q_i;  predicted percent = 100 * E[X_A] / sum of pts_i.
+
+**Range, by simulation (M = 2,000 draws):**
+1. Draw every skill's p_s from its Beta (one draw per skill, shared by all its items, so related items
+   move together).
+2. Compute every q_i, then the item's points: y_i ~ Bernoulli(q_i) * pts_i for 1-point items,
+   Binomial(pts_i, q_i) for multi-point and rubric items.
+3. Score_m = sum of points. Prediction = mean of Score_m. 80% range = 10th and 90th percentile.
+
+A teacher reads "Predicted 78% (66-88%)"; a strong learner might read 97% (93-99%).
+
+**When the test is not written yet:** build a stand-in from the spec table (topic weights x total
+items, difficulty 3), or copy the item mix of the class's last assessment of the same kind. Labelled
+"estimated from the plan".
+
+## 3. Inputs (codes only)
+
+- KT state and ledger (`kt_mastery_state`, `kt_ledger`): P(L), l0, H, dates, counts.
+- Graded attempts (`AssessmentAttempt`): per question right/wrong, points, criterion points, released only.
+- Assessment structure: question ids, `objectiveIds`, points, difficulty, type, option count.
+- workOn errors (`ErrorToWorkOn`): open count and codes per objective.
+- Mastery records (`StudentObjectiveMastery`) where KT is off.
+- Never learner or tutor text. Data and fitted values stay per school (no pooling without Mohamed's
+  decision). Prediction rows are erased with the learner (`studentErasure.ts`).
+
+## 4. Model options
+
+- **(a) Aggregate KT directly.** alpha = 0, beta = 1, b_i from author difficulty. No training, works on
+  day one. Weak points: KT's P(L) was never checked against real grades, and author difficulty is a
+  guess, so scores may be biased and ranges too narrow.
+- **(b) Light calibration layer on top.** Per school, a logistic regression on real graded answers:
+  logit(P(right)) = alpha + beta * theta_i - b_i + gamma * openErrors_s(capped at 3),
+  with b_i shrunk toward 0.75 * (d_i - 3) (strength like 20 answers), refit weekly.
+  A one-parameter IRT model with KT as the ability. Needs a few hundred graded answers per school.
+- **Recommendation:** start with (a) in shadow, logging predictions from day one (it is (b)'s input
+  anyway). Turn on (b) per school once it has the data and beats (a) on the held-out check. Teachers
+  see whichever wins. A logistic model with more features comes later only if both miss.
+
+## 5. Calibration and evaluation
+
+- **Held-out:** freeze each learner's prediction when the assessment is released, before any attempt.
+  Score only assessments graded and released after that. Fit (b) on earlier assessments only.
+- **Score MAE:** mean of |actual percent - predicted percent|, plus bias (mean signed error).
+- **Interval coverage:** about 80% of real scores fall inside the 80% range (aim 75-85%). If too low,
+  widen per school: half-width = max(simulated half-width, 80th percentile of past |errors|).
+- **Per-outcome calibration:** group items by outcome, bin q_i into tenths, compare with the real right
+  rate in each bin.
+- **Baseline to beat:** the learner's average of their last 3 assessment scores.
+
+## 6. Early warning to the teacher
+
+- Each learner has a target: 90% by default (the 90/90 target), or one the teacher sets.
+- **Heading below:** predicted score under the target. **Clearly below:** the top of the 80% range
+  under the target.
+- Which outcomes: points expected to be lost per outcome, sum over its items of pts_i * (1 - q_i).
+  Show the top 2-3 outcomes, with their level and range.
+- Before each assessment the teacher sees, per class: learner, predicted score and range, weak outcomes.
+- The tutor then focuses on those outcomes: their skills go to the top of the learner's workOn list and
+  into KT's review slots (`spacedReview`, `reviewFirst`), within today's caps.
+
+## 7. How it feeds the bandit
+
+- The bandit's reward (METHOD_BANDIT_PLAN.md) is r = 0.6 * (1 + g_now)/2 + 0.4 * (1 + g_later)/2 with
+  g = y - p_hat. p_hat is q_i above, for the tutor's check item on the target skill.
+- One function serves both, so "right minus expected" means the same thing everywhere. Where KT is off,
+  the bandit keeps its recent-rate fallback.
+
+## 8. Measuring the 90/90 target
+
+- Target: each learner scores 90% or more on 90% of their released graded assessments over 12 weeks
+  (at least 5 assessments). P_l = (results at 90% or more) / (all released graded results).
+- On track: P_l so far is 0.9 or more, and the next predicted score is 90% or more.
+- Projected end-of-term count: results so far plus, for each assessment left, the share of simulation
+  draws at 90% or more. This share is used only inside the count, never shown as the learner's prediction.
+- Report the share of learners on track and their average predicted score, per class and school.
+
+## 9. Mapping data today
+
+**Exists:**
+- Questions: `objectiveIds`, `difficulty` (1-5, author-set), `points`; rubric criteria `objectiveIds`.
+  Only links a person made count; answers become KT evidence per linked objective.
+- Objectives: `prerequisites`, `lessonIds`, `curriculumCodes` (`SA-MOE` codes are ENARA lesson codes,
+  not official outcome codes).
+- Spec tables (`sa_specs`): objectives x Bloom levels with weights and total items.
+- NAFS: 149 official outcomes with 533 indicators; `SaNafsItem.outcome` links each practice item to an
+  outcome; `readiness` gives percent right per branch, sub-branch and outcome (80/60 lines), with no prediction.
+- Item bank: `objective_code`, `skill_codes`, `difficulty`, and `stats.p_value` / `discrimination` fields.
+- Moodle quizzes: the teacher maps a quiz (or a question slot) to one objective.
+
+**Missing:**
+- No skill-to-outcome layer: nothing links ENARA objectives to NAFS outcomes (NAFS practice tests are
+  built with `objectiveIds: []`, so they never reach KT), and there are no weights.
+- Unknown share of questions with `objectiveIds` per school (needs a read-only count on the database).
+- No measured item difficulty: no code fills the bank's `p_value`, and KT does not use difficulty.
+- No stored prediction or per-learner target.
+
+## 10. KT runs in 2 schools only
+
+- `KT_ENGINE=shadow` on lms-test, with `KT_ENGINE_ON_SCHOOLS=LT-SCHOOL-A,SA-RIYADH-DEMO`. In shadow
+  schools KT state is still computed but not used in teaching (test.enara.app has none). So predictions
+  can run in shadow in every lms-test school, without changing teaching.
+- Extend per school: backfill (`kt/backfill.ts`), check its predictions in shadow, then add the school
+  to `KT_ENGINE_ON_SCHOOLS`. One school at a time, each on Mohamed's go.
+
+## 11. Steps (each small, each on Mohamed's go)
+
+1. Read-only mapping report per school: share of questions with objectives, objectives with KT state,
+   NAFS items per outcome. Small.
+2. Pure predictor module (option a) with unit tests: skill range, outcome roll-up, item q_i, simulation. Small.
+3. Shadow logging behind a new named switch: freeze a prediction per learner when an assessment is
+   released. Codes only; nobody sees it. Small.
+4. Evaluation report on held-out assessments: MAE, bias, coverage, per-outcome calibration, baseline. Small.
+5. Outcome layer: link NAFS outcomes and spec topics to objectives (teacher screen), with weights. Medium.
+6. Option (b) per school once there is enough data; keep it only if it beats (a). Medium.
+7. Teacher early-warning view on lms-test schools, then tutor focus on weak outcomes. Medium.
+8. Bandit uses the shared p_hat function (still shadow). Small.
+9. Extend KT and predictions to more schools, one at a time.
+
+Rollback at any step: switch off the named switch. Teaching and the bandit go back to today's behaviour.
