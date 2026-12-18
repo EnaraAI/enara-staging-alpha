@@ -15,7 +15,7 @@ import { useUiDesign } from './services/useUiDesign';
 import { LmsFrameBar, LmsLaunch, LmsPreviewBanner, onLmsLaunchPath } from './pages/LmsLaunch';
 import { LmsPicker, onLmsPickerPath } from './pages/LmsPicker';
 import { LmsEmailOptIn } from './components/LmsEmailOptIn';
-import { isLmsPreview, isLmsSession, lmsSessionClassId, takeLmsTarget, type LmsLandingTarget, fetchLmsStatus, fetchAssessments, fetchKnowledgeMap, fetchMyAssignments, fetchMyStudyPlan, fetchMyAssessments, fetchStudents, getSessionUser, logout, refreshSession, SESSION_EXPIRED_EVENT, PASSWORD_CHANGE_REQUIRED_EVENT, SessionUser, getParentDeviceToken, resumeParentDevice, fetchParentsAdminStatus, apiRequest, type ParentsAdminStatus } from './services/apiService';
+import { isLmsPreview, isLmsSession, lmsSessionClassId, takeLmsTarget, type LmsLandingTarget, fetchLmsStatus, fetchAssessments, fetchKnowledgeMap, fetchMyAssignments, fetchMyStudyPlan, fetchMyAssessments, fetchStudents, getSessionUser, logout, refreshSession, SESSION_EXPIRED_EVENT, PASSWORD_CHANGE_REQUIRED_EVENT, SessionUser, getParentDeviceToken, resumeParentDevice, fetchParentsAdminStatus, apiRequest, type ParentsAdminStatus, type TutorPanelContext } from './services/apiService';
 
 // Enara Kids: only for students their school moved to the kids interface. Loaded on demand.
 const KidsApp = React.lazy(() => import('./kids/KidsApp'));
@@ -407,6 +407,8 @@ const App: React.FC = () => {
   const [isTutorOpen, setIsTutorOpen] = useState(false);
   const [tutorMessage, setTutorMessage] = useState<string | null>(null);
   const [tutorSessionId, setTutorSessionId] = useState<string | null>(null);
+  // panelContext: the course and lesson open on the course page, for the floating tutor panel.
+  const [coursePageContext, setCoursePageContext] = useState<TutorPanelContext | null>(null);
 
   // "My progress" tab: only when the school has learning intelligence on.
   const [progressEnabled, setProgressEnabled] = useState(false);
@@ -589,7 +591,7 @@ const App: React.FC = () => {
     const studentPages = (
               <PageSuspense>
               {state.page === 'dashboard' && <StudentDashboard onStartAssessment={startAssessment} onNavigate={navigate} onOpenCourse={openCourse} onAskTutor={handleAskTutor} assessments={assessments} design={design} onOpenTutor={() => setIsTutorOpen(true)} />}
-              {state.page === 'courses' && <CoursePage initialCourseId={state.sharedCourseId} />}
+              {state.page === 'courses' && <CoursePage initialCourseId={state.sharedCourseId} onContextChange={setCoursePageContext} />}
               {state.page === 'progress' && <KnowledgeMap onAskTutor={handleAskTutor} onOpenCourses={() => navigate('courses')} />}
               {state.page === 'results' && <TestResults completedIds={state.completedAssessmentIds} onAskTutor={handleAskTutor} onOpenStudyPlan={studyPlanEnabled ? () => navigate('study-plan') : undefined} />}
               {state.page === 'assignments-student' && <StudentAssignments onAskTutor={handleAskTutor} initialAssignmentId={state.lmsTarget?.assignmentId} />}
@@ -635,6 +637,9 @@ const App: React.FC = () => {
               )}
               </PageSuspense>
     );
+    // panelContext: the floating panel teaches from the course page's open course and lesson, or the LMS tutor activity's class.
+    const lmsTutorClassId = lmsActivityOfPage(state.page) === 'tutor' ? (state.lmsTarget?.classId ?? lmsSessionClassId()) : null;
+    const tutorPanelContext: TutorPanelContext | null = state.page === 'courses' ? coursePageContext : lmsTutorClassId ? { courseId: lmsTutorClassId } : null;
     const studentAssistant = (
           <React.Suspense fallback={null}>
           <AIAssistant 
@@ -645,6 +650,7 @@ const App: React.FC = () => {
             onToggle={setIsTutorOpen}
             externalMessage={tutorMessage}
             externalSessionId={tutorSessionId}
+            panelContext={tutorPanelContext}
             onNavigate={navigate}
             onStartAssessment={startAssessment}
           />

@@ -459,8 +459,12 @@ export async function resolveTeachingObjective(params: {
   studentId: string;
   sessionObjectiveId?: string;
   lessonId?: string;
-}): Promise<{ objectiveId?: string; resolution: 'session' | 'lesson' | 'lesson_multiple' | 'none'; candidates: string[] }> {
+  /** panelContext: the session's course curriculum and its current lesson (first not completed), for a session with a course but no lesson. */
+  curriculumId?: string;
+  currentLessonId?: string;
+}): Promise<{ objectiveId?: string; resolution: 'session' | 'lesson' | 'lesson_multiple' | 'course_fallback' | 'none'; candidates: string[] }> {
   if (params.sessionObjectiveId) return { objectiveId: params.sessionObjectiveId, resolution: 'session', candidates: [params.sessionObjectiveId] };
+  if (!params.lessonId && params.curriculumId && params.institutionId && engineV2('panelContext')) return courseFallbackObjective({ institutionId: params.institutionId, studentId: params.studentId, curriculumId: params.curriculumId, currentLessonId: params.currentLessonId });
   if (!params.lessonId || !params.institutionId) return { resolution: 'none', candidates: [] };
   const objectives = await LearningObjective.find({ institutionId: params.institutionId, lessonIds: params.lessonId, status: 'approved' })
     .select('id code')
@@ -477,6 +481,80 @@ export async function resolveTeachingObjective(params: {
   const ranked = [...objectives].sort((a, b) => (est.get(a.id) ?? 0.5) - (est.get(b.id) ?? 0.5) || a.code.localeCompare(b.code));
   return { objectiveId: ranked[0].id, resolution: 'lesson_multiple', candidates: ranked.map((o) => o.id) };
 }
+
+/**
+ * panelContext: the objective for a session that knows its course but not its lesson (the floating panel, a Moodle tutor activity).
+ * First the objective of the top error to work on in this course; else the weakest approved objective of the current lesson
+ * (unassessed counts as 0.5, ties by code); else none. Pure, so the order is tested without a database.
+ */
+export function pickCourseObjective(p: {
+  objectives: { id: string; code: string; lessonIds?: string[] }[];
+  errorObjectiveIds: string[];
+  mastery: Map<string, number>;
+  currentLessonId?: string;
+}): { objectiveId?: string; candidates: string[] } {
+  const inCourse = new Set(p.objectives.map((o) => o.id));
+  const fromErrors = p.errorObjectiveIds.find((id) => inCourse.has(id));
+  if (fromErrors) return { objectiveId: fromErrors, candidates: [fromErrors] };
+  if (!p.currentLessonId) return { candidates: [] };
+  const lesson = p.objectives.filter((o) => (o.lessonIds ?? []).includes(p.currentLessonId!));
+  if (!lesson.length) return { candidates: [] };
+  const ranked = [...lesson].sort((a, b) => (p.mastery.get(a.id) ?? 0.5) - (p.mastery.get(b.id) ?? 0.5) || String(a.code).localeCompare(String(b.code)));
+  return { objectiveId: ranked[0].id, candidates: ranked.map((o) => o.id) };
+}
+
+async function courseFallbackObjective(p: { institutionId: string; studentId: string; curriculumId: string; currentLessonId?: string }): Promise<{ objectiveId?: string; resolution: 'course_fallback' | 'none'; candidates: string[] }> {
+  try {
+    const objectives = await LearningObjective.find({ institutionId: p.institutionId, curriculumId: p.curriculumId, status: 'approved' })
+      .select('id code lessonIds')
+      .sort({ code: 1 })
+      .limit(500)
+      .lean();
+    if (!objectives.length) return { resolution: 'none', candidates: [] };
+    const { eligibleErrors } = await import('./errorsToWorkOn');
+    const errors = engineV2('workOn') ? await eligibleErrors(p.studentId, { institutionId: p.institutionId }) : [];
+    // Most occurrences first, then the newest (the same idea as the tutor's own list).
+    const errorObjectiveIds = [...errors]
+      .sort((a, b) => (b.occurrences ?? 0) - (a.occurrences ?? 0) || new Date(b.lastSeenAt ?? 0).getTime() - new Date(a.lastSeenAt ?? 0).getTime())
+      .map((e) => e.objectiveId);
+    const lessonObjectiveIds = p.currentLessonId ? objectives.filter((o) => (o.lessonIds ?? []).includes(p.currentLessonId!)).map((o) => o.id) : [];
+    const states = lessonObjectiveIds.length
+      ? await StudentObjectiveMastery.find({ studentId: p.studentId, objectiveId: { $in: lessonObjectiveIds } }).select('objectiveId masteryEstimate masteryStatus').lean()
+      : [];
+    const mastery = new Map(states.map((x) => [x.objectiveId, x.masteryStatus === 'mastered' ? 2 : x.masteryEstimate ?? 0.5]));
+    const picked = pickCourseObjective({ objectives: objectives.map((o) => ({ id: o.id, code: String(o.code), lessonIds: o.lessonIds })), errorObjectiveIds, mastery, currentLessonId: p.currentLessonId });
+    return picked.objectiveId ? { objectiveId: picked.objectiveId, resolution: 'course_fallback', candidates: picked.candidates } : { resolution: 'none', candidates: [] };
+  } catch (error) {
+    logger.warn('course_fallback_objective_failed', { error: serializeError(error) });
+    return { resolution: 'none', candidates: [] };
+  }
+}
+
+/**
+ * panelContext: the learner brief for a turn with no learning objective and no course (the panel opened from the dashboard):
+ * errors to work on across courses, last session, profile. Read-only; the guard texts keep assessment questions out of the reply.
+ */
+export async function noCourseBrief(p: { institutionId?: string; studentId: string; sessionId?: string; firstTurn: boolean }): Promise<{ prompt: string; guardTexts: string[] } | null> {
+  if (!engineV2('panelContext')) return null;
+  try {
+    if (!(await isFeatureEnabled(p.institutionId, 'adaptive_pedagogy_enabled'))) return null;
+    if (await isShadowMode(p.institutionId)) return null;
+    const child = engineV2('workOn')
+      ? (await loadTrustedAgeBand({ institutionId: p.institutionId, studentId: p.studentId, learningSettings: p.institutionId ? (await Institution.findOne({ id: p.institutionId }).select('learningSettings').lean() as { learningSettings?: unknown } | null)?.learningSettings : undefined })).band === 'child'
+      : false;
+    const workOn = engineV2('workOn') ? await errorsForTutor({ studentId: p.studentId, institutionId: p.institutionId, child }) : null;
+    const memory = engineV2('sessionMemory') || engineV2('learnerProfile')
+      ? await memoryLines({ studentId: p.studentId, sessionId: p.sessionId, firstTurn: p.firstTurn })
+      : { lines: [] as string[] };
+    const lines = learnerBrief([workOn?.lines ?? [], memory.lines]);
+    if (!lines.length) return null;
+    return { prompt: [...lines, NO_COURSE_BRIEF_LINE].join('\n'), guardTexts: workOn?.guardTexts ?? [] };
+  } catch (error) {
+    logger.warn('no_course_brief_failed', { error: serializeError(error) });
+    return null;
+  }
+}
+export const NO_COURSE_BRIEF_LINE = "- No lesson is open. Answer what they ask; if they want to practise, offer the first error above. Never give the answers to the student's assessment questions.";
 
 // Entry point for every tutor path (chat, stream, voice). Returns the context
 // and the metadata to store on the reply; null when adaptive pedagogy is off,
@@ -498,6 +576,9 @@ export async function buildTeachingContext(params: {
   currentVerdict?: string | null;
   /** planner2c: the learner's message in this turn (a repeat of an answer already graded wrong counts as wrong now). */
   currentMessage?: string;
+  /** panelContext: the course curriculum and current lesson for a session with a course but no lesson. */
+  curriculumId?: string;
+  currentLessonId?: string;
 }): Promise<ObjectiveContext | null> {
   try {
     if (!(await isFeatureEnabled(params.institutionId, 'adaptive_pedagogy_enabled'))) return null;

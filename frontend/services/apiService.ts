@@ -992,8 +992,10 @@ export const fetchMyLiveUsage = (): Promise<LiveUsage | null> =>
   request<LiveUsage>('GET', '/api/me/tutor/live-usage').catch(() => null);
 export const listTutorSessions = () => request<any[]>('GET', '/api/me/tutor/sessions');
 export const getTutorSession = (id: string) => request('GET', `/api/me/tutor/sessions/${encodeURIComponent(id)}`);
-export const createTutorSession = (courseId?: string, lessonId?: string, title?: string) =>
-  request('POST', '/api/me/tutor/sessions', { courseId, lessonId, title });
+/** panel: the course (or LMS class) and lesson the floating panel was opened on (panelContext; the server ignores it while the switch is off). */
+export interface TutorPanelContext { courseId: string; lessonId?: string; courseTitle?: string; lessonTitle?: string }
+export const createTutorSession = (courseId?: string, lessonId?: string, title?: string, panel?: TutorPanelContext | null) =>
+  request('POST', '/api/me/tutor/sessions', { courseId, lessonId, title, ...(panel ? { panelCourseId: panel.courseId, ...(panel.lessonId ? { panelLessonId: panel.lessonId } : {}) } : {}) });
 export const sendTutorMessage = (sessionId: string, text: string, context?: any) =>
   request('POST', `/api/me/tutor/sessions/${encodeURIComponent(sessionId)}/messages`, { text, context });
 export const deleteTutorSession = (id: string) => request('DELETE', `/api/me/tutor/sessions/${encodeURIComponent(id)}`);

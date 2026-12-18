@@ -13,6 +13,7 @@ import {
   deleteTutorSession,
   fetchTutorVisual,
   avatarFetch,
+  type TutorPanelContext,
 } from '../services/apiService';
 import { toast } from '../services/toastService';
 import React, { useState, useRef, useEffect } from 'react';
@@ -54,6 +55,8 @@ import { LiveUsageLine, NO_CALLS_LEFT, noCallsLeft, useLiveUsage } from '../comp
 
 interface CoursePageProps {
   initialCourseId?: string | null;
+  /** panelContext: tells the app which course and lesson are open, so the floating tutor panel can use them. */
+  onContextChange?: (ctx: TutorPanelContext | null) => void;
 }
 
 // GET /api/me/courses item
@@ -95,7 +98,7 @@ const errorMessage = (err: unknown, fallback: string) => (err instanceof Error &
 // Uploaded files come as signed /uploads/<uuid>-<name>?exp=…&sig=… links; show just the name.
 const materialName = (mat: string) => mat.split('?')[0].split('/').pop()?.replace(/^[0-9a-f-]{36}-/i, '') || mat;
 
-export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
+export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId, onContextChange }) => {
   const spark = useUiDesign() === 'spark';
   const [view, setView] = useState<'selection' | 'overview' | 'lesson'>('selection');
   const [courses, setCourses] = useState<CourseSummary[]>([]);
@@ -106,6 +109,10 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
   const [selectedCourse, setSelectedCourse] = useState<Course | null>(null);
   const [selectedModule, setSelectedModule] = useState<Module | null>(null);
   const [selectedLesson, setSelectedLesson] = useState<Lesson | null>(null);
+  useEffect(() => {
+    onContextChange?.(selectedCourse ? { courseId: selectedCourse.id, courseTitle: selectedCourse.title, ...(selectedLesson ? { lessonId: selectedLesson.id, lessonTitle: selectedLesson.title } : {}) } : null);
+  }, [selectedCourse?.id, selectedLesson?.id]);
+  useEffect(() => () => onContextChange?.(null), []);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [isTutorMinimized, setIsTutorMinimized] = useState(true);
   const [isLiveAvatarOpen, setIsLiveAvatarOpen] = useState(false);
