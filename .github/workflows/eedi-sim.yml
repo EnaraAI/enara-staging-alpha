@@ -1,0 +1,74 @@
+# Eedi offline check of the knowledge-tracing engine (docs/tutor/EEDI_SIM_REPORT.md). FREE, CPU ONLY: no secrets, no model, no
+# training, no paid service; lms-test and test.enara.app are never called. It downloads the public Eedi NeurIPS 2020 Education
+# Challenge data (Eedi's own download), replays held-out students through the live KT engine functions with live defaults, and
+# commits the report and the raw metrics back to claude/tutor-lms-eedi-sim. The data is never committed.
+# Runs on a push to claude/tutor-lms-eedi-sim that changes the script or this file, or by hand (workflow_dispatch).
+name: eedi-sim
+
+on:
+  push:
+    branches: ['claude/tutor-lms-eedi-sim']
+    paths:
+      - 'backend/src/scripts/eediSim.ts'
+      - '.github/workflows/eedi-sim.yml'
+  workflow_dispatch:
+    inputs:
+      max_test_students:
+        description: 'Cap on test students (0 = all of the 20% test split)'
+        required: false
+        default: '0'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: eedi-sim
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    name: eedi-sim (KT vs baselines on Eedi)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci --no-audit --no-fund
+        working-directory: backend
+      - name: Download the public Eedi data into its own empty folder (outside the repo)
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/eedi-data"
+          rm -rf "$d" && mkdir -p "$d"
+          curl -fSL --retry 3 --max-time 1800 -o "$d/data.zip" https://dqanonymousdata.blob.core.windows.net/neurips-public/data.zip
+          sha256sum "$d/data.zip"
+          unzip -q "$d/data.zip" -d "$d/x"
+          find "$d/x" -name '*task_1_2*.csv' -o -name 'subject_metadata.csv' | xargs ls -la
+      - name: Replay held-out students through the KT engine
+        working-directory: backend
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+        run: npx tsx src/scripts/eediSim.ts --data "$RUNNER_TEMP/eedi-data/x" --out "$GITHUB_WORKSPACE/eedi-out" --seed 2020 --test-share 0.2 --max-test-students "${{ github.event.inputs.max_test_students || '0' }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: eedi-sim-${{ github.run_id }}
+          path: ${{ github.workspace }}/eedi-out
+          retention-days: 30
+      - name: Commit the report and metrics to claude/tutor-lms-eedi-sim
+        if: github.ref == 'refs/heads/claude/tutor-lms-eedi-sim'
+        run: |
+          set -euo pipefail
+          cp eedi-out/EEDI_SIM_REPORT.md eedi-out/eedi_sim_metrics.json docs/tutor/
+          git add docs/tutor/EEDI_SIM_REPORT.md docs/tutor/eedi_sim_metrics.json
+          git diff --cached --quiet && { echo "no change"; exit 0; }
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Eedi KT check: report and metrics"
+          git pull -q --rebase origin claude/tutor-lms-eedi-sim
+          git push -q origin HEAD:claude/tutor-lms-eedi-sim
