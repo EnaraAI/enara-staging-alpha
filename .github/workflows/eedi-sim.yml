@@ -1,7 +1,8 @@
-# Eedi offline check of the knowledge-tracing engine (docs/tutor/EEDI_SIM_REPORT.md). FREE, CPU ONLY: no secrets, no model, no
-# training, no paid service; lms-test and test.enara.app are never called. It downloads the public Eedi NeurIPS 2020 Education
-# Challenge data (Eedi's own download), replays held-out students through the live KT engine functions with live defaults, and
-# commits the report and the raw metrics back to claude/tutor-lms-eedi-sim. The data is never committed.
+# Eedi offline check of the knowledge-tracing engine (docs/tutor/EEDI_SIM_REPORT.md). FREE, CPU ONLY: no secrets, no GPU, no
+# neural model, no paid service; lms-test and test.enara.app are never called. It downloads the public Eedi NeurIPS 2020 Education
+# Challenge data (Eedi's own download), fits BKT settings and a small logistic blend on the training students (grid search and
+# plain logistic regression in the script itself), replays held-out students through the live KT engine functions (live defaults
+# and fitted settings), and commits the report and the raw metrics back to claude/tutor-lms-eedi-sim. The data is never committed.
 # Runs on a push to claude/tutor-lms-eedi-sim that changes the script or this file, or by hand (workflow_dispatch).
 name: eedi-sim
 
