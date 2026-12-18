@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-18T21:14:42.282Z",
+  "generatedAt": "2026-12-18T22:53:42.844Z",
   "engine": {
     "paramVersion": "kt-v1",
     "params": {
@@ -269,7 +269,7 @@
       "runningAccuracyPriorWeight": 2
     },
     "seconds": {
-      "skillFits": 236,
+      "skillFits": 241,
       "blend": 3
     },
     "perSkill": [
@@ -4544,7 +4544,823 @@
       }
     ],
     "builtHow": "for each test student, at each quiz start from the second attempt on: the next N answers in that quiz's main top-level topic within 14 days (answers from the starting quiz on, any quiz), when there are N; a new window in the same topic starts only at a quiz start after the previous window's last answer (no shared answers). Every model predicts the share right over the N answers from the state frozen at the window start (features at time t0, nothing of the window known; each question keeps its own quiz's id and length). Floor: exact Poisson-binomial from the boosted trees' per-question probabilities.",
-    "seconds": 47
+    "seconds": 57
+  },
+  "rangeFix": {
+    "how": "Boosted trees median score with three 80% ranges: (a) independent answers (Poisson-binomial, as before); (b) shared per-assessment shift u ~ Normal(0, sigma^2) added to every question's logit (base logits scaled by sqrt(1 + pi sigma^2 / 8) so the mean P(right) is kept), sigma by the student's earlier answers, fitted by maximum likelihood (Gauss-Hermite, 20 points) on part-B training students, separately for one-sitting quizzes and built tests over days, range = the one next to the 10th-90th percentile holding nearest 80%; (c) residual quantiles: 10th/90th percentile of (actual - median) on part-B training students, by quiz length bucket or built-test length, added to the median. Points: median and mean of each distribution.",
+    "histEdges": [
+      20,
+      100,
+      400
+    ],
+    "quadraturePoints": 20,
+    "sigma": {
+      "quiz": {
+        "gb": {
+          "model": "gb",
+          "kind": "one sitting (quiz)",
+          "assessments": 120000,
+          "seconds": 30.6,
+          "pooled": {
+            "sigma": 0.939,
+            "logLikGainPerAssessment": 0.14525318358325265
+          },
+          "buckets": [
+            {
+              "bucket": 0,
+              "history": "0-19",
+              "assessments": 13638,
+              "sigma": 1.103,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.2692148637087655
+            },
+            {
+              "bucket": 1,
+              "history": "20-99",
+              "assessments": 50965,
+              "sigma": 0.939,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.16484487673339984
+            },
+            {
+              "bucket": 2,
+              "history": "100-399",
+              "assessments": 47268,
+              "sigma": 0.885,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.10380381964660684
+            },
+            {
+              "bucket": 3,
+              "history": "400+",
+              "assessments": 8129,
+              "sigma": 0.839,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.06747078791409898
+            }
+          ]
+        },
+        "live": {
+          "model": "live",
+          "kind": "one sitting (quiz)",
+          "assessments": 120000,
+          "seconds": 31,
+          "pooled": {
+            "sigma": 0.95,
+            "logLikGainPerAssessment": 0.15729086341735043
+          },
+          "buckets": [
+            {
+              "bucket": 0,
+              "history": "0-19",
+              "assessments": 13638,
+              "sigma": 1.108,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.2818094751043916
+            },
+            {
+              "bucket": 1,
+              "history": "20-99",
+              "assessments": 50965,
+              "sigma": 0.947,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.17420588260146896
+            },
+            {
+              "bucket": 2,
+              "history": "100-399",
+              "assessments": 47268,
+              "sigma": 0.9,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.11717143028953027
+            },
+            {
+              "bucket": 3,
+              "history": "400+",
+              "assessments": 8129,
+              "sigma": 0.876,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.08636017577982691
+            }
+          ]
+        },
+        "blend": {
+          "model": "blend",
+          "kind": "one sitting (quiz)",
+          "assessments": 120000,
+          "seconds": 31,
+          "pooled": {
+            "sigma": 0.974,
+            "logLikGainPerAssessment": 0.17298342540045317
+          },
+          "buckets": [
+            {
+              "bucket": 0,
+              "history": "0-19",
+              "assessments": 13638,
+              "sigma": 1.123,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.30874433924360706
+            },
+            {
+              "bucket": 1,
+              "history": "20-99",
+              "assessments": 50965,
+              "sigma": 0.954,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.18372565856749581
+            },
+            {
+              "bucket": 2,
+              "history": "100-399",
+              "assessments": 47268,
+              "sigma": 0.936,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.13154573658572388
+            },
+            {
+              "bucket": 3,
+              "history": "400+",
+              "assessments": 8129,
+              "sigma": 0.988,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.12799796921214954
+            }
+          ]
+        }
+      },
+      "window": {
+        "gb": {
+          "model": "gb",
+          "kind": "over days (built test)",
+          "assessments": 17000,
+          "seconds": 20.7,
+          "pooled": {
+            "sigma": 0.82,
+            "logLikGainPerAssessment": 0.6274211394209325
+          },
+          "buckets": [
+            {
+              "bucket": 0,
+              "history": "0-19",
+              "assessments": 3327,
+              "sigma": 1.024,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 1.1071103307313193
+            },
+            {
+              "bucket": 1,
+              "history": "20-99",
+              "assessments": 6084,
+              "sigma": 0.828,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.6323314593249648
+            },
+            {
+              "bucket": 2,
+              "history": "100-399",
+              "assessments": 6413,
+              "sigma": 0.713,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.43456730534904847
+            },
+            {
+              "bucket": 3,
+              "history": "400+",
+              "assessments": 1176,
+              "sigma": 0.687,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.40783834377453687
+            }
+          ]
+        },
+        "live": {
+          "model": "live",
+          "kind": "over days (built test)",
+          "assessments": 17000,
+          "seconds": 20.8,
+          "pooled": {
+            "sigma": 0.844,
+            "logLikGainPerAssessment": 0.6979114306415192
+          },
+          "buckets": [
+            {
+              "bucket": 0,
+              "history": "0-19",
+              "assessments": 3327,
+              "sigma": 1.035,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 1.172658399490383
+            },
+            {
+              "bucket": 1,
+              "history": "20-99",
+              "assessments": 6084,
+              "sigma": 0.85,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.6938363101355661
+            },
+            {
+              "bucket": 2,
+              "history": "100-399",
+              "assessments": 6413,
+              "sigma": 0.746,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.5054407582936061
+            },
+            {
+              "bucket": 3,
+              "history": "400+",
+              "assessments": 1176,
+              "sigma": 0.744,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.5181565241561895
+            }
+          ]
+        },
+        "blend": {
+          "model": "blend",
+          "kind": "over days (built test)",
+          "assessments": 17000,
+          "seconds": 20.6,
+          "pooled": {
+            "sigma": 0.864,
+            "logLikGainPerAssessment": 0.7485863507632744
+          },
+          "buckets": [
+            {
+              "bucket": 0,
+              "history": "0-19",
+              "assessments": 3327,
+              "sigma": 1.049,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 1.2701646073899397
+            },
+            {
+              "bucket": 1,
+              "history": "20-99",
+              "assessments": 6084,
+              "sigma": 0.846,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.6955449352445778
+            },
+            {
+              "bucket": 2,
+              "history": "100-399",
+              "assessments": 6413,
+              "sigma": 0.775,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.5566893756438791
+            },
+            {
+              "bucket": 3,
+              "history": "400+",
+              "assessments": 1176,
+              "sigma": 0.829,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.6728990531719342
+            }
+          ]
+        }
+      }
+    },
+    "residual": {
+      "quiz": [
+        {
+          "length": "1-4",
+          "min": 1,
+          "max": 4,
+          "lo": -33.333333333333336,
+          "hi": 50,
+          "count": 97749,
+          "heldOutCoverage": 0.8131234079121014,
+          "fallback": false
+        },
+        {
+          "length": "5-9",
+          "min": 5,
+          "max": 9,
+          "lo": -28.571428571428577,
+          "hi": 22.22222222222223,
+          "count": 157356,
+          "heldOutCoverage": 0.7988446579730039,
+          "fallback": false
+        },
+        {
+          "length": "10-14",
+          "min": 10,
+          "max": 14,
+          "lo": -30,
+          "hi": 18.181818181818187,
+          "count": 33887,
+          "heldOutCoverage": 0.7963820934281582,
+          "fallback": false
+        },
+        {
+          "length": "15-19",
+          "min": 15,
+          "max": 19,
+          "lo": -26.315789473684212,
+          "hi": 17.64705882352942,
+          "count": 8243,
+          "heldOutCoverage": 0.7964333373771685,
+          "fallback": false
+        },
+        {
+          "length": "20+",
+          "min": 20,
+          "max": 1000000000,
+          "lo": -20.689655172413794,
+          "hi": 19.23076923076924,
+          "count": 2814,
+          "heldOutCoverage": 0.7985074626865671,
+          "fallback": false
+        }
+      ],
+      "window": [
+        {
+          "questions": 20,
+          "lo": -20,
+          "hi": 15,
+          "count": 37646,
+          "heldOutCoverage": 0.8110290601923179
+        },
+        {
+          "questions": 40,
+          "lo": -20,
+          "hi": 12.5,
+          "count": 7850,
+          "heldOutCoverage": 0.7969426751592357
+        }
+      ]
+    },
+    "fitAssessments": {
+      "quizAttempts": 300049,
+      "quizAttemptsUsedForSigma": 120000,
+      "builtTests": {
+        "20": 37646,
+        "40": 7850
+      },
+      "builtTestsUsedForSigma": 17000
+    },
+    "fitSeconds": 155,
+    "groups": [
+      {
+        "key": "quizAll",
+        "label": "All Eedi quizzes (median 7 questions)",
+        "kind": "quiz",
+        "count": 460725,
+        "meanLength": 6.457190297900048,
+        "floorPct": 16.861995806200532,
+        "meanActualPct": 61.285014802649684,
+        "variants": {
+          "gbMedInd": {
+            "maePct": 18.16456001448232,
+            "aboveFloorPct": 1.3025642082817868,
+            "meanErrorPct": -0.14870565758415671,
+            "coverage80": 0.8469151880188833,
+            "meanWidthPct": 47.671439371601714,
+            "promised80": 0.934531515673707
+          },
+          "gbMedShift": {
+            "maePct": 18.13368617708011,
+            "aboveFloorPct": 1.271690370879579,
+            "meanErrorPct": 0.6027419985623582,
+            "coverage80": 0.8137630907808345,
+            "meanWidthPct": 35.03152015378247,
+            "promised80": 0.8110602451937529
+          },
+          "gbMedResid": {
+            "maePct": 18.16456001448232,
+            "aboveFloorPct": 1.3025642082817868,
+            "meanErrorPct": -0.14870565758415671,
+            "coverage80": 0.8028737316186445,
+            "meanWidthPct": 48.93202259808367,
+            "promised80": null
+          },
+          "gbMeanInd": {
+            "maePct": 20.221970385593494,
+            "aboveFloorPct": 3.3599745793929614,
+            "meanErrorPct": 0.8638229479602492,
+            "coverage80": 0.8469151880188833,
+            "meanWidthPct": 47.671439371601714,
+            "promised80": 0.934531515673707
+          },
+          "gbMeanShift": {
+            "maePct": 20.22057820973879,
+            "aboveFloorPct": 3.358582403538257,
+            "meanErrorPct": 0.9153480471829664,
+            "coverage80": 0.8137630907808345,
+            "meanWidthPct": 35.03152015378247,
+            "promised80": 0.8110602451937529
+          },
+          "blendInd": {
+            "maePct": 21.18980659076664,
+            "aboveFloorPct": 4.327810784566108,
+            "meanErrorPct": 0.46315430409471586,
+            "coverage80": 0.8389842096695426,
+            "meanWidthPct": 49.26094518843324,
+            "promised80": 0.9336708593906601
+          },
+          "blendShift": {
+            "maePct": 21.18786092868383,
+            "aboveFloorPct": 4.325865122483297,
+            "meanErrorPct": 0.47035753169336636,
+            "coverage80": 0.8128883824407185,
+            "meanWidthPct": 38.484459663669995,
+            "promised80": 0.8128188392823851
+          },
+          "liveInd": {
+            "maePct": 18.531949725494748,
+            "aboveFloorPct": 1.6699539192942154,
+            "meanErrorPct": 1.191643236381318,
+            "coverage80": 0.8437527809430788,
+            "meanWidthPct": 47.712694816890235,
+            "promised80": 0.9346343536669586
+          },
+          "liveShift": {
+            "maePct": 18.528579458821692,
+            "aboveFloorPct": 1.66658365262116,
+            "meanErrorPct": 1.989445879125173,
+            "coverage80": 0.8112518313527592,
+            "meanWidthPct": 35.706786364318,
+            "promised80": 0.8119976985421312
+          },
+          "running": {
+            "maePct": 22.08922600159995,
+            "aboveFloorPct": 5.227230195399418,
+            "meanErrorPct": 2.4796010436616918,
+            "coverage80": null,
+            "meanWidthPct": null,
+            "promised80": null
+          }
+        }
+      },
+      {
+        "key": "quiz15",
+        "label": "Real Eedi quizzes, 15+ questions",
+        "kind": "quiz",
+        "count": 16564,
+        "meanLength": 19.325223375996135,
+        "floorPct": 7.681864170602761,
+        "meanActualPct": 66.4759286711648,
+        "variants": {
+          "gbMedInd": {
+            "maePct": 13.413506814482755,
+            "aboveFloorPct": 5.731642643879994,
+            "meanErrorPct": 1.9921076733717025,
+            "coverage80": 0.6438058439990341,
+            "meanWidthPct": 24.393645127664488,
+            "promised80": 0.8851352288834532
+          },
+          "gbMedShift": {
+            "maePct": 13.465276747747227,
+            "aboveFloorPct": 5.783412577144466,
+            "meanErrorPct": 3.334516196557145,
+            "coverage80": 0.8084399903404975,
+            "meanWidthPct": 38.27076112378854,
+            "promised80": 0.8051111610389
+          },
+          "gbMedResid": {
+            "maePct": 13.413506814482755,
+            "aboveFloorPct": 5.731642643879994,
+            "meanErrorPct": 1.9921076733717025,
+            "coverage80": 0.7923810673750302,
+            "meanWidthPct": 41.294160580019486,
+            "promised80": null
+          },
+          "gbMeanInd": {
+            "maePct": 13.503666712234706,
+            "aboveFloorPct": 5.8218025416319445,
+            "meanErrorPct": 1.7031752620707696,
+            "coverage80": 0.6438058439990341,
+            "meanWidthPct": 24.393645127664488,
+            "promised80": 0.8851352288834532
+          },
+          "gbMeanShift": {
+            "maePct": 13.498437840571807,
+            "aboveFloorPct": 5.816573669969046,
+            "meanErrorPct": 1.7150449904755172,
+            "coverage80": 0.8084399903404975,
+            "meanWidthPct": 38.27076112378854,
+            "promised80": 0.8051111610389
+          },
+          "blendInd": {
+            "maePct": 14.279384937442053,
+            "aboveFloorPct": 6.597520766839292,
+            "meanErrorPct": -0.8825095954811268,
+            "coverage80": 0.6217097319488046,
+            "meanWidthPct": 25.16777514216094,
+            "promised80": 0.8822078004979514
+          },
+          "blendShift": {
+            "maePct": 14.28317462282768,
+            "aboveFloorPct": 6.601310452224919,
+            "meanErrorPct": -0.9036969495143304,
+            "coverage80": 0.8103718908476214,
+            "meanWidthPct": 41.52912742335042,
+            "promised80": 0.8052268881061768
+          },
+          "liveInd": {
+            "maePct": 13.815990942389003,
+            "aboveFloorPct": 6.134126771786242,
+            "meanErrorPct": 2.066649168314229,
+            "coverage80": 0.6302221685583193,
+            "meanWidthPct": 24.616632613455806,
+            "promised80": 0.8839048591443356
+          },
+          "liveShift": {
+            "maePct": 13.864797200573411,
+            "aboveFloorPct": 6.18293302997065,
+            "meanErrorPct": 3.5013008370850125,
+            "coverage80": 0.808198502777107,
+            "meanWidthPct": 39.36930101888006,
+            "promised80": 0.8049246569052239
+          },
+          "running": {
+            "maePct": 14.765611740448625,
+            "aboveFloorPct": 7.083747569845864,
+            "meanErrorPct": 0.32231638061401047,
+            "coverage80": null,
+            "meanWidthPct": null,
+            "promised80": null
+          }
+        }
+      },
+      {
+        "key": "quiz20",
+        "label": "Real Eedi quizzes, 20+ questions",
+        "kind": "quiz",
+        "count": 4338,
+        "meanLength": 27.809359151682802,
+        "floorPct": 6.658001530440375,
+        "meanActualPct": 61.93158818201811,
+        "variants": {
+          "gbMedInd": {
+            "maePct": 12.790353619012985,
+            "aboveFloorPct": 6.13235208857261,
+            "meanErrorPct": 0.05212529758980084,
+            "coverage80": 0.586906408483172,
+            "meanWidthPct": 21.164754560555096,
+            "promised80": 0.8711560823959642
+          },
+          "gbMedShift": {
+            "maePct": 12.685356442561211,
+            "aboveFloorPct": 6.0273549121208365,
+            "meanErrorPct": 0.8297888211598718,
+            "coverage80": 0.8195020746887967,
+            "meanWidthPct": 40.044666214713935,
+            "promised80": 0.8027045165476886
+          },
+          "gbMedResid": {
+            "maePct": 12.790353619012985,
+            "aboveFloorPct": 6.13235208857261,
+            "meanErrorPct": 0.05212529758980084,
+            "coverage80": 0.7916090364223144,
+            "meanWidthPct": 38.4461568012824,
+            "promised80": null
+          },
+          "gbMeanInd": {
+            "maePct": 12.870483712794682,
+            "aboveFloorPct": 6.212482182354307,
+            "meanErrorPct": -0.04852547943087081,
+            "coverage80": 0.586906408483172,
+            "meanWidthPct": 21.164754560555096,
+            "promised80": 0.8711560823959642
+          },
+          "gbMeanShift": {
+            "maePct": 12.860561553300984,
+            "aboveFloorPct": 6.2025600228606095,
+            "meanErrorPct": -0.016947606490990398,
+            "coverage80": 0.8195020746887967,
+            "meanWidthPct": 40.044666214713935,
+            "promised80": 0.8027045165476886
+          },
+          "blendInd": {
+            "maePct": 13.983100386982361,
+            "aboveFloorPct": 7.325098856541986,
+            "meanErrorPct": -3.3421396400921353,
+            "coverage80": 0.562010142923006,
+            "meanWidthPct": 21.65489719580743,
+            "promised80": 0.8694440686913745
+          },
+          "blendShift": {
+            "maePct": 13.97708893682189,
+            "aboveFloorPct": 7.319087406381515,
+            "meanErrorPct": -3.330902961720589,
+            "coverage80": 0.8102812355924389,
+            "meanWidthPct": 42.57431000904694,
+            "promised80": 0.8030059069502613
+          },
+          "liveInd": {
+            "maePct": 13.193201619976394,
+            "aboveFloorPct": 6.535200089536019,
+            "meanErrorPct": 0.7958292972133656,
+            "coverage80": 0.5806823420931305,
+            "meanWidthPct": 21.378634145775607,
+            "promised80": 0.870959446936198
+          },
+          "liveShift": {
+            "maePct": 13.062477759815401,
+            "aboveFloorPct": 6.404476229375026,
+            "meanErrorPct": 1.7399897291953126,
+            "coverage80": 0.8218072844628861,
+            "meanWidthPct": 41.17046066663736,
+            "promised80": 0.8025155660421632
+          },
+          "running": {
+            "maePct": 13.961029152882205,
+            "aboveFloorPct": 7.30302762244183,
+            "meanErrorPct": -1.0119707023048394,
+            "coverage80": null,
+            "meanWidthPct": null,
+            "promised80": null
+          }
+        }
+      },
+      {
+        "key": "built20",
+        "label": "Built 20-question tests (over days)",
+        "kind": "window",
+        "count": 57733,
+        "meanLength": 20,
+        "floorPct": 7.335451379461198,
+        "meanActualPct": 65.07716557254949,
+        "variants": {
+          "gbMedInd": {
+            "maePct": 12.01747700621828,
+            "aboveFloorPct": 4.682025626757082,
+            "meanErrorPct": 1.6303500597578509,
+            "coverage80": 0.6647151542445395,
+            "meanWidthPct": 23.2587947967367,
+            "promised80": 0.8809780873476212
+          },
+          "gbMedShift": {
+            "maePct": 11.98335440735801,
+            "aboveFloorPct": 4.647903027896812,
+            "meanErrorPct": 2.515285885022431,
+            "coverage80": 0.8136247899814664,
+            "meanWidthPct": 34.95210711378241,
+            "promised80": 0.802348628210592
+          },
+          "gbMedResid": {
+            "maePct": 12.01747700621828,
+            "aboveFloorPct": 4.682025626757082,
+            "meanErrorPct": 1.6303500597578509,
+            "coverage80": 0.8128106975213483,
+            "meanWidthPct": 34.00282334193616,
+            "promised80": null
+          },
+          "gbMeanInd": {
+            "maePct": 12.115493339420162,
+            "aboveFloorPct": 4.780041959958964,
+            "meanErrorPct": 1.3788878914489113,
+            "coverage80": 0.6647151542445395,
+            "meanWidthPct": 23.2587947967367,
+            "promised80": 0.8809780873476212
+          },
+          "gbMeanShift": {
+            "maePct": 12.114354013772804,
+            "aboveFloorPct": 4.7789026343116054,
+            "meanErrorPct": 1.3955298284443,
+            "coverage80": 0.8136247899814664,
+            "meanWidthPct": 34.95210711378241,
+            "promised80": 0.802348628210592
+          },
+          "blendInd": {
+            "maePct": 12.881562250614538,
+            "aboveFloorPct": 5.546110871153339,
+            "meanErrorPct": -0.016431937197795867,
+            "coverage80": 0.6422496665685137,
+            "meanWidthPct": 23.81783382121144,
+            "promised80": 0.8799102372384343
+          },
+          "blendShift": {
+            "maePct": 12.886563801156003,
+            "aboveFloorPct": 5.551112421694804,
+            "meanErrorPct": -0.025887578659524253,
+            "coverage80": 0.8124469540817211,
+            "meanWidthPct": 37.714825143332234,
+            "promised80": 0.8038922352406124
+          },
+          "liveInd": {
+            "maePct": 12.342247934456896,
+            "aboveFloorPct": 5.006796554995698,
+            "meanErrorPct": 2.0664957649870956,
+            "coverage80": 0.6537682088233766,
+            "meanWidthPct": 23.348344967349696,
+            "promised80": 0.881413172566691
+          },
+          "liveShift": {
+            "maePct": 12.346491607919214,
+            "aboveFloorPct": 5.0110402284580156,
+            "meanErrorPct": 3.038643410181352,
+            "coverage80": 0.8122391006876483,
+            "meanWidthPct": 35.96002286387335,
+            "promised80": 0.8040259574791019
+          },
+          "running": {
+            "maePct": 13.40633369914589,
+            "aboveFloorPct": 6.070882319684691,
+            "meanErrorPct": 1.0563515973754123,
+            "coverage80": null,
+            "meanWidthPct": null,
+            "promised80": null
+          }
+        }
+      },
+      {
+        "key": "built40",
+        "label": "Built 40-question tests (over days)",
+        "kind": "window",
+        "count": 12474,
+        "meanLength": 40,
+        "floorPct": 5.185507297309542,
+        "meanActualPct": 63.92416225749559,
+        "variants": {
+          "gbMedInd": {
+            "maePct": 10.699655282988616,
+            "aboveFloorPct": 5.514147985679074,
+            "meanErrorPct": 2.106581689915023,
+            "coverage80": 0.5414462081128748,
+            "meanWidthPct": 16.55984447651114,
+            "promised80": 0.8608822472785558
+          },
+          "gbMedShift": {
+            "maePct": 10.678411095077761,
+            "aboveFloorPct": 5.49290379776822,
+            "meanErrorPct": 2.9996392496392494,
+            "coverage80": 0.8215488215488216,
+            "meanWidthPct": 34.203944203944204,
+            "promised80": 0.8014667785717586
+          },
+          "gbMedResid": {
+            "maePct": 10.699655282988616,
+            "aboveFloorPct": 5.514147985679074,
+            "meanErrorPct": 2.106581689915023,
+            "coverage80": 0.8061568061568062,
+            "meanWidthPct": 31.95486612153279,
+            "promised80": null
+          },
+          "gbMeanInd": {
+            "maePct": 10.745062951675605,
+            "aboveFloorPct": 5.559555654366063,
+            "meanErrorPct": 1.9880024613165517,
+            "coverage80": 0.5414462081128748,
+            "meanWidthPct": 16.55984447651114,
+            "promised80": 0.8608822472785558
+          },
+          "gbMeanShift": {
+            "maePct": 10.747639046220208,
+            "aboveFloorPct": 5.562131748910666,
+            "meanErrorPct": 2.0096792973184305,
+            "coverage80": 0.8215488215488216,
+            "meanWidthPct": 34.203944203944204,
+            "promised80": 0.8014667785717586
+          },
+          "blendInd": {
+            "maePct": 11.532503191986462,
+            "aboveFloorPct": 6.346995894676921,
+            "meanErrorPct": 1.348105448250765,
+            "coverage80": 0.5146705146705147,
+            "meanWidthPct": 16.842231842231843,
+            "promised80": 0.8598505316538815
+          },
+          "blendShift": {
+            "maePct": 11.540029366089282,
+            "aboveFloorPct": 6.35452206877974,
+            "meanErrorPct": 1.3427580358127458,
+            "coverage80": 0.8224306557639891,
+            "meanWidthPct": 36.81257014590348,
+            "promised80": 0.8017517068024906
+          },
+          "liveInd": {
+            "maePct": 11.187069103735771,
+            "aboveFloorPct": 6.0015618064262295,
+            "meanErrorPct": 2.8617524450857785,
+            "coverage80": 0.523088023088023,
+            "meanWidthPct": 16.546817380150713,
+            "promised80": 0.8603960594592663
+          },
+          "liveShift": {
+            "maePct": 11.203904120570787,
+            "aboveFloorPct": 6.018396823261245,
+            "meanErrorPct": 3.8658409491742827,
+            "coverage80": 0.8177809844476511,
+            "meanWidthPct": 35.115840949174284,
+            "promised80": 0.8011207749160961
+          },
+          "running": {
+            "maePct": 11.913296098787875,
+            "aboveFloorPct": 6.727788801478333,
+            "meanErrorPct": 1.7046340345984283,
+            "coverage80": null,
+            "meanWidthPct": null,
+            "promised80": null
+          }
+        }
+      }
+    ]
   },
   "liveModel": {
     "trees": 150,
@@ -4554,7 +5370,7 @@
     "minLeaf": 200,
     "bagging": 0.7,
     "bins": 64,
-    "seconds": 81,
+    "seconds": 83,
     "validLogLoss": 0.5129574792606933,
     "features": [
       "KT fitted P(correct)",
@@ -4651,7 +5467,7 @@
     }
   },
   "assistments": {
-    "generatedAt": "2026-12-18T20:57:32.690Z",
+    "generatedAt": "2026-12-18T22:32:21.746Z",
     "source": "ASSISTments 2009-2010 skill builder data (skill_builder_data.csv, Hugging Face mirror Unggi/assistment09_raw_data)",
     "data": {
       "recordsRead": 525534,
@@ -4661,6 +5477,8 @@
       "droppedNoIds": 0,
       "students": 4217,
       "trainStudents": 3389,
+      "trainStudentsForModels": 2694,
+      "rangeFitStudents": 695,
       "testStudents": 828,
       "trainShareRight": 0.6601605547545725,
       "testAssignments": 10619,
@@ -4689,11 +5507,11 @@
       "timing": "no timestamps in the file: one minute of pseudo-time per answer, so forgetting is off in practice"
     },
     "blend": {
-      "intercept": -0.6605436549415793,
-      "ktFitted": 0.6138585963316947,
-      "problemAccuracy": 0.7696764735886097,
-      "runningAccuracy": 0.5613485824294505,
-      "trainingAnswers": 210698
+      "intercept": -0.6675923925656619,
+      "ktFitted": 0.6099430875387155,
+      "problemAccuracy": 0.7787385220415489,
+      "runningAccuracy": 0.5651672173949162,
+      "trainingAnswers": 170360
     },
     "boostedTrees": {
       "trees": 300,
@@ -4707,9 +5525,9 @@
       "bagging": 0.8,
       "patience": 20,
       "seed": 2027,
-      "trainRows": 210698,
-      "earlyStopRows": 18881,
-      "seconds": 13,
+      "trainRows": 170360,
+      "earlyStopRows": 16775,
+      "seconds": 10,
       "features": [
         "KT fitted P(correct)",
         "KT fitted P(L)",
@@ -4731,67 +5549,67 @@
       "featureGainShare": [
         {
           "feature": "KT fitted P(correct)",
-          "share": 0.29247185826273314
+          "share": 0.2917491364013501
         },
         {
           "feature": "problem accuracy (train)",
-          "share": 0.19908723090693786
+          "share": 0.19853334944134907
         },
         {
           "feature": "problem set accuracy (train)",
-          "share": 0.08950985731590573
-        },
-        {
-          "feature": "answer streak",
-          "share": 0.08485807555237783
+          "share": 0.08628994448368278
         },
         {
           "feature": "student running accuracy",
-          "share": 0.07520255884510697
+          "share": 0.07816329369391824
+        },
+        {
+          "feature": "answer streak",
+          "share": 0.07606009900115358
         },
         {
           "feature": "problem answers (train)",
-          "share": 0.058810168990290915
+          "share": 0.06024791310466786
         },
         {
           "feature": "problem set accuracy (student)",
-          "share": 0.036006287372707495
+          "share": 0.0392879727784297
         },
         {
           "feature": "problem set answers (student)",
-          "share": 0.034624938451461806
+          "share": 0.03401250724630164
         },
         {
           "feature": "student answers so far",
-          "share": 0.029749096067035047
-        },
-        {
-          "feature": "last 20 accuracy",
-          "share": 0.022108036328551843
-        },
-        {
-          "feature": "KT fitted P(L)",
-          "share": 0.021382175523266645
+          "share": 0.03324389100723917
         },
         {
           "feature": "skill answers (student)",
-          "share": 0.019721472463008462
+          "share": 0.023014071347189174
+        },
+        {
+          "feature": "last 20 accuracy",
+          "share": 0.02213350562215655
+        },
+        {
+          "feature": "KT fitted P(L)",
+          "share": 0.019895135220517966
         },
         {
           "feature": "skill accuracy (student)",
-          "share": 0.019022562121185797
+          "share": 0.019011605964181336
         },
         {
           "feature": "last 10 accuracy",
-          "share": 0.011840013902308455
+          "share": 0.011754269377056311
         },
         {
           "feature": "last 5 accuracy",
-          "share": 0.00504423940708576
+          "share": 0.006019161810900439
         },
         {
           "feature": "same problem before",
-          "share": 0.0005614284900361652
+          "share": 0.0005841434999059236
         }
       ]
     },
@@ -4806,18 +5624,18 @@
       },
       "ktFitDiff": {
         "n": 45879,
-        "auc": 0.75970007000093,
-        "logLoss": 0.5442943163637093,
-        "brier": 0.18286890219340893,
-        "meanP": 0.6563409435332577,
+        "auc": 0.7596765513410717,
+        "logLoss": 0.5443156284250037,
+        "brier": 0.18287509360696005,
+        "meanP": 0.6560651477462495,
         "accuracy": 0.6494038666928225
       },
       "gbdt": {
         "n": 45879,
-        "auc": 0.7835241510929186,
-        "logLoss": 0.5224944598600104,
-        "brier": 0.17403098702838019,
-        "meanP": 0.6525006976564999,
+        "auc": 0.7838544452239019,
+        "logLoss": 0.5225930076854753,
+        "brier": 0.17400285676488492,
+        "meanP": 0.656248878808866,
         "accuracy": 0.6494038666928225
       },
       "runningAccuracy": {
@@ -4843,47 +5661,47 @@
         "count": 178,
         "meanLength": 28.96629213483146,
         "medianLength": 25,
-        "floorPct": 6.936928587775239,
-        "floorIfPredictingMedianPct": 6.873726971244041,
+        "floorPct": 6.961389173454449,
+        "floorIfPredictingMedianPct": 6.899356726122421,
         "meanActualPct": 49.9675834680288,
         "meanSpanDays": null,
         "meanQuizzes": null,
         "models": {
           "ktFit": {
             "maePct": 24.08505313006049,
-            "aboveFloorPct": 17.148124542285252,
+            "aboveFloorPct": 17.12366395660604,
             "rmsePct": 29.396326680057594,
             "meanErrorPct": 15.150467348410741,
             "coverage80": 0.2808988764044944,
             "meanRangeWidthPct": 22.65478235120707
           },
           "ktFitDiff": {
-            "maePct": 21.448256750976043,
-            "aboveFloorPct": 14.511328163200805,
-            "rmsePct": 26.658880735952614,
-            "meanErrorPct": 13.29529591655192,
-            "coverage80": 0.34269662921348315,
-            "meanRangeWidthPct": 22.381910683054432
+            "maePct": 21.409978553013392,
+            "aboveFloorPct": 14.448589379558943,
+            "rmsePct": 26.62061694290919,
+            "meanErrorPct": 13.248214493211128,
+            "coverage80": 0.3539325842696629,
+            "meanRangeWidthPct": 22.401280990089695
           },
           "gbdt": {
-            "maePct": 19.38868086624026,
-            "aboveFloorPct": 12.451752278465023,
-            "rmsePct": 24.317757268661648,
-            "meanErrorPct": -2.456534293522198,
-            "coverage80": 0.39325842696629215,
-            "meanRangeWidthPct": 22.08802522834311
+            "maePct": 19.32971908030721,
+            "aboveFloorPct": 12.368329906852761,
+            "rmsePct": 24.26456396187333,
+            "meanErrorPct": -1.875546959535222,
+            "coverage80": 0.4101123595505618,
+            "meanRangeWidthPct": 22.23085586719573
           },
           "gbdtMedian": {
-            "maePct": 19.533327447430434,
-            "aboveFloorPct": 12.596398859655196,
-            "rmsePct": 24.49315552719125,
-            "meanErrorPct": -2.5181356203652636,
-            "coverage80": 0.39325842696629215,
-            "meanRangeWidthPct": 22.08802522834311
+            "maePct": 19.4213868012081,
+            "aboveFloorPct": 12.459997627753651,
+            "rmsePct": 24.409798818814327,
+            "meanErrorPct": -1.9365087006298605,
+            "coverage80": 0.4101123595505618,
+            "meanRangeWidthPct": 22.23085586719573
           },
           "runningAccuracy": {
             "maePct": 26.270029815530215,
-            "aboveFloorPct": 19.333101227754977,
+            "aboveFloorPct": 19.308640642075765,
             "rmsePct": 31.779963012142822,
             "meanErrorPct": 17.52706557429019,
             "coverage80": null,
@@ -4891,7 +5709,7 @@
           },
           "questionAccuracy": {
             "maePct": 19.480424651826066,
-            "aboveFloorPct": 12.543496064050828,
+            "aboveFloorPct": 12.519035478371617,
             "rmsePct": 24.401603838633058,
             "meanErrorPct": 12.441447207620525,
             "coverage80": 0.42696629213483145,
@@ -4904,47 +5722,47 @@
         "count": 17,
         "meanLength": 63.529411764705884,
         "medianLength": 50,
-        "floorPct": 4.665620998129272,
-        "floorIfPredictingMedianPct": 4.648053593359256,
+        "floorPct": 4.694557389165587,
+        "floorIfPredictingMedianPct": 4.6734184387011535,
         "meanActualPct": 45.17318518173673,
         "meanSpanDays": null,
         "meanQuizzes": null,
         "models": {
           "ktFit": {
             "maePct": 28.195428169556358,
-            "aboveFloorPct": 23.529807171427088,
+            "aboveFloorPct": 23.50087078039077,
             "rmsePct": 34.51780565593564,
             "meanErrorPct": 23.451008287280498,
             "coverage80": 0.058823529411764705,
             "meanRangeWidthPct": 15.173507622227232
           },
           "ktFitDiff": {
-            "maePct": 26.86608124503187,
-            "aboveFloorPct": 22.2004602469026,
-            "rmsePct": 33.84370856468201,
-            "meanErrorPct": 23.89904289945504,
-            "coverage80": 0.11764705882352941,
-            "meanRangeWidthPct": 13.846499245942296
+            "maePct": 26.836457184351236,
+            "aboveFloorPct": 22.141899795185648,
+            "rmsePct": 33.815115778215755,
+            "meanErrorPct": 23.866352501276197,
+            "coverage80": 0.17647058823529413,
+            "meanRangeWidthPct": 14.075134096108778
           },
           "gbdt": {
-            "maePct": 21.39727039049839,
-            "aboveFloorPct": 16.73164939236912,
-            "rmsePct": 25.134253717874582,
-            "meanErrorPct": 1.3062195752811756,
-            "coverage80": 0.11764705882352941,
-            "meanRangeWidthPct": 14.463881907265215
+            "maePct": 20.49587522601537,
+            "aboveFloorPct": 15.801317836849783,
+            "rmsePct": 24.85972542294558,
+            "meanErrorPct": -1.5027957174278368,
+            "coverage80": 0.17647058823529413,
+            "meanRangeWidthPct": 14.946017757958119
           },
           "gbdtMedian": {
-            "maePct": 21.408488651162145,
-            "aboveFloorPct": 16.742867653032874,
-            "rmsePct": 25.12908821645687,
-            "meanErrorPct": 1.4372170358692988,
-            "coverage80": 0.11764705882352941,
-            "meanRangeWidthPct": 14.463881907265215
+            "maePct": 20.554882672619694,
+            "aboveFloorPct": 15.860325283454106,
+            "rmsePct": 24.990846895811313,
+            "meanErrorPct": -1.7630888705154304,
+            "coverage80": 0.17647058823529413,
+            "meanRangeWidthPct": 14.946017757958119
           },
           "runningAccuracy": {
             "maePct": 33.23682462349305,
-            "aboveFloorPct": 28.57120362536378,
+            "aboveFloorPct": 28.54226723432746,
             "rmsePct": 39.44399796825172,
             "meanErrorPct": 30.25646056931258,
             "coverage80": null,
@@ -4952,7 +5770,7 @@
           },
           "questionAccuracy": {
             "maePct": 22.196116602774282,
-            "aboveFloorPct": 17.53049560464501,
+            "aboveFloorPct": 17.501559213608694,
             "rmsePct": 27.964015011095846,
             "meanErrorPct": 16.271908907198554,
             "coverage80": 0.23529411764705882,
@@ -4961,6 +5779,274 @@
         }
       }
     ],
+    "rangeFix": {
+      "rangeStudents": 695,
+      "rangeShareOfTrainingStudents": 0.2,
+      "fitAssignments": 938,
+      "fitMinProblems": 10,
+      "sigma": {
+        "gb": {
+          "model": "gb",
+          "kind": "assignment",
+          "assessments": 938,
+          "seconds": 0.6,
+          "pooled": {
+            "sigma": 0.898,
+            "logLikGainPerAssessment": 0.546195460898271
+          },
+          "buckets": [
+            {
+              "bucket": 0,
+              "history": "0-19",
+              "assessments": 242,
+              "sigma": 1.165,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 1.0499897069048567
+            },
+            {
+              "bucket": 1,
+              "history": "20-99",
+              "assessments": 293,
+              "sigma": 0.835,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.3858160793473954
+            },
+            {
+              "bucket": 2,
+              "history": "100-399",
+              "assessments": 302,
+              "sigma": 0.78,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.38805196934781266
+            },
+            {
+              "bucket": 3,
+              "history": "400+",
+              "assessments": 101,
+              "sigma": 0.79,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.37728042033561754
+            }
+          ]
+        },
+        "blend": {
+          "model": "blend",
+          "kind": "assignment",
+          "assessments": 938,
+          "seconds": 0.6,
+          "pooled": {
+            "sigma": 1.061,
+            "logLikGainPerAssessment": 0.9044516699030536
+          },
+          "buckets": [
+            {
+              "bucket": 0,
+              "history": "0-19",
+              "assessments": 242,
+              "sigma": 1.5,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 1.9668883099497192
+            },
+            {
+              "bucket": 1,
+              "history": "20-99",
+              "assessments": 293,
+              "sigma": 1.028,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.7152101791536669
+            },
+            {
+              "bucket": 2,
+              "history": "100-399",
+              "assessments": 302,
+              "sigma": 0.795,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.4405815542732331
+            },
+            {
+              "bucket": 3,
+              "history": "400+",
+              "assessments": 101,
+              "sigma": 0.828,
+              "fromPooled": false,
+              "logLikGainPerAssessment": 0.579731315096651
+            }
+          ]
+        }
+      },
+      "residual": [
+        {
+          "label": "20-39",
+          "min": 20,
+          "max": 39,
+          "lo": -23.80952380952381,
+          "hi": 25,
+          "count": 159,
+          "heldOutCoverage": 0.7987421383647799,
+          "fallback": false
+        },
+        {
+          "label": "40+",
+          "min": 40,
+          "max": 1000000000,
+          "lo": -23.07692307692308,
+          "hi": 26.666666666666668,
+          "count": 938,
+          "heldOutCoverage": 0.8017057569296375,
+          "bucketCount": 18,
+          "fallback": true
+        }
+      ],
+      "groups": [
+        {
+          "minProblems": 20,
+          "count": 178,
+          "meanLength": 28.96629213483146,
+          "floorPct": 6.961389173454449,
+          "meanActualPct": 49.9675834680288,
+          "variants": {
+            "gbMedInd": {
+              "maePct": 19.4213868012081,
+              "aboveFloorPct": 12.459997627753651,
+              "meanErrorPct": -1.9365087006298605,
+              "coverage80": 0.4101123595505618,
+              "meanWidthPct": 22.23085586719573,
+              "promised80": 0.8656443919199706
+            },
+            "gbMedShift": {
+              "maePct": 20.051591909827685,
+              "aboveFloorPct": 13.090202736373236,
+              "meanErrorPct": -1.9415254013396537,
+              "coverage80": 0.6797752808988764,
+              "meanWidthPct": 43.247587837034814,
+              "promised80": 0.7994831611068013
+            },
+            "gbMedResid": {
+              "maePct": 19.4213868012081,
+              "aboveFloorPct": 12.459997627753651,
+              "meanErrorPct": -1.9365087006298605,
+              "coverage80": 0.7359550561797753,
+              "meanWidthPct": 47.499540977112815,
+              "promised80": null
+            },
+            "gbMeanInd": {
+              "maePct": 19.32971908030721,
+              "aboveFloorPct": 12.368329906852761,
+              "meanErrorPct": -1.8755469595352232,
+              "coverage80": 0.4101123595505618,
+              "meanWidthPct": 22.23085586719573,
+              "promised80": 0.8656443919199706
+            },
+            "gbMeanShift": {
+              "maePct": 19.300180979010815,
+              "aboveFloorPct": 12.338791805556365,
+              "meanErrorPct": -1.8813347301146668,
+              "coverage80": 0.6797752808988764,
+              "meanWidthPct": 43.247587837034814,
+              "promised80": 0.7994831611068013
+            },
+            "blendInd": {
+              "maePct": 21.40997855301338,
+              "aboveFloorPct": 14.448589379558932,
+              "meanErrorPct": 13.248214493211126,
+              "coverage80": 0.3539325842696629,
+              "meanWidthPct": 22.401280990089695,
+              "promised80": 0.8646139356640596
+            },
+            "blendShift": {
+              "maePct": 21.34950645240544,
+              "aboveFloorPct": 14.38811727895099,
+              "meanErrorPct": 13.150796682288805,
+              "coverage80": 0.7078651685393258,
+              "meanWidthPct": 48.63879310646656,
+              "promised80": 0.7998767390702033
+            },
+            "running": {
+              "maePct": 26.270029815530215,
+              "aboveFloorPct": 19.308640642075765,
+              "meanErrorPct": 17.52706557429019,
+              "coverage80": null,
+              "meanWidthPct": null,
+              "promised80": null
+            }
+          }
+        },
+        {
+          "minProblems": 40,
+          "count": 17,
+          "meanLength": 63.529411764705884,
+          "floorPct": 4.694557389165587,
+          "meanActualPct": 45.17318518173673,
+          "variants": {
+            "gbMedInd": {
+              "maePct": 20.554882672619694,
+              "aboveFloorPct": 15.860325283454106,
+              "meanErrorPct": -1.7630888705154304,
+              "coverage80": 0.17647058823529413,
+              "meanWidthPct": 14.946017757958119,
+              "promised80": 0.8479445632215563
+            },
+            "gbMedShift": {
+              "maePct": 21.33993260191786,
+              "aboveFloorPct": 16.64537521275227,
+              "meanErrorPct": -2.243852050148696,
+              "coverage80": 0.5294117647058824,
+              "meanWidthPct": 40.34096821321798,
+              "promised80": 0.7965111098263769
+            },
+            "gbMedResid": {
+              "maePct": 20.554882672619694,
+              "aboveFloorPct": 15.860325283454106,
+              "meanErrorPct": -1.7630888705154304,
+              "coverage80": 0.7058823529411765,
+              "meanWidthPct": 46.486370336943736,
+              "promised80": null
+            },
+            "gbMeanInd": {
+              "maePct": 20.495875226015375,
+              "aboveFloorPct": 15.801317836849787,
+              "meanErrorPct": -1.5027957174278481,
+              "coverage80": 0.17647058823529413,
+              "meanWidthPct": 14.946017757958119,
+              "promised80": 0.8479445632215563
+            },
+            "gbMeanShift": {
+              "maePct": 20.485856779117153,
+              "aboveFloorPct": 15.791299389951565,
+              "meanErrorPct": -1.556958362465443,
+              "coverage80": 0.5294117647058824,
+              "meanWidthPct": 40.34096821321798,
+              "promised80": 0.7965111098263769
+            },
+            "blendInd": {
+              "maePct": 26.83645718435122,
+              "aboveFloorPct": 22.141899795185633,
+              "meanErrorPct": 23.866352501276182,
+              "coverage80": 0.17647058823529413,
+              "meanWidthPct": 14.075134096108778,
+              "promised80": 0.8477231745945679
+            },
+            "blendShift": {
+              "maePct": 26.74471304141389,
+              "aboveFloorPct": 22.0501556522483,
+              "meanErrorPct": 23.816274120038383,
+              "coverage80": 0.5882352941176471,
+              "meanWidthPct": 42.68505271534558,
+              "promised80": 0.7986135381298962
+            },
+            "running": {
+              "maePct": 33.23682462349305,
+              "aboveFloorPct": 28.54226723432746,
+              "meanErrorPct": 30.25646056931258,
+              "coverage80": null,
+              "meanWidthPct": null,
+              "promised80": null
+            }
+          }
+        }
+      ],
+      "note": "a seeded 20% of training students is kept out of the blend and the boosted trees for the range fits (their assignments with 10+ problems, frozen at the start as for test students); residual quantiles by length (20-39, 40+), pooled over all 10+ assignments where a length has fewer than 50."
+    },
     "labels": {
       "ktFit": "KT fitted per skill (no forgetting)",
       "ktFitDiff": "KT fitted + difficulty (blend refitted here)",
@@ -4969,8 +6055,8 @@
       "runningAccuracy": "Baseline: student running accuracy",
       "questionAccuracy": "Baseline: problem accuracy (train students)"
     },
-    "modelsNote": "adapted from the Eedi models, all fitted on ASSISTments training students: KT per skill (skill_id; 71 of 112 skills fitted, the rest on the global fit; no timestamps, so no forgetting), the KT + difficulty blend refitted here, boosted trees on 16 generic features (KT fitted P(correct), KT fitted P(L), problem accuracy (train), problem answers (train), student running accuracy, student answers so far, skill accuracy (student), skill answers (student), last 5 accuracy, last 10 accuracy, last 20 accuracy, answer streak, same problem before, problem set accuracy (train), problem set answers (student), problem set accuracy (student)), and two baselines. No quiz-structure, time-gap or past-quiz features: the file has no timestamps and skill builders are not fixed quizzes.",
-    "runtimeSeconds": 27
+    "modelsNote": "adapted from the Eedi models, all fitted on ASSISTments training students (the blend and the boosted trees on 2694 of them; 695 kept out for the range fix): KT per skill (skill_id; 71 of 112 skills fitted, the rest on the global fit; no timestamps, so no forgetting), the KT + difficulty blend refitted here, boosted trees on 16 generic features (KT fitted P(correct), KT fitted P(L), problem accuracy (train), problem answers (train), student running accuracy, student answers so far, skill accuracy (student), skill answers (student), last 5 accuracy, last 10 accuracy, last 20 accuracy, answer streak, same problem before, problem set accuracy (train), problem set answers (student), problem set accuracy (student)), and two baselines. No quiz-structure, time-gap or past-quiz features: the file has no timestamps and skill builders are not fixed quizzes.",
+    "runtimeSeconds": 24
   },
   "newModels": {
     "partA": {
@@ -5032,7 +6118,7 @@
       "minLeaf": 200,
       "bagging": 0.7,
       "bins": 64,
-      "seconds": 248,
+      "seconds": 257,
       "validLogLoss": 0.5066455051503248,
       "featureGainShare": [
         {
@@ -5161,7 +6247,7 @@
       "minLeaf": 200,
       "bagging": 0.7,
       "bins": 64,
-      "seconds": 81,
+      "seconds": 83,
       "validLogLoss": 0.5129574792606933,
       "features": [
         "KT fitted P(correct)",
@@ -5316,7 +6402,7 @@
           "share": 0.00004439532146609035
         }
       ],
-      "seconds": 24
+      "seconds": 22
     },
     "features": [
       "KT fitted P(correct)",
@@ -5367,7 +6453,7 @@
       "mean question accuracy (train)",
       "last score on this quiz"
     ],
-    "seconds": 424
+    "seconds": 486
   },
   "perSkillTop20": [
     {
@@ -8061,5 +9147,5 @@
       }
     }
   ],
-  "runtimeSeconds": 1029
+  "runtimeSeconds": 1280
 }

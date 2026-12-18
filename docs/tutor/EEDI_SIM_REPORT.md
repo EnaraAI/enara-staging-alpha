@@ -1,6 +1,6 @@
 # Eedi offline check of our knowledge-tracing engine
 
-Generated 2026-12-18T21:14:42.282Z. Free, CPU only: no neural model, no paid service, no GPU; every model is fitted on training students inside the script (grid search, logistic regression, small boosted trees in plain TypeScript). Script: `backend/src/scripts/eediSim.ts` (+ `eediGbdt.ts`); raw numbers: `eedi_sim_metrics.json`. Run time 17 min.
+Generated 2026-12-18T22:53:42.844Z. Free, CPU only: no neural model, no paid service, no GPU; every model is fitted on training students inside the script (grid search, logistic regression, small boosted trees in plain TypeScript). Script: `backend/src/scripts/eediSim.ts` (+ `eediGbdt.ts`); raw numbers: `eedi_sim_metrics.json`. Run time 21 min.
 
 ## Noise floor (read this first)
 
@@ -26,6 +26,60 @@ Same per-question noise, other test lengths (each attempt's probabilities resamp
 | Floor, points | 14.9 | 10.5 | 8.5 | 7.4 | 5.2 |
 
 How: per test attempt, S = 100 x share right with independent answers at the boosted trees' per-question probabilities (frozen at the quiz start); floor = E|S - E S|, exact by DP over the number right (Poisson-binomial). With the KT fitted + difficulty probabilities the floor is 17.2.
+
+## Range fix
+
+The old 80% range treats each answer in an assessment as independent. One student's answers in one assessment move together (current ability, topic, the day), so the real score spreads more and the old range is too narrow on long tests. Two fixes, both fitted on training students only (part B, which the answer models never saw), compared on test students:
+
+- **(b) Shared shift**: every question of an assessment gets the same shift u ~ Normal(0, sigma^2) on the logit scale (the model's logits scaled by sqrt(1 + pi sigma^2 / 8), so the average P(right) stays the model's own). sigma depends on how many earlier answers the student has, and on the kind of test (one sitting, or built over days, which drifts). Fitted by maximum likelihood of the training students' assessment scores (Poisson-binomial, u integrated by 20-point Gauss-Hermite quadrature: exact and deterministic, so no random draws to seed). The range: of the ranges next to the 10th-90th percentile, the one holding nearest 80% of that distribution (whole-number scores make the plain percentile range hold more than 80%, often 85-90% on short tests).
+- **(c) Residual quantiles**: the 10th and 90th percentile of (real score - median prediction) on training students, by assessment length (nudged one step where ties make it hold more than 80% of those training residuals), added to the median. Calibrated by construction, but the same width for every student.
+
+Cells are "80% coverage / mean width in points"; target coverage 78-82%. MAE is the boosted trees' median score (independent answers); the floor is the noise floor of that test kind.
+
+| Test | Count | Floor | Running accuracy MAE | Boosted trees median MAE | Above floor | (a) old independent | (b) shared shift | (c) residual quantiles |
+|---|---|---|---|---|---|---|---|---|
+| All Eedi quizzes (median 7 questions) | 460,725 | 16.9 | 22.1 | 18.2 | 1.3 | 85% / 47.7 | 81% / 35.0 | 80% / 48.9 |
+| Real Eedi quizzes, 15+ questions | 16,564 | 7.7 | 14.8 | 13.4 | 5.7 | 64% / 24.4 | 81% / 38.3 | 79% / 41.3 |
+| Real Eedi quizzes, 20+ questions | 4,338 | 6.7 | 14.0 | 12.8 | 6.1 | 59% / 21.2 | 82% / 40.0 | 79% / 38.4 |
+| Built 20-question tests (over days) | 57,733 | 7.3 | 13.4 | 12.0 | 4.7 | 66% / 23.3 | 81% / 35.0 | 81% / 34.0 |
+| Built 40-question tests (over days) | 12,474 | 5.2 | 11.9 | 10.7 | 5.5 | 54% / 16.6 | 82% / 34.2 | 81% / 32.0 |
+| ASSISTments, 20+ problems | 178 | 7.0 | 26.3 | 19.4 | 12.5 | 41% / 22.2 | 68% / 43.2 | 74% / 47.5 |
+| ASSISTments, 40+ problems | 17 | 4.7 | 33.2 | 20.6 | 15.9 | 18% / 14.9 | 53% / 40.3 | 71% / 46.5 |
+
+Other points and models with the shared shift (MAE in points; coverage old -> shared shift). "Promised" is the share of the model's own distribution inside its range (the old rule gives 80% or more because scores are whole numbers right; the shared-shift range takes the one nearest 80%): coverage near the promise means a calibrated distribution.
+
+| Test | Shift median MAE | Shift mean MAE | Promised (a) -> (b) | Blend (KT + difficulty) MAE | Blend coverage | Live-feature trees coverage |
+|---|---|---|---|---|---|---|
+| All Eedi quizzes (median 7 questions) | 18.1 | 20.2 | 93% -> 81% | 21.2 | 84% -> 81% | 84% -> 81% |
+| Real Eedi quizzes, 15+ questions | 13.5 | 13.5 | 89% -> 81% | 14.3 | 62% -> 81% | 63% -> 81% |
+| Real Eedi quizzes, 20+ questions | 12.7 | 12.9 | 87% -> 80% | 14.0 | 56% -> 81% | 58% -> 82% |
+| Built 20-question tests (over days) | 12.0 | 12.1 | 88% -> 80% | 12.9 | 64% -> 81% | 65% -> 81% |
+| Built 40-question tests (over days) | 10.7 | 10.7 | 86% -> 80% | 11.5 | 51% -> 82% | 52% -> 82% |
+| ASSISTments, 20+ problems | 20.1 | 19.3 | 87% -> 80% | 21.4 | 35% -> 71% | n/a |
+| ASSISTments, 40+ problems | 21.3 | 20.5 | 85% -> 80% | 26.8 | 18% -> 59% | n/a |
+
+Fitted sigma (logit scale) by the student's earlier answers before the assessment (* = too few training assessments in that row: the pooled value):
+
+| Earlier answers | Boosted trees, one sitting | Boosted trees, over days | Live-feature trees, one sitting | Live-feature trees, over days | Blend, one sitting | Blend, over days | ASSISTments boosted trees | ASSISTments blend |
+|---|---|---|---|---|---|---|---|---|
+| 0-19 | 1.10 | 1.02 | 1.11 | 1.03 | 1.12 | 1.05 | 1.17 | 1.50 |
+| 20-99 | 0.94 | 0.83 | 0.95 | 0.85 | 0.95 | 0.85 | 0.83 | 1.03 |
+| 100-399 | 0.89 | 0.71 | 0.90 | 0.75 | 0.94 | 0.78 | 0.78 | 0.80 |
+| 400+ | 0.84 | 0.69 | 0.88 | 0.74 | 0.99 | 0.83 | 0.79 | 0.83 |
+| pooled | 0.94 | 0.82 | 0.95 | 0.84 | 0.97 | 0.86 | 0.90 | 1.06 |
+
+Fitted on 120,000 of 300,049 part-B quiz attempts (all with 15+ questions, a systematic sample of the rest) and 17,000 part-B built tests (37,646 of 20 questions, 7,850 of 40 questions); 155 s. ASSISTments: fitted on 938 assignments with 10+ problems of 695 training students kept out of the answer models.
+Residual quantiles (points added to the median): quizzes 1-4 questions [-33.3, +50.0], 5-9 questions [-28.6, +22.2], 10-14 questions [-30.0, +18.2], 15-19 questions [-26.3, +17.6], 20+ questions [-20.7, +19.2]; built tests 20 [-20.0, +15.0], 40 [-20.0, +12.5]; ASSISTments 20-39 [-23.8, +25.0], 40+ [-23.1, +26.7] (too few: all 10+).
+
+### Plain takeaways (range fix)
+
+- Eedi long tests (Real Eedi quizzes, 15+ questions; Real Eedi quizzes, 20+ questions; Built 20-question tests (over days); Built 40-question tests (over days)): the old range covers 54%-66% (mean width 21.3 points). Shared shift: 81%-82% (width 36.9), in the 78-82% target on 3 of 4. Residual quantiles: 79%-81% (width 36.4), in target on 4 of 4.
+- On Eedi long tests both fixes land about as close to 80% (average miss 1.6 and 0.9 points of coverage); residual quantiles give narrower ranges on average (36.4 against 36.9 points). The shared shift sizes each student's range to the model's own uncertainty; residual quantiles give every student of a length the same width.
+- Short quizzes (460,725 attempts, median 7 questions): with so few possible scores the old percentile range holds well over 80% of its own distribution, while the shared-shift range takes the one nearest 80%. Old range covers 85% (promises 93%), shared shift 81% (promises 81%), residual quantiles 80%. Coverage matches the promise, so the shared-shift range is calibrated there too.
+- Point estimates barely move: the shared-shift median is -0.1 to +0.8 points of the old median's MAE on every test kind; the mean stays the model's mean.
+- sigma (boosted trees, one sitting) falls as the student's history grows (1.10, 0.94, 0.89, 0.84 from least to most earlier answers); over days it is 0.82 pooled against 0.94 in one sitting.
+- ASSISTments 20+ problems: old 41% / 22.2, shared shift 68% / 43.2, residual quantiles 74% / 47.5. Long skill-builder assignments are mostly students who struggled (the model predicts 1.9 points too low on average), so a centred range has to be wide to cover them.
+- The live app can use the same range: sigma for the exported live-feature trees is in `eedi_gbdt_model.json` (field rangeShift, with the steps), one sitting 1.11 / 0.95 / 0.90 / 0.88 and over days 1.03 / 0.85 / 0.75 / 0.74 by earlier answers 0-19 / 20-99 / 100-399 / 400+.
 
 ## Longer tests
 
@@ -63,18 +117,18 @@ How: for each test student, at each quiz start from the second attempt on: the n
 ### ASSISTments 2009-2010 skill builder assignments
 
 Source: ASSISTments 2009-2010 skill builder data (skill_builder_data.csv, Hugging Face mirror Unggi/assistment09_raw_data). 275,458 first-attempt answers (original = 1) of 4,217 students; split by student (3,389 training, 828 test). Assignment = (student, assignment id); kept when it has 20+ problems.
-20+ problems: 178 test assignments, mean 29.0 problems, floor 6.9 points, mean score 50.0; 40+ problems: 17 test assignments, mean 63.5 problems, floor 4.7 points, mean score 45.2.
+20+ problems: 178 test assignments, mean 29.0 problems, floor 7.0 points, mean score 50.0; 40+ problems: 17 test assignments, mean 63.5 problems, floor 4.7 points, mean score 45.2.
 
 | Model | 20+ MAE | above floor | 80% range coverage | 40+ MAE | above floor | 80% range coverage |
 |---|---|---|---|---|---|---|
-| KT fitted + difficulty (blend refitted here) | 21.4 | 14.5 | 34% | 26.9 | 22.2 | 12% |
+| KT fitted + difficulty (blend refitted here) | 21.4 | 14.4 | 35% | 26.8 | 22.1 | 18% |
 | KT fitted per skill (no forgetting) | 24.1 | 17.1 | 28% | 28.2 | 23.5 | 6% |
-| Boosted trees (16 generic features) | 19.4 | 12.5 | 39% | 21.4 | 16.7 | 12% |
-| Boosted trees, median score | 19.5 | 12.6 | 39% | 21.4 | 16.7 | 12% |
-| Baseline: student running accuracy | 26.3 | 19.3 | n/a | 33.2 | 28.6 | n/a |
+| Boosted trees (16 generic features) | 19.3 | 12.4 | 41% | 20.5 | 15.8 | 18% |
+| Boosted trees, median score | 19.4 | 12.5 | 41% | 20.6 | 15.9 | 18% |
+| Baseline: student running accuracy | 26.3 | 19.3 | n/a | 33.2 | 28.5 | n/a |
 | Baseline: problem accuracy (train students) | 19.5 | 12.5 | 43% | 22.2 | 17.5 | 24% |
 
-Models: adapted from the Eedi models, all fitted on ASSISTments training students: KT per skill (skill_id; 71 of 112 skills fitted, the rest on the global fit; no timestamps, so no forgetting), the KT + difficulty blend refitted here, boosted trees on 16 generic features (KT fitted P(correct), KT fitted P(L), problem accuracy (train), problem answers (train), student running accuracy, student answers so far, skill accuracy (student), skill answers (student), last 5 accuracy, last 10 accuracy, last 20 accuracy, answer streak, same problem before, problem set accuracy (train), problem set answers (student), problem set accuracy (student)), and two baselines. No quiz-structure, time-gap or past-quiz features: the file has no timestamps and skill builders are not fixed quizzes.
+Models: adapted from the Eedi models, all fitted on ASSISTments training students (the blend and the boosted trees on 2694 of them; 695 kept out for the range fix): KT per skill (skill_id; 71 of 112 skills fitted, the rest on the global fit; no timestamps, so no forgetting), the KT + difficulty blend refitted here, boosted trees on 16 generic features (KT fitted P(correct), KT fitted P(L), problem accuracy (train), problem answers (train), student running accuracy, student answers so far, skill accuracy (student), skill answers (student), last 5 accuracy, last 10 accuracy, last 20 accuracy, answer streak, same problem before, problem set accuracy (train), problem set answers (student), problem set accuracy (student)), and two baselines. No quiz-structure, time-gap or past-quiz features: the file has no timestamps and skill builders are not fixed quizzes.
 
 ### Plain takeaways (longer tests)
 
@@ -82,7 +136,7 @@ Models: adapted from the Eedi models, all fitted on ASSISTments training student
 - 40-question tests: best New: boosted trees, median score misses by 10.7 points against a floor of 5.2, so 5.5 points above it (the floor is 48% of the error). Running accuracy alone: 11.9. Boosted trees' 80% range covers 54%.
 - Compared with the short quizzes (best 18.2, 1.3 points above a floor of 16.9): on 20 and 40 questions the floor drops to 7.3 and 5.2 points and the best error to 12.0 and 10.7; the gap above the floor (4.7 and 5.5 points) grows on longer tests: there the model, not the answer noise, is the main limit, so better features or models can still help.
 - Real Eedi quizzes with 20+ questions (4,338): best New: direct quiz-score model 12.7 points, 6.1 above a floor of 6.7.
-- ASSISTments assignments with 20+ problems: best Boosted trees (16 generic features) 19.4 points, 12.5 above a floor of 6.9; on average it predicts 2.5 points too low (mean score 50.0). Skill-builder assignments end when the student masters the skill (usually 3 right in a row), so the long ones are mostly the students who struggled: read these as a hard case, not a typical test.
+- ASSISTments assignments with 20+ problems: best Boosted trees (16 generic features) 19.3 points, 12.4 above a floor of 7.0; on average it predicts 1.9 points too low (mean score 50.0). Skill-builder assignments end when the student masters the skill (usually 3 right in a row), so the long ones are mostly the students who struggled: read these as a hard case, not a typical test.
 
 ## What was run
 
@@ -94,7 +148,7 @@ Models: adapted from the Eedi models, all fitted on ASSISTments training student
 - KT, fitted: the same engine functions with per-skill L0, T, S, G fitted on training students (see below).
 - KT, fitted + difficulty: logit(p) = -0.72 + 0.44 logit(KT fitted) + 0.93 logit(question accuracy) + 0.71 logit(student running accuracy), fitted on 3,000,026 training answers.
 - New, rich features (29, all from earlier answers only): fitted KT P(L) and P(correct); question accuracy and answer count (training students; on training rows the student's own answers removed); the student's running accuracy overall, per skill, per area and per top-level topic, with counts; last 5/10/20 accuracy; hours since the last answer on the skill and overall; answer streak; whether the student saw the same question before; the quiz's accuracy on training students; quiz length; earlier attempts at the quiz; last, mean and spread of past quiz scores; days since the last quiz; answers and accuracy so far in this attempt.
-- New, logistic, rich features: plain logistic regression on the standardised features (2,000,000 rows). New, boosted trees: 300 trees (depth 6, learning rate 0.1, early stopping), 3,000,054 training rows from 22,575 training students; 248 s on one CPU core.
+- New, logistic, rich features: plain logistic regression on the standardised features (2,000,000 rows). New, boosted trees: 300 trees (depth 6, learning rate 0.1, early stopping), 3,000,054 training rows from 22,575 training students; 257 s on one CPU core.
 - New, direct quiz-score model: boosted trees that predict the quiz percentage itself (median, and 10th/90th percentile for the range) from quiz-level features (the boosted trees' mean, median and spread for the quiz, the other models' means, past quiz scores and their spread, quiz accuracy on training students, quiz length, earlier attempts). Fitted on 211,640 quiz attempts of 15,875 other training students (a 25% share kept out of the answer models, so their inputs are out of sample); the 80% range is calibrated on 57,800 further attempts (split conformal, +0.0 points on each side).
 - Quiz (all per-question models): the state at the quiz start predicts every question; point = mean P(correct) (or the median score where stated), 80% range from independent per-question answers.
 
@@ -207,6 +261,7 @@ Noise floor: 16.9 points.
 - On training rows question and quiz accuracy leave the student out; on test rows they use all training students (slightly more data than in training).
 - Eedi questions are 4-option multiple choice from UK maths; one skill per question (2394 questions list more than one deepest subject; the first is used); no prerequisites, no hints, no tutor turns.
 - A quiz attempt is a run of the same QuizId in the student's time order. Within a quiz, next-answer predictions update after each answer; quiz-score predictions use only what was known at the quiz start.
-- Per-question 80% ranges assume independent answers; a discrete score makes them a little wider than 80%. The direct model's range is calibrated on held-out training students (split conformal), so its coverage on test students should be near 80%.
+- Per-question 80% ranges in the tables after "Range fix" assume independent answers (the old range); a discrete score makes them a little wider than 80%. The shared-shift range (Range fix) drops that assumption with one normal shift per assessment; real dependence may have more structure (for example a shift that changes within a multi-day test).
+- The direct model's range is calibrated on held-out training students (split conformal), so its coverage on test students should be near 80%.
 - Longer built tests mix questions from several quizzes in one topic over up to 14 days, predicted from the state at the first quiz start: the student keeps learning during the window, which counts as model error here (a real long test is taken in one sitting). Students and moments with enough answers in one topic are more engaged than average.
 - Grid search finds a good point on the grid, not the exact optimum. Boosted trees use 64 bins per feature and early stopping on held-out training students; no hyper-parameter search.
