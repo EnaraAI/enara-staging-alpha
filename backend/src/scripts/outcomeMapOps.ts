@@ -9,6 +9,7 @@ const ALLOWED: Record<string, 'GET' | 'POST'> = {
   'outcome-map/run': 'POST',
   'outcome-map/report': 'GET',
   'outcome-map/qmatrix': 'POST',
+  'outcome-map/objectives': 'GET',
   'method-bandit/report': 'GET',
   'prediction/report': 'GET',
 };
