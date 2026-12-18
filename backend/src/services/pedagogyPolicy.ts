@@ -332,6 +332,23 @@ export function selectTeachingPlan(input: PlanInput): TeachingPlan {
   return planWithTrace(input).plan;
 }
 
+/**
+ * The gates every rule row shares, for one learner and objective: `levelGated` (levelExplicit: open-ended methods below B1) and
+ * `usable` (not level-gated, not already tried here without improvement, old enough for the method's minGrade, and no
+ * answer-withholding method for a novice). planWithTrace uses exactly these; methodBandit (docs/tutor/METHOD_BANDIT_PLAN.md)
+ * reads them to build its arm set, so the two can never drift apart.
+ */
+export function usableFor(input: PlanInput): { levelGated: (id: string) => boolean; usable: (id: string) => boolean } {
+  const novice = RANK[input.masteryStatus ?? 'not_assessed'] <= 1;
+  const levelGated = (id: string) => Boolean(input.belowB1) && engineV2('levelExplicit') && LEVEL_GATED_METHODS.includes(id);
+  const usable = (id: string) =>
+    !levelGated(id) &&
+    !input.triedWithoutImprovement.includes(id) &&
+    (input.gradeLevel === undefined || (STRATEGY_BY_ID.get(id)?.minGrade ?? 0) <= input.gradeLevel) &&
+    !(novice && STRATEGY_BY_ID.get(id)?.withholdsAnswer);
+  return { levelGated, usable };
+}
+
 /** The same plan, plus the rule-table row that chose the main method and the choices skipped on the way (planner2). */
 export function planWithTrace(input: PlanInput, opts: PlanOptions = {}): { plan: TeachingPlan; ruleId: string; skipped: string[] } {
   const status = input.masteryStatus ?? 'not_assessed';
@@ -342,12 +359,7 @@ export function planWithTrace(input: PlanInput, opts: PlanOptions = {}): { plan:
   let target = input.objectiveId;
   let gap = '';
   let c: MethodComposition = { primary: 'formative_feedback', supporting: [], modifiers: [] };
-  const levelGated = (id: string) => Boolean(input.belowB1) && engineV2('levelExplicit') && LEVEL_GATED_METHODS.includes(id);
-  const usable = (id: string) =>
-    !levelGated(id) &&
-    !input.triedWithoutImprovement.includes(id) &&
-    (input.gradeLevel === undefined || (STRATEGY_BY_ID.get(id)?.minGrade ?? 0) <= input.gradeLevel) &&
-    !(novice && STRATEGY_BY_ID.get(id)?.withholdsAnswer);
+  const { levelGated, usable } = usableFor(input);
   const switchFrom = (from: string, signal: SwitchSignal) => STRATEGY_BY_ID.get(from)?.switchWhen?.find((w) => w.signal === signal && usable(w.to))?.to;
   const last2Wrong = input.recentResults.slice(0, 2).length === 2 && input.recentResults.slice(0, 2).every((r) => r === 'incorrect');
   const ctx: MethodRuleContext = { input, status, novice, profile, usable, levelGated, switchFrom, last2Wrong };

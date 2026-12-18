@@ -27,6 +27,7 @@ import { ParentUsageEvent } from '../models/ParentUsage';
 import { ParentEmailSend } from '../models/ParentEmailSend';
 import { ParentInvite } from '../models/ParentInvite';
 import { PedagogicalDecision } from '../models/PedagogicalDecision';
+import { MethodBanditLog, MethodBanditStat } from '../models/MethodBandit';
 import { HybridAnchorSet, HybridShadowResult } from '../models/HybridShadowResult';
 import { ReminderLog } from '../models/ReminderLog';
 import { ReviewItem } from '../models/ReviewItem';
@@ -109,6 +110,8 @@ const DELETE_BY_STUDENT_ID: [string, Model<any>][] = [ // eslint-disable-line @t
   ['lesson_progress', LessonProgress],
   ['objective_retention_states', ObjectiveRetentionState],
   ['pedagogical_decisions', PedagogicalDecision],
+  ['method_bandit_logs', MethodBanditLog], // methodBandit (shadow): the learner's shadow decisions
+  ['method_bandit_stats', MethodBanditStat], // methodBandit: the learner's own counts (scope learner; cluster rows carry no studentId)
   ['review_items', ReviewItem],
   ['student_credits', StudentCredit],
   ['student_misconceptions', StudentMisconception],
