@@ -7,7 +7,7 @@ export const tutorOpsRouter = Router();
 const router = tutorOpsRouter;
 
 /** The paths this router serves (stagingSeed.ts lets exactly these through to it). */
-export const TUTOR_OPS_PATHS = ['/method-bandit/settle', '/method-bandit/report', '/outcome-map/run', '/outcome-map/report', '/outcome-map/qmatrix', '/prediction/report'] as const;
+export const TUTOR_OPS_PATHS = ['/method-bandit/settle', '/method-bandit/report', '/outcome-map/run', '/outcome-map/report', '/outcome-map/qmatrix', '/outcome-map/objectives', '/self-evolve/run', '/self-evolve/report', '/self-evolve/practice-sets', '/self-evolve/explain-cards', '/prediction/report'] as const;
 
 // methodBandit (owner approved 18 Dec 2026, shadow only; docs/tutor/METHOD_BANDIT_PLAN.md steps 2-3). settle: fill rewards on one school's
 // open shadow rows from stored turn markers (writes only the bandit's own collections; no AI, $0). report: shadow stats for one school or
@@ -58,6 +58,14 @@ router.get('/outcome-map/report', async (_req, res, next) => {
     res.json(await outcomeMapReport());
   } catch (e) { next(e); }
 });
+// Where the objectives come from: grouped counts by school, curriculum, subject, origin, language and status, with the NAFS scope verdict.
+router.get('/outcome-map/objectives', async (_req, res, next) => {
+  try {
+    const { outcomeMapOn, objectiveBreakdown } = await import('../services/outcomeMap/run');
+    if (!outcomeMapOn()) { omOff(res); return; }
+    res.json(await objectiveBreakdown());
+  } catch (e) { next(e); }
+});
 router.post('/outcome-map/qmatrix', async (req, res, next) => {
   try {
     const { outcomeMapOn } = await import('../services/outcomeMap/run');
@@ -83,5 +91,53 @@ router.get('/prediction/report', async (req, res, next) => {
     const modelVersion = typeof mv === 'string' && /^[A-Za-z0-9_.-]{1,40}$/.test(mv) ? mv : undefined;
     if (typeof mv === 'string' && !modelVersion) { res.status(400).json({ error: 'modelVersion: letters, digits and _.- only' }); return; }
     res.json(await calibrationReport({ institutionId, modelVersion }));
+  } catch (e) { next(e); }
+});
+// Self-evolving ENARA (owner go, 18 Dec 2026; docs/tutor/SELF_EVOLVING_PLAN.md): run the capture jobs now (the same jobs the daily cron
+// runs) and the report. Code only, no AI, $0; each job runs only when its switch is on. run writes unless dryRun is true.
+// report: counts and rates only (no learner ids).
+router.post('/self-evolve/run', async (req, res, next) => {
+  try {
+    const b = (req.body ?? {}) as { jobs?: unknown; institutionId?: unknown; includeDemo?: unknown; dryRun?: unknown };
+    const { SELF_EVOLVE_JOBS, runSelfEvolve } = await import('../services/selfEvolve/run');
+    if (b.institutionId !== undefined && (typeof b.institutionId !== 'string' || !OM_ID.test(b.institutionId))) { res.status(400).json({ error: 'institutionId: letters, digits and _.:@- only' }); return; }
+    const jobs = Array.isArray(b.jobs) ? b.jobs.filter((j): j is (typeof SELF_EVOLVE_JOBS)[number] => (SELF_EVOLVE_JOBS as readonly unknown[]).includes(j)) : undefined;
+    if (Array.isArray(b.jobs) && jobs!.length !== b.jobs.length) { res.status(400).json({ error: `jobs: only ${SELF_EVOLVE_JOBS.join(', ')}` }); return; }
+    res.json(await runSelfEvolve({ jobs, institutionId: b.institutionId as string | undefined, includeDemo: b.includeDemo === true, dryRun: b.dryRun === true }));
+  } catch (e) { next(e); }
+});
+router.get('/self-evolve/report', async (req, res, next) => {
+  try {
+    const q = req.query.institutionId;
+    const institutionId = typeof q === 'string' && OM_ID.test(q) ? q : undefined;
+    if (typeof q === 'string' && !institutionId) { res.status(400).json({ error: 'institutionId: letters, digits and _.:@- only' }); return; }
+    const { selfEvolveReport } = await import('../services/selfEvolve/run');
+    res.json(await selfEvolveReport({ institutionId }));
+  } catch (e) { next(e); }
+});
+// Self-evolving loop 4 (docs/tutor/SELF_EVOLVING_PLAN.md §4): practice sets aimed at the top repeated mistakes. A dry run (the list and
+// a cost estimate) unless capUsd is given; with a cap it calls the question generator and the judge (paid), and stops before the
+// estimate passes the cap. The new items wait for a teacher in the Question bank. Owner's yes with the amount before any capped run.
+router.post('/self-evolve/practice-sets', async (req, res, next) => {
+  try {
+    const { mistakePatternsOn } = await import('../services/selfEvolve/keys');
+    if (!mistakePatternsOn()) { res.status(409).json({ enabled: false, error: 'mistakePatterns is off (ENARA_ENGINE_V2)' }); return; }
+    const b = (req.body ?? {}) as { capUsd?: unknown; limit?: unknown };
+    if (b.capUsd !== undefined && (typeof b.capUsd !== 'number' || !(b.capUsd >= 0) || b.capUsd > 20)) { res.status(400).json({ error: 'capUsd: a number from 0 to 20' }); return; }
+    const { runPracticeSets } = await import('../services/selfEvolve/practiceSets');
+    res.json(await runPracticeSets({ capUsd: b.capUsd as number | undefined, limit: typeof b.limit === 'number' ? b.limit : undefined }));
+  } catch (e) { next(e); }
+});
+// Self-evolving loop 3 (docs/tutor/SELF_EVOLVING_PLAN.md §3): explanation cards from the replies that worked. A dry run (the candidates and
+// a cost estimate) unless capUsd is given; with a cap a model rewrites and a second call checks each card (paid), stopping before the
+// estimate passes the cap. Cards wait for a teacher's approval. Owner's yes with the amount before any capped run.
+router.post('/self-evolve/explain-cards', async (req, res, next) => {
+  try {
+    const { explainCardsOn } = await import('../services/selfEvolve/keys');
+    if (!explainCardsOn()) { res.status(409).json({ enabled: false, error: 'explainCards is off (ENARA_ENGINE_V2)' }); return; }
+    const b = (req.body ?? {}) as { capUsd?: unknown; limit?: unknown };
+    if (b.capUsd !== undefined && (typeof b.capUsd !== 'number' || !(b.capUsd >= 0) || b.capUsd > 5)) { res.status(400).json({ error: 'capUsd: a number from 0 to 5' }); return; }
+    const { runCardDrafts } = await import('../services/selfEvolve/explainCards');
+    res.json(await runCardDrafts({ capUsd: b.capUsd as number | undefined, limit: typeof b.limit === 'number' ? b.limit : undefined }));
   } catch (e) { next(e); }
 });

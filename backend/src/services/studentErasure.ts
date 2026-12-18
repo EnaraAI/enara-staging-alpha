@@ -29,6 +29,7 @@ import { ParentInvite } from '../models/ParentInvite';
 import { PedagogicalDecision } from '../models/PedagogicalDecision';
 import { MethodBanditLog, MethodBanditStat } from '../models/MethodBandit';
 import { erasePredictionRows } from '../models/PredictionCalibration';
+import { ExplainEvent, ExplainOffer, MishkatLabel } from '../models/SelfEvolve';
 import { HybridAnchorSet, HybridShadowResult } from '../models/HybridShadowResult';
 import { ReminderLog } from '../models/ReminderLog';
 import { ReviewItem } from '../models/ReviewItem';
@@ -113,6 +114,9 @@ const DELETE_BY_STUDENT_ID: [string, Model<any>][] = [ // eslint-disable-line @t
   ['pedagogical_decisions', PedagogicalDecision],
   ['method_bandit_logs', MethodBanditLog], // methodBandit (shadow): the learner's shadow decisions
   ['method_bandit_stats', MethodBanditStat], // methodBandit: the learner's own counts (scope learner; cluster rows carry no studentId)
+  ['mishkat_labels', MishkatLabel], // self-evolving loop 1: the teacher's decisions on the learner's model-graded answers
+  ['explain_events', ExplainEvent], // self-evolving loop 3: which tutor replies to the learner's mistakes worked
+  ['explain_offers', ExplainOffer], // self-evolving loop 3: which explanation card (or none) the learner's sessions got
   ['review_items', ReviewItem],
   ['student_credits', StudentCredit],
   ['student_misconceptions', StudentMisconception],

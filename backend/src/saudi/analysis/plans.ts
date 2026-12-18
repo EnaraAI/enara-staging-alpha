@@ -8,6 +8,7 @@ import { logger, serializeError } from '../../utils/logging';
 import { PLAN_KINDS, PLAN_LABELS, type PlanKind } from '../config';
 import { SaPlan, type ISaPlan, type ISaPlanContent } from '../models';
 import { analyseTest, type Actor } from './analysis';
+import { mistakeLines, mistakesFor, type ObjectiveMistake } from '../../services/selfEvolve/mistakeView';
 
 // Remedial / reinforcement / enrichment plans (Saudi pack PR 2): one model call per plan, only when the teacher asks, through the AI
 // gateway (askForJson: metered, tracked, validated). The model gets the subject, the group's level and the objectives the group
@@ -39,7 +40,7 @@ export function validatePlanContent(raw: unknown): ISaPlanContent {
 }
 
 /** The draft written without a model: formal Arabic, built from the group's missed objectives. */
-export function templatePlan(kind: PlanKind, subject: string, missed: { title: string; mastery: number }[]): ISaPlanContent {
+export function templatePlan(kind: PlanKind, subject: string, missed: { title: string; mastery: number }[], common: ObjectiveMistake[] = []): ISaPlanContent {
   const skills = missed.slice(0, 4);
   const goals = skills.length
     ? skills.map((m) => (kind === 'enrichment' ? `أن يتعمّق الطالب في: ${m.title}` : `أن يتقن الطالب: ${m.title}`))
@@ -52,7 +53,11 @@ export function templatePlan(kind: PlanKind, subject: string, missed: { title: s
   return {
     title: `${PLAN_LABELS[kind]} في مادة ${subject}`,
     goals,
-    activities: (skills.length ? skills.map((m) => act(m.title)) : [act(subject)]).slice(0, 4),
+    // Self-evolving loop 4 (switch mistakePatterns): the most common mistake of these skills gets its own activity.
+    activities: [
+      ...(kind !== 'enrichment' && common[0] ? [{ title: `معالجة الخطأ الشائع: ${common[0].text}`, description: 'عرض أمثلة على الخطأ وتصحيحها مع الطلاب، ثم تمارين قصيرة جديدة تستهدف هذا الخطأ تحديدًا.', duration: '15 دقيقة' }] : []),
+      ...(skills.length ? skills.map((m) => act(m.title)) : [act(subject)]),
+    ].slice(0, 4),
     strategies: kind === 'enrichment' ? ['التعلّم بالمشروع', 'حل المشكلات', 'العصف الذهني'] : kind === 'reinforcement' ? ['التعلّم التعاوني', 'التدريب الموجّه', 'التعلّم بالأقران'] : ['التدريس المباشر المبسّط', 'التعلّم بالنمذجة', 'التدريب الفردي'],
     resources: ['الكتاب المدرسي', 'أوراق عمل', 'منصة إنارة للتدريب الفردي'],
     followUp: kind === 'enrichment' ? 'تقويم المنتج النهائي بسلّم تقدير، ومتابعة مشاركة الطالب.' : 'اختبار قصير بعد أسبوعين على المهارات نفسها، ومتابعة تقدّم كل طالب في منصة إنارة.',
@@ -76,17 +81,20 @@ const SYSTEM = [
   'من هدفين إلى خمسة أهداف، ومن ثلاثة إلى خمسة أنشطة، كل نشاط مرتبط بمهارة محددة.',
 ].join('\n');
 
-async function draftContent(institutionId: string, kind: PlanKind, subject: string, className: string, levels: string[], count: number, missed: { title: string; mastery: number }[]): Promise<{ content: ISaPlanContent; draftedBy: 'ai' | 'template'; model?: string; notice?: string }> {
+async function draftContent(institutionId: string, kind: PlanKind, subject: string, className: string, levels: string[], count: number, missed: { objectiveId: string; title: string; mastery: number }[]): Promise<{ content: ISaPlanContent; draftedBy: 'ai' | 'template'; model?: string; notice?: string }> {
+  // Self-evolving loop 4 (switch mistakePatterns): the common mistakes of the missed skills, from the school's own errors to work on.
+  const common = kind === 'enrichment' ? new Map<string, ObjectiveMistake[]>() : await mistakesFor(institutionId, missed.map((m) => m.objectiveId), 'ar').catch(() => new Map<string, ObjectiveMistake[]>());
   const user = [
     `المادة: ${subject}`, `الفصل: ${className}`, `نوع الخطة: ${PLAN_LABELS[kind]} (${KIND_AIM[kind]})`, `مستويات المجموعة: ${levels.join('، ')}`, `عدد الطلاب: ${count}`,
     'المهارات (الأهداف) ونسبة إتقان المجموعة لها:', ...(missed.length ? missed.slice(0, 8).map((m) => `- ${m.title}: ${m.mastery}%`) : ['- أتقنت المجموعة الأهداف كلها؛ اقترح أنشطة تتجاوز مستوى الاختبار.']),
+    ...mistakeLines(missed.slice(0, 8), common),
   ].join('\n').replace(/[<>]/g, ' ');
   try {
     const { value, model } = await askForJson({ feature: PLAN_FEATURE, system: SYSTEM, user, maxTokens: 1400, institutionId, validate: validatePlanContent, validationAttempts: 2, allowFallback: false });
     return { content: value, draftedBy: 'ai', model };
   } catch (error) {
     logger.info('sa_plan_template_fallback', { institutionId, kind, reason: (error as { code?: string }).code ?? String((serializeError(error) as { message?: unknown }).message ?? 'error').slice(0, 80) });
-    return { content: templatePlan(kind, subject, missed), draftedBy: 'template', ...(aiNotice(error) ? { notice: aiNotice(error)! } : {}) };
+    return { content: templatePlan(kind, subject, missed, missed.flatMap((m) => common.get(m.objectiveId) ?? []).sort((a, b) => b.learners - a.learners)), draftedBy: 'template', ...(aiNotice(error) ? { notice: aiNotice(error)! } : {}) };
   }
 }
 

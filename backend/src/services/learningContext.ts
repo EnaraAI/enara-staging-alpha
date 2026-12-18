@@ -371,6 +371,8 @@ export async function buildObjectiveContext(params: {
       loadCaps = eal || (input.ageBand ?? (await loadTrustedAgeBand({ institutionId: params.institutionId, studentId: params.studentId, learningSettings: school?.learningSettings })).band) === 'child';
     }
     const status = mine?.masteryStatus ?? 'not_assessed';
+    // Self-evolving loop 3 (switch explainReuse): an explanation card a teacher at this school approved, when this session's pick is one.
+    const cardLines = await (await import('./selfEvolve/explainCards')).cardLineFor({ institutionId: params.institutionId, studentId: params.studentId, sessionId: params.tutorSessionId, objective: objective as never });
     const lines = [
       'Learning focus for this conversation (from the school\'s learning records; use it, don\'t recite it):',
       `- Target objective: ${objective.code} "${objective.title}". Status: ${STATUS_WORDS[status]}.`,
@@ -379,6 +381,7 @@ export async function buildObjectiveContext(params: {
         : '- No assessed answers on it yet.',
       ...weak.map((w) => `- Prerequisite not secure yet: ${w.code} "${w.title}".`),
       ...misconceptions.map((m) => `- Possible misconception (${m.status === 'confirmed' ? 'confirmed by a teacher' : 'not confirmed'}): ${m.description}`),
+      ...cardLines,
       ...(engineV2('sessionMemory') ? learnerBrief([workOn?.lines ?? [], memory.lines]) : [...(workOn?.lines ?? []), ...memory.lines]),
       // Another opener already runs this session (planner2's lesson shape, or a review opener): the KT recall opener stays silent.
       ...(loadCaps ? [KT_LOAD_LINE] : []),

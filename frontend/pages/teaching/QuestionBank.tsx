@@ -2,6 +2,8 @@ import React, { useEffect, useState } from 'react';
 import { CheckCircle2, Gauge, Library, Loader2, Send, Sparkles } from 'lucide-react';
 import { KpiCard, SparkBadge, SparkCard, SparkChips, SparkPageHeader } from '../../components/spark/Cards';
 import { useUiDesign } from '../../services/useUiDesign';
+import { DifficultyLine } from '../../components/selfEvolve/QuestionDifficulty';
+import { ExplanationCards } from '../../components/selfEvolve/ExplanationCards';
 import { bankItemQuestion, fetchAssessments, fetchBankItems, fetchBankStats, generateBankItems, reviewBankItem, updateAssessment } from '../../services/apiService';
 import { toast } from '../../services/toastService';
 
@@ -93,6 +95,7 @@ export const QuestionBank: React.FC = () => {
         help="Generated questions are checked by code and by a reviewer model before you see them. Approve the ones you want and add them to a draft assessment."
         actions={<button type="button" className="sp-btn primary" aria-expanded={showGen} onClick={() => setShowGen(!showGen)}><Sparkles size={16} /> Generate questions</button>} />
       <BankCard spark />
+      <ExplanationCards spark />
       {showGen && (
         <SparkCard title="Generate questions">
           <div className="sp-fields">
@@ -124,6 +127,7 @@ export const QuestionBank: React.FC = () => {
             <p style={{ margin: 0, fontWeight: 600, whiteSpace: 'pre-wrap' }}>{it.stem}</p>
             {it.type === 'mcq' && <ul className="list-disc ps-5" style={{ margin: 0 }}>{(it.options ?? []).map((o: any) => <li key={o.id}>{o.text}</li>)}</ul>}
             <p className="sp-meta" style={{ margin: 0 }}>Answer key: <b style={{ color: 'var(--foreground)' }}>{keyText(it)}</b></p>
+            {it.measured && <p className="sp-meta" style={{ margin: 0 }} dir="ltr">In tests: <DifficultyLine d={it.measured} /></p>}
             {it.judge_report?.scores && <p className="sp-meta" style={{ margin: 0 }}>Reviewer: {Object.entries(it.judge_report.scores).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(' · ')}{it.judge_report.feedback ? ` — ${it.judge_report.feedback}` : ''}</p>}
             <div className="sp-row" dir="ltr">
               {it.review_status !== 'approved' && <button type="button" className="sp-btn primary sm" onClick={() => review(it.id, 'approve')}>Approve</button>}
@@ -150,6 +154,7 @@ export const QuestionBank: React.FC = () => {
         <p className="text-sm text-slate-600 max-w-2xl">Generated questions are checked by code and by a reviewer model before you see them. Approve the ones you want, reject the rest with a reason, and add approved questions to a draft assessment.</p>
       </div>
       <BankCard />
+      <ExplanationCards />
       <section className="border border-slate-200 rounded-xl p-4 space-y-3 bg-white">
         <h2 className="font-semibold text-slate-900 flex items-center gap-2"><Sparkles className="w-4 h-4" /> Generate</h2>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
@@ -175,6 +180,7 @@ export const QuestionBank: React.FC = () => {
               <p className="text-slate-900 font-medium whitespace-pre-wrap">{it.stem}</p>
               {it.type === 'mcq' && <ul className="text-sm text-slate-700 list-disc ps-5">{(it.options ?? []).map((o: any) => <li key={o.id}>{o.text}</li>)}</ul>}
               <p className="text-xs text-slate-600">Key: <b>{keyText(it)}</b></p>
+              {it.measured && <p className="text-xs text-slate-600" dir="ltr">In tests: <DifficultyLine d={it.measured} /></p>}
               {it.judge_report?.scores && <p className="text-xs text-slate-500">Reviewer ({it.judge_report.judge}): {Object.entries(it.judge_report.scores).map(([k, v]) => `${k.replace(/_/g, ' ')} ${v}`).join(' · ')}{it.judge_report.feedback ? ` — ${it.judge_report.feedback}` : ''}</p>}
               <div className="flex flex-wrap items-center gap-2" dir="ltr">
                 {it.review_status !== 'approved' && <button onClick={() => review(it.id, 'approve')} className="px-3 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-semibold">Approve</button>}

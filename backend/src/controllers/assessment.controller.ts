@@ -349,6 +349,21 @@ export const getAssessmentAttempts = asyncHandler(async (req: AuthRequest, res: 
     };
   });
 
+  // Self-evolving loop 2 (switch itemCalibration): each question's measured difficulty (this school's answers, or every school's for
+  // a shared question), when the nightly job has measured it. Absent when the switch is off.
+  const { assessmentDifficulty } = await import('../services/selfEvolve/itemCalibration');
+  const difficulty = await assessmentDifficulty({ institutionId: assessment.institutionId ?? null, assessmentId: assessment.id, questionIds: assessment.questions.map((q) => q.id) });
+  const difficultyOf = new Map((difficulty ?? []).map((d) => [d.questionId, d]));
+  if (difficulty) for (const q of questions as Record<string, unknown>[]) { const d = difficultyOf.get(q.questionId as string); if (d) q.difficulty = d; }
+  // Self-evolving loop 4 (switch mistakePatterns): each question's most chosen wrong option in this school (from the nightly count).
+  const { topWrongOptions } = await import('../services/selfEvolve/mistakeView');
+  const wrong = await topWrongOptions(assessment.institutionId ?? null, assessment.id, assessment.questions.map((q) => q.id));
+  for (const q of questions as Record<string, unknown>[]) {
+    const w = wrong.get(q.questionId as string);
+    const opts = assessment.questions.find((x) => x.id === q.questionId)?.options;
+    if (w && Array.isArray(opts) && opts[w.option] !== undefined) q.commonWrong = { option: String(opts[w.option]).slice(0, 200), learners: w.learners, share: w.share };
+  }
+
   res.json({
     assessment: {
       id: assessment.id,

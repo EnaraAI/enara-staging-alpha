@@ -629,7 +629,20 @@ export interface AssessmentAttemptsReport {
       explanation: string;
     }>;
   }>;
-  questions: Array<{ questionId: string; text: string; topic?: string; answered: number; correct: number; correctRate: number | null }>;
+  questions: Array<{ questionId: string; text: string; topic?: string; answered: number; correct: number; correctRate: number | null; difficulty?: QuestionDifficulty; commonWrong?: { option: string; learners: number; share: number | null } }>;
+}
+
+/** Measured difficulty of a question (self-evolving loop 2, switch itemCalibration): from this school's answers, or every school's for a shared question. */
+export interface QuestionDifficulty {
+  questionId: string;
+  measured: boolean;
+  n: number;
+  pValue: number | null;
+  level: 'easy' | 'medium' | 'hard' | null;
+  comparedToTag: 'easier' | 'as_tagged' | 'harder' | null;
+  flags: ('too_easy' | 'too_hard' | 'negative_discrimination')[];
+  scope: 'school' | 'pooled' | null;
+  schools: number;
 }
 
 /** Admin: who the assessment is assigned to, who submitted, scores and per-question correct rates. */
@@ -2037,6 +2050,11 @@ export const generateBankItems = (body: any) => request<{ created: any[]; refuse
 export const reviewBankItem = (id: string, body: { decision: 'approve' | 'edit' | 'reject'; reasonCode?: string; edits?: any }) => request<any>('POST', `/api/item-bank/${encodeURIComponent(id)}/review`, body);
 export const bankItemQuestion = (id: string) => request<{ question: any }>('GET', `/api/item-bank/${encodeURIComponent(id)}/question`);
 export const fetchBankStats = () => request<any>('GET', '/api/item-bank/stats');
+
+// Self-evolving loop 3 (switch explainCards): explanation cards that worked elsewhere, for this school's objectives. 404 while off.
+export interface ExplanationCardView { id: string; objectiveCode: string | null; objectiveTitle: string | null; mistake: string; language: string; text: string; approved: boolean; uses: number; sourceEvents: number }
+export const fetchExplanationCards = () => request<{ cards: ExplanationCardView[] }>('GET', '/api/self-evolve/cards');
+export const setExplanationCard = (id: string, approve: boolean) => request<{ id: string; approved: boolean }>('POST', `/api/self-evolve/cards/${encodeURIComponent(id)}/${approve ? 'approve' : 'remove'}`, {});
 
 // Method picker (shadow) vs rules (ENARA admins; 404 while the methodBandit engine switch is off). Counts and rates only.
 export interface MethodCompareRewardCell { n: number; mean: number | null; enough: boolean }
