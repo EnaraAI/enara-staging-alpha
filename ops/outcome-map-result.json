@@ -1,0 +1,67 @@
+{
+  "at": "2026-12-18T18:18:03.841Z",
+  "results": [
+    {
+      "route": "outcome-map/report",
+      "body": null,
+      "status": 404,
+      "ms": 751,
+      "result": {
+        "error": {
+          "code": "NOT_FOUND",
+          "message": "Route not found",
+          "requestId": "04964619-70f6-4e7f-8999-007eff687c4c"
+        },
+        "message": "Route not found"
+      }
+    },
+    {
+      "route": "outcome-map/run",
+      "body": {
+        "dryRun": true,
+        "useAi": true,
+        "gradeBands": true
+      },
+      "status": 404,
+      "ms": 785,
+      "result": {
+        "error": {
+          "code": "NOT_FOUND",
+          "message": "Route not found",
+          "requestId": "70b89ce5-57fa-49ce-8138-3d1671fd9989"
+        },
+        "message": "Route not found"
+      }
+    },
+    {
+      "route": "outcome-map/qmatrix",
+      "body": {
+        "dryRun": true
+      },
+      "status": 404,
+      "ms": 226,
+      "result": {
+        "error": {
+          "code": "NOT_FOUND",
+          "message": "Route not found",
+          "requestId": "a3c383bb-f6bd-4bef-98ce-ee793c97e8b9"
+        },
+        "message": "Route not found"
+      }
+    },
+    {
+      "route": "method-bandit/report",
+      "body": null,
+      "status": 404,
+      "ms": 230,
+      "result": {
+        "error": {
+          "code": "NOT_FOUND",
+          "message": "Route not found",
+          "requestId": "fc8c4500-41d1-4b94-b762-9131c7911951"
+        },
+        "message": "Route not found"
+      }
+    }
+  ]
+}
