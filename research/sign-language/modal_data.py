@@ -525,7 +525,8 @@ def list_clips():
 def _frames(p):
     import cv2
     if os.path.isdir(p):
-        for f in sorted(f for f in os.listdir(p) if kind_of(f) == "image"):
+        nat = lambda f: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", f)]  # noqa: E731  frame_2 before frame_10
+        for f in sorted((f for f in os.listdir(p) if kind_of(f) == "image"), key=nat):
             img = cv2.imread(os.path.join(p, f))
             if img is not None:
                 yield img
@@ -539,54 +540,134 @@ def _frames(p):
     cap.release()
 
 
-@app.function(image=kp_image, volumes={DATA: vol}, cpu=1.0, memory=2048, timeout=3 * 3600, max_containers=16,
-              retries=modal.Retries(max_retries=1, initial_delay=10.0))
-def extract_batch(paths):
+def _extract_one(p, dest):
+    """MediaPipe Holistic on one clip (video file or frame folder); writes dest .npy; returns a result dict."""
     import cv2
     import mediapipe as mp
     import numpy as np
+    try:
+        fps = 0.0
+        if not os.path.isdir(p):
+            c = cv2.VideoCapture(p)
+            fps = c.get(cv2.CAP_PROP_FPS) or 0.0
+            c.release()
+        frames, w0, h0 = [], 0, 0
+        with mp.solutions.holistic.Holistic(static_image_mode=False, model_complexity=1, smooth_landmarks=True,
+                                            refine_face_landmarks=False, enable_segmentation=False) as hol:
+            for img in _frames(p):
+                h0, w0 = img.shape[:2]
+                if w0 > 960:
+                    img = cv2.resize(img, (960, int(h0 * 960 / w0)), interpolation=cv2.INTER_AREA)
+                res = hol.process(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
+                a = np.full((75, 3), np.nan, np.float32)
+                for off, lm in ((0, res.pose_landmarks), (33, res.left_hand_landmarks), (54, res.right_hand_landmarks)):
+                    if lm is not None:
+                        a[off:off + len(lm.landmark)] = [(q.x, q.y, q.z) for q in lm.landmark]
+                frames.append(a)
+        if not frames:
+            return {"status": "failed", "error": "no frames"}
+        arr = np.stack(frames).astype(np.float16)
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        np.save(dest + ".tmp.npy", arr)
+        os.replace(dest + ".tmp.npy", dest)
+        hand_rate = float(np.mean((~np.isnan(arr[:, 33:, 0])).any(axis=1)))  # frames with at least one hand
+        return {"status": "ok", "frames": int(arr.shape[0]), "fps": round(fps, 2), "w": int(w0), "h": int(h0),
+                "hand_rate": round(hand_rate, 3)}
+    except Exception as e:  # noqa: BLE001
+        return {"status": "failed", "error": type(e).__name__}
+
+
+@app.function(image=kp_image, volumes={DATA: vol}, cpu=1.0, memory=2048, timeout=3 * 3600, max_containers=16,
+              retries=modal.Retries(max_retries=1, initial_delay=10.0))
+def extract_batch(paths):
     t0, out = time.time(), []
     for p in paths:
         dest = kp_dest(p)
         if os.path.exists(dest):
             continue
-        try:
-            fps = 0.0
-            if not os.path.isdir(p):
-                c = cv2.VideoCapture(p)
-                fps = c.get(cv2.CAP_PROP_FPS) or 0.0
-                c.release()
-            frames, w0, h0 = [], 0, 0
-            with mp.solutions.holistic.Holistic(static_image_mode=False, model_complexity=1, smooth_landmarks=True,
-                                                refine_face_landmarks=False, enable_segmentation=False) as hol:
-                for img in _frames(p):
-                    h0, w0 = img.shape[:2]
-                    if w0 > 960:
-                        img = cv2.resize(img, (960, int(h0 * 960 / w0)), interpolation=cv2.INTER_AREA)
-                    res = hol.process(cv2.cvtColor(img, cv2.COLOR_BGR2RGB))
-                    a = np.full((75, 3), np.nan, np.float32)
-                    for off, lm in ((0, res.pose_landmarks), (33, res.left_hand_landmarks), (54, res.right_hand_landmarks)):
-                        if lm is not None:
-                            a[off:off + len(lm.landmark)] = [(q.x, q.y, q.z) for q in lm.landmark]
-                    frames.append(a)
-            if not frames:
-                out.append({"raw": p, "status": "failed", "error": "no frames"})
-                continue
-            arr = np.stack(frames).astype(np.float16)
-            os.makedirs(os.path.dirname(dest), exist_ok=True)
-            np.save(dest + ".tmp.npy", arr)
-            os.replace(dest + ".tmp.npy", dest)
-            hand_rate = float(np.mean((~np.isnan(arr[:, 33:, 0])).any(axis=1)))  # frames with at least one hand
-            out.append({"raw": p, "status": "ok", "frames": int(arr.shape[0]), "fps": round(fps, 2), "w": int(w0), "h": int(h0),
-                        "hand_rate": round(hand_rate, 3)})
-        except Exception as e:  # noqa: BLE001
-            out.append({"raw": p, "status": "failed", "error": type(e).__name__})
+        out.append({"raw": p, **_extract_one(p, dest)})
     os.makedirs(f"{DATA}/logs/extract", exist_ok=True)
     name = f"{DATA}/logs/extract/{hashlib.sha1('|'.join(paths).encode()).hexdigest()[:16]}.json"
     with open(name, "w") as fh:
         json.dump(out, fh)
     vol.commit()
     return {"items": out, "secs": time.time() - t0, "cpu": 1.0, "mem_gb": 2.0}
+
+
+def _frames_sign(parts):
+    """KArSL sign id of a clip inside a frames archive: the first 4-digit folder in 0071-0170 (clip folders can be 4-digit too)."""
+    sig = [folder_sign(x) for x in parts]
+    inr = [x for x in sig if in_range(x)]
+    return inr[0] if inr else next((x for x in sig if x), None)
+
+
+def _frames_job(args):
+    clip, dest = args
+    return clip, dest, _extract_one(clip, dest)
+
+
+FRAMES_CPU, FRAMES_MEM_GB = 8.0, 12.0
+FRAMES_DEADLINE_S = 100 * 60  # per archive; keeps the worst case of 6 containers under the ~$5 budget
+
+
+@app.function(image=kp_image.apt_install("p7zip-full"), volumes={DATA: vol}, cpu=FRAMES_CPU, memory=int(FRAMES_MEM_GB * 1024),
+              timeout=4 * 3600, max_containers=6, retries=modal.Retries(max_retries=1, initial_delay=30.0))
+def frames_keypoints(archive_path):
+    """One KArSL RGB-frames archive: unpacked on the container's own disk (hundreds of thousands of small JPEGs stay off the
+    volume), one clip per frame folder, Holistic in 8 processes. Only keypoints and an index go to the volume; the archive stays
+    on the volume as the raw copy. Resumable: clips that already have keypoints are skipped."""
+    import shutil
+    import subprocess
+    from concurrent.futures import ProcessPoolExecutor
+    t0 = time.time()
+    rel_arch = os.path.relpath(archive_path, f"{DATA}/raw")                     # karsl/rgb_frames/01/train/0071-0170.7z
+    outer = os.path.dirname(rel_arch)                                           # karsl/rgb_frames/01/train
+    index_path = f"{DATA}/logs/frames/{rel_arch.replace('/', '__')}.json"
+    if os.path.exists(index_path) and json.load(open(index_path)).get("complete"):
+        return {"archive": archive_path, "skipped": True, "secs": time.time() - t0, "cpu": FRAMES_CPU, "mem_gb": FRAMES_MEM_GB}
+    work = "/tmp/unpacked"
+    shutil.rmtree(work, ignore_errors=True)
+    os.makedirs(work)
+    r = subprocess.run(["7z", "x", "-y", "-bd", f"-o{work}", archive_path], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    if r.returncode != 0:
+        return {"archive": archive_path, "error": "7z failed: " + r.stderr[-300:], "secs": time.time() - t0, "cpu": FRAMES_CPU,
+                "mem_gb": FRAMES_MEM_GB}
+    clips = sorted(c for c in iter_clips(work))
+    n_images = sum(len(fs) for _, _, fs in os.walk(work))
+    jobs, rows = [], []
+    for c in clips:
+        inner = os.path.relpath(c, work)
+        virt = f"{DATA}/raw/{outer}/{inner}"                                    # where the folder would sit if unpacked on the volume
+        dest = kp_dest(virt)
+        row = {"raw": virt, "archive": os.path.relpath(archive_path, DATA), "inner": inner, "sign": _frames_sign(inner.split("/")),
+               "signer": signer_of(f"{outer}/{inner}".split("rgb_frames/", 1)[-1]), "split": split_of(f"{outer}/{inner}")}
+        rows.append(row)
+        if os.path.exists(dest):
+            import numpy as np
+            row.update(status="ok", skipped=True, frames=int(np.load(dest, mmap_mode="r").shape[0]))
+        else:
+            jobs.append((c, dest))
+    by_clip = {os.path.relpath(c, work): row for c, row in zip(clips, rows)}
+    done, complete = 0, True
+    with ProcessPoolExecutor(max_workers=int(FRAMES_CPU)) as ex:
+        for i in range(0, len(jobs), 400):
+            if time.time() - t0 > FRAMES_DEADLINE_S:  # spend guard: leave the rest for a rerun (resumes from the keypoints on disk)
+                complete = False
+                break
+            for clip, dest, res in ex.map(_frames_job, jobs[i:i + 400], chunksize=4):
+                by_clip[os.path.relpath(clip, work)].update(res)
+                done += 1
+            print(f"  {rel_arch}: {done}/{len(jobs)} clips, {(time.time() - t0) / 60:.1f} min", flush=True)
+            vol.commit()
+    os.makedirs(os.path.dirname(index_path), exist_ok=True)
+    with open(index_path, "w") as fh:
+        json.dump({"archive": rel_arch, "complete": complete, "images": n_images, "examples": [x["inner"] for x in rows[:5]],
+                   "clips": rows}, fh)
+    vol.commit()
+    shutil.rmtree(work, ignore_errors=True)
+    ok = sum(1 for x in rows if x.get("status") == "ok")
+    return {"archive": archive_path, "complete": complete, "clips": len(rows), "ok": ok, "failed": len(rows) - ok, "new": len(jobs), "images": n_images,
+            "examples": [x["inner"] for x in rows[:3]], "secs": time.time() - t0, "cpu": FRAMES_CPU, "mem_gb": FRAMES_MEM_GB}
 
 
 # --------------------------------------------------------------------------------------------------------------- manifest
@@ -644,6 +725,34 @@ def build_manifest(download_failures, downloaded, run_note):
             rows.append({"source": source, "sign_id": sid, "signer": signer, "split": split_of(rel),
                          "raw_path": os.path.relpath(p, DATA), "keypoints_path": os.path.relpath(kp, DATA) if os.path.exists(kp) else "",
                          "frames": info.get("frames", ""), "fps": info.get("fps", ""), "hand_rate": info.get("hand_rate", "")})
+        if source == "karsl":  # clips kept inside frames archives (keypoints made on the container's disk; see frames_keypoints)
+            for root, _, fs in os.walk(f"{DATA}/logs/frames"):
+                for f in sorted(fs):
+                    try:
+                        idx = json.load(open(os.path.join(root, f)))
+                    except Exception:  # noqa: BLE001
+                        continue
+                    s["frames_archives_done"] = s.get("frames_archives_done", 0) + 1
+                    s["frames_images_in_archives"] = s.get("frames_images_in_archives", 0) + idx.get("images", 0)
+                    for c in idx["clips"]:
+                        s["clips"] += 1
+                        sid = f"{c['sign']:04d}" if c.get("sign") else ""
+                        if sid:
+                            s["signs"].add(sid)
+                        if c.get("signer"):
+                            s["signers"].add(c["signer"])
+                        kp = kp_dest(c["raw"])
+                        has = os.path.exists(kp)
+                        if has:
+                            s["keypoint_files"] += 1
+                            s["keypoint_bytes"] += os.path.getsize(kp)
+                            s["frames"] += c.get("frames", 0)
+                        elif c.get("status") == "failed":
+                            s["extract_failures"] += 1
+                        rows.append({"source": source, "sign_id": sid, "signer": c.get("signer", ""), "split": c.get("split", ""),
+                                     "raw_path": f"{c['archive']}::{c['inner']}",
+                                     "keypoints_path": os.path.relpath(kp, DATA) if has else "", "frames": c.get("frames", ""),
+                                     "fps": c.get("fps", ""), "hand_rate": c.get("hand_rate", "")})
         s["download_failures"] = sum(1 for d in download_failures if d.startswith(base))
         s["signs"], s["signers"] = len(s["signs"]), sorted(s["signers"])
         s["downloaded_gb"] = round(s.pop("downloaded_bytes") / GB, 3)
@@ -728,6 +837,8 @@ def main(stage: str = "all", karsl: str = "frames"):
 
     archives = [raw_dest(i["source"], i["rel"]) for i in items if i["kind"] == "archive"]
     archives = [a for a in archives if a in downloaded]
+    frame_archives = [a for a in archives if "/raw/karsl/rgb_frames/" in a]
+    archives = [a for a in archives if a not in frame_archives]
     if archives:
         for r in unpack.map(archives, return_exceptions=True):
             if isinstance(r, Exception):
@@ -752,6 +863,22 @@ def main(stage: str = "all", karsl: str = "frames"):
             n_ok += x["status"] == "ok"
             ex_fail += x["status"] == "failed"
     print(f"  keypoints written: {n_ok}, failed: {ex_fail}")
+
+    if frame_archives:
+        print(f"\n== FRAMES: {len(frame_archives)} KArSL RGB-frames archives -> keypoints (unpacked on container disk)")
+        for r in frames_keypoints.map(frame_archives, return_exceptions=True):
+            if isinstance(r, Exception):
+                print("  frames archive failed:", type(r).__name__, str(r)[:200])
+                continue
+            add(r)
+            if r.get("skipped"):
+                print(f"  {r['archive']}: already done")
+            elif r.get("error"):
+                print(f"  {r['archive']}: {r['error']}")
+            else:
+                print(f"  {r['archive']}: {r['clips']} clips ({r['new']} to do), ok {r['ok']}, not ok {r['failed']}, "
+                      + ("" if r["complete"] else "STOPPED AT THE TIME GUARD (rerun resumes), ")
+                      + f"{r['images']} images, {r['secs'] / 60:.1f} min; e.g. {r['examples']}")
 
     note = {"stops": {k: s.get("reason") for k, s in plan["sources"].items() if s["status"] == "stop"},
             "container_seconds": round(spend["secs"]), "estimated_usd": round(spend["usd"], 3)}
