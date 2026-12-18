@@ -1,0 +1,39 @@
+# Outcome map operations on lms-test (docs/tutor/OUTCOME_MAP_PLAN.md): runs the steps in ops/outcome-map-steps.json against
+# lms-test's maintenance routes with the pipeline's token (never printed) and commits the counts-only result back to this branch.
+# Runs on a push to claude/tutor-outcome-map-ops that changes the steps file. lms-test only; test.enara.app is frozen and never called.
+name: outcome map ops
+on:
+  push:
+    branches: ['claude/tutor-outcome-map-ops']
+    paths: ['ops/outcome-map-steps.json']
+permissions:
+  contents: read
+concurrency:
+  group: outcome-map-ops
+  cancel-in-progress: false
+jobs:
+  run:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --no-audit --no-fund
+        working-directory: backend
+      - name: Run the steps on lms-test
+        working-directory: backend
+        env:
+          LMSTEST_MAINTENANCE_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
+        run: npx tsx src/scripts/outcomeMapOps.ts ../ops/outcome-map-steps.json ../ops/outcome-map-result.json
+      - name: Commit the result to this branch
+        run: |
+          set -euo pipefail
+          git add ops/outcome-map-result.json
+          git diff --cached --quiet && { echo "no change"; exit 0; }
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "outcome map ops: result"
+          git push -q origin HEAD:claude/tutor-outcome-map-ops
