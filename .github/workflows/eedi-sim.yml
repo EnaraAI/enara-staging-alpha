@@ -3,7 +3,10 @@
 # Challenge data (Eedi's own download), fits BKT settings, a small logistic blend, a rich-feature logistic regression, small
 # gradient-boosted trees and a direct quiz-score model on the training students (all in plain TypeScript in the script itself,
 # one CPU core; no pip, no GPU), measures the quiz-score noise floor, replays held-out students through the live KT engine functions (live defaults
-# and fitted settings), and commits the report and the raw metrics back to claude/tutor-lms-eedi-sim. The data is never committed.
+# and fitted settings), measures longer tests (Eedi's long quizzes and 20/40-answer tests built from real answers), exports the
+# live-feature boosted-tree model (docs/tutor/eedi_gbdt_model.json), and commits the report and the raw metrics back to
+# claude/tutor-lms-eedi-sim. Optional and separate: the public ASSISTments 2009-2010 skill builder file (Hugging Face mirror)
+# for long assignments; if its download or step fails, the job goes on without that section. Data is never committed.
 # Runs on a push to claude/tutor-lms-eedi-sim that changes the script or this file, or by hand (workflow_dispatch).
 name: eedi-sim
 
@@ -13,6 +16,7 @@ on:
     paths:
       - 'backend/src/scripts/eediSim.ts'
       - 'backend/src/scripts/eediGbdt.ts'
+      - 'backend/src/scripts/assistSim.ts'
       - '.github/workflows/eedi-sim.yml'
   workflow_dispatch:
     inputs:
@@ -54,11 +58,34 @@ jobs:
           sha256sum "$d/data.zip"
           unzip -q "$d/data.zip" -d "$d/x"
           find "$d/x" -name '*task_1_2*.csv' -o -name 'subject_metadata.csv' | xargs ls -la
+      # Optional: ASSISTments 2009-2010 skill builder data (public; Hugging Face mirror of the official file, no login). Never
+      # fails the job: a failed download or run only leaves the ASSISTments section out of the report.
+      - name: Download the public ASSISTments 2009-2010 skill builder file into its own empty folder (optional)
+        id: assist_dl
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/assist-data"
+          rm -rf "$d" && mkdir -p "$d"
+          curl -fSL --retry 3 --max-time 480 -o "$d/skill_builder_data.csv" https://huggingface.co/datasets/Unggi/assistment09_raw_data/resolve/main/skill_builder_data.csv
+          sha256sum "$d/skill_builder_data.csv"
+          ls -la "$d"
+      - name: ASSISTments long-assignment check (optional)
+        if: steps.assist_dl.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 15
+        working-directory: backend
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: |
+          mkdir -p "$GITHUB_WORKSPACE/eedi-out"
+          npx tsx src/scripts/assistSim.ts --data "$RUNNER_TEMP/assist-data/skill_builder_data.csv" --out "$GITHUB_WORKSPACE/eedi-out" --seed 2020 --test-share 0.2 --source "ASSISTments 2009-2010 skill builder data (skill_builder_data.csv, Hugging Face mirror Unggi/assistment09_raw_data)"
       - name: Replay held-out students through the KT engine
         working-directory: backend
         env:
           NODE_OPTIONS: --max-old-space-size=6144
-        run: npx tsx src/scripts/eediSim.ts --data "$RUNNER_TEMP/eedi-data/x" --out "$GITHUB_WORKSPACE/eedi-out" --seed 2020 --test-share 0.2 --max-test-students "${{ github.event.inputs.max_test_students || '0' }}"
+        run: npx tsx src/scripts/eediSim.ts --data "$RUNNER_TEMP/eedi-data/x" --out "$GITHUB_WORKSPACE/eedi-out" --seed 2020 --test-share 0.2 --max-test-students "${{ github.event.inputs.max_test_students || '0' }}" --assist-metrics "$GITHUB_WORKSPACE/eedi-out/assist_sim_metrics.json"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -69,8 +96,9 @@ jobs:
         if: github.ref == 'refs/heads/claude/tutor-lms-eedi-sim'
         run: |
           set -euo pipefail
-          cp eedi-out/EEDI_SIM_REPORT.md eedi-out/eedi_sim_metrics.json docs/tutor/
-          git add docs/tutor/EEDI_SIM_REPORT.md docs/tutor/eedi_sim_metrics.json
+          cp eedi-out/EEDI_SIM_REPORT.md eedi-out/eedi_sim_metrics.json eedi-out/eedi_gbdt_model.json docs/tutor/
+          git add docs/tutor/EEDI_SIM_REPORT.md docs/tutor/eedi_sim_metrics.json docs/tutor/eedi_gbdt_model.json
+          if [ -f eedi-out/assist_sim_metrics.json ]; then cp eedi-out/assist_sim_metrics.json docs/tutor/ && git add docs/tutor/assist_sim_metrics.json; fi
           git diff --cached --quiet && { echo "no change"; exit 0; }
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -qm "Eedi KT check: report and metrics"
           git pull -q --rebase origin claude/tutor-lms-eedi-sim
