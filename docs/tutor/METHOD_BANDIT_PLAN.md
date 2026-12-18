@@ -36,21 +36,27 @@ Thompson sampling with a Beta posterior per method, shrunk toward similar learne
 3. **Posterior for learner l and method a:**
    - prior from the rules: (a0, b0) = (4, 2) if the rules picked a, else (1, 1)
    - cluster mean: m(c,a) = (S(c,a) + 1) / (S(c,a) + F(c,a) + 2)
-   - alpha(l,a) = a0 + k * m(c,a) + S(l,a)
-   - beta(l,a) = b0 + k * (1 - m(c,a)) + F(l,a), with k = 10 (how much the cluster counts)
-   - S and F are summed rewards r and (1 - r) from section 3, for that learner or cluster.
+   - learner's own count: n(l,a) = S(l,a) + F(l,a)
+   - cluster weight, shrinking as the learner's own count grows: k(l,a) = k0 * n0 / (n0 + n(l,a)),
+     with k0 = 10 and n0 = 10 (no own data: the cluster counts like 10 answers; at 30 own answers, 2.5)
+   - alpha(l,a) = a0 + k(l,a) * m(c,a) + S(l,a)
+   - beta(l,a) = b0 + k(l,a) * (1 - m(c,a)) + F(l,a)
+   - S and F are summed rewards r and (1 - r) from step 5, for that learner or cluster.
 4. **Pick:** draw theta(a) ~ Beta(alpha(l,a), beta(l,a)) for each a in A(x); pick a* = argmax theta(a).
    Log each method's chance of being picked, pi(a), from about 1,000 draws (needed for step 7).
 5. **Reward (section 3):** g_now = average over at most 2 items of (y - p_hat), where y = 1 if right
    with no hint and no answer released, and p_hat is the predicted chance of right (KT or recent rate).
-   g_later = y_review - p_hat_review. Then r = 0.6 * (1 + g_now) / 2 + 0.4 * (1 + g_later) / 2.
-   If one part is missing, use the other alone.
-6. **Update:** S(l,a*) += r and F(l,a*) += 1 - r; the same for the cluster c.
+   g_later = y_review - p_hat_review. Each g is between -1 and 1, but a Beta update needs a value
+   between 0 and 1, so each part is mapped with (1 + g) / 2:
+   r = 0.6 * (1 + g_now) / 2 + 0.4 * (1 + g_later) / 2, which is always between 0 and 1.
+   If one part is missing, use the other alone. r = 0.5 means "as expected".
+6. **Update:** alpha gains r and beta gains 1 - r, that is S(l,a*) += r and F(l,a*) += 1 - r;
+   the same for the cluster c.
 7. **Offline check (inverse propensity):** V(new) = (1/N) * sum over logged decisions t of
    r(t) * [new policy picks a(t)] / pi(t)(a(t)).
 8. **Success target:** P(l) as above; meets if P(l) >= 0.9 with n >= 5 graded assessments in 12 weeks.
 
-The numbers (4,2), k = 10, 60/40 and 1,000 draws are starting values to tune in the offline report.
+The numbers (4,2), k0 = 10, n0 = 10, 60/40 and 1,000 draws are starting values to tune in the offline report.
 
 ## 1. Where it plugs in
 
