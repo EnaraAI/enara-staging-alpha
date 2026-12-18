@@ -1,6 +1,6 @@
 # Eedi offline check of our knowledge-tracing engine
 
-Generated 2026-12-18T19:57:49.974Z. Free, CPU only: no neural model, no paid service, no GPU; every model is fitted on training students inside the script (grid search, logistic regression, small boosted trees in plain TypeScript). Script: `backend/src/scripts/eediSim.ts` (+ `eediGbdt.ts`); raw numbers: `eedi_sim_metrics.json`. Run time 13 min.
+Generated 2026-12-18T21:14:42.282Z. Free, CPU only: no neural model, no paid service, no GPU; every model is fitted on training students inside the script (grid search, logistic regression, small boosted trees in plain TypeScript). Script: `backend/src/scripts/eediSim.ts` (+ `eediGbdt.ts`); raw numbers: `eedi_sim_metrics.json`. Run time 17 min.
 
 ## Noise floor (read this first)
 
@@ -27,6 +27,63 @@ Same per-question noise, other test lengths (each attempt's probabilities resamp
 
 How: per test attempt, S = 100 x share right with independent answers at the boosted trees' per-question probabilities (frozen at the quiz start); floor = E|S - E S|, exact by DP over the number right (Poisson-binomial). With the KT fitted + difficulty probabilities the floor is 17.2.
 
+## Longer tests
+
+Eedi quizzes are short (median 7 questions), so the quiz-score error above sits close to a high noise floor. Here the same models predict longer assessments: Eedi's own long quizzes, longer tests built from real Eedi answers, and ASSISTments 2009-2010 assignments. Every number is on held-out (test) students, with everything frozen at the start of the assessment.
+
+### Real long Eedi quizzes
+
+15+ questions: 16,564 attempts (4% of all), mean 19.3 questions, floor 7.7 points; 20+ questions: 4,338 attempts (1% of all), mean 27.8 questions, floor 6.7 points.
+
+| Model | 15+ MAE | above floor | 80% range coverage | 20+ MAE | above floor | 80% range coverage |
+|---|---|---|---|---|---|---|
+| Our KT, fitted + difficulty | 14.3 | 6.6 | 62% | 14.0 | 7.3 | 56% |
+| New: boosted trees | 13.5 | 5.8 | 64% | 12.9 | 6.2 | 59% |
+| New: boosted trees, median score | 13.4 | 5.7 | 64% | 12.8 | 6.1 | 59% |
+| New: boosted trees, live features only | 13.9 | 6.2 | 63% | 13.2 | 6.6 | 58% |
+| Baseline 1: student running accuracy | 14.8 | 7.1 | n/a | 14.0 | 7.3 | n/a |
+| Baseline 2: question accuracy (train students) | 18.8 | 11.1 | 48% | 19.0 | 12.4 | 41% |
+| New: direct quiz-score model | 13.4 | 5.7 | 96% | 12.7 | 6.1 | 95% |
+
+### Longer tests built from real Eedi answers
+
+20 questions: 57,733 tests (from 298,803 quiz starts tried), spanning on average 5.0 days and 3.2 quizzes, floor 7.3 points, mean score 65.1; 40 questions: 12,474 tests (from 380,098 quiz starts tried), spanning on average 6.5 days and 5.6 quizzes, floor 5.2 points, mean score 63.9.
+
+| Model | 20q MAE | above floor | 80% range coverage | 40q MAE | above floor | 80% range coverage |
+|---|---|---|---|---|---|---|
+| Our KT, fitted + difficulty | 12.9 | 5.5 | 64% | 11.5 | 6.3 | 51% |
+| New: boosted trees | 12.1 | 4.8 | 66% | 10.7 | 5.6 | 54% |
+| New: boosted trees, median score | 12.0 | 4.7 | 66% | 10.7 | 5.5 | 54% |
+| New: boosted trees, live features only | 12.4 | 5.1 | 65% | 11.2 | 6.0 | 52% |
+| Baseline 1: student running accuracy | 13.4 | 6.1 | n/a | 11.9 | 6.7 | n/a |
+| Baseline 2: question accuracy (train students) | 19.0 | 11.7 | 44% | 18.7 | 13.5 | 29% |
+
+How: for each test student, at each quiz start from the second attempt on: the next N answers in that quiz's main top-level topic within 14 days (answers from the starting quiz on, any quiz), when there are N; a new window in the same topic starts only at a quiz start after the previous window's last answer (no shared answers). Every model predicts the share right over the N answers from the state frozen at the window start (features at time t0, nothing of the window known; each question keeps its own quiz's id and length). Floor: exact Poisson-binomial from the boosted trees' per-question probabilities.
+
+### ASSISTments 2009-2010 skill builder assignments
+
+Source: ASSISTments 2009-2010 skill builder data (skill_builder_data.csv, Hugging Face mirror Unggi/assistment09_raw_data). 275,458 first-attempt answers (original = 1) of 4,217 students; split by student (3,389 training, 828 test). Assignment = (student, assignment id); kept when it has 20+ problems.
+20+ problems: 178 test assignments, mean 29.0 problems, floor 6.9 points, mean score 50.0; 40+ problems: 17 test assignments, mean 63.5 problems, floor 4.7 points, mean score 45.2.
+
+| Model | 20+ MAE | above floor | 80% range coverage | 40+ MAE | above floor | 80% range coverage |
+|---|---|---|---|---|---|---|
+| KT fitted + difficulty (blend refitted here) | 21.4 | 14.5 | 34% | 26.9 | 22.2 | 12% |
+| KT fitted per skill (no forgetting) | 24.1 | 17.1 | 28% | 28.2 | 23.5 | 6% |
+| Boosted trees (16 generic features) | 19.4 | 12.5 | 39% | 21.4 | 16.7 | 12% |
+| Boosted trees, median score | 19.5 | 12.6 | 39% | 21.4 | 16.7 | 12% |
+| Baseline: student running accuracy | 26.3 | 19.3 | n/a | 33.2 | 28.6 | n/a |
+| Baseline: problem accuracy (train students) | 19.5 | 12.5 | 43% | 22.2 | 17.5 | 24% |
+
+Models: adapted from the Eedi models, all fitted on ASSISTments training students: KT per skill (skill_id; 71 of 112 skills fitted, the rest on the global fit; no timestamps, so no forgetting), the KT + difficulty blend refitted here, boosted trees on 16 generic features (KT fitted P(correct), KT fitted P(L), problem accuracy (train), problem answers (train), student running accuracy, student answers so far, skill accuracy (student), skill answers (student), last 5 accuracy, last 10 accuracy, last 20 accuracy, answer streak, same problem before, problem set accuracy (train), problem set answers (student), problem set accuracy (student)), and two baselines. No quiz-structure, time-gap or past-quiz features: the file has no timestamps and skill builders are not fixed quizzes.
+
+### Plain takeaways (longer tests)
+
+- 20-question tests: best New: boosted trees, median score misses by 12.0 points against a floor of 7.3, so 4.7 points above it (the floor is 61% of the error). Running accuracy alone: 13.4. Boosted trees' 80% range covers 66%.
+- 40-question tests: best New: boosted trees, median score misses by 10.7 points against a floor of 5.2, so 5.5 points above it (the floor is 48% of the error). Running accuracy alone: 11.9. Boosted trees' 80% range covers 54%.
+- Compared with the short quizzes (best 18.2, 1.3 points above a floor of 16.9): on 20 and 40 questions the floor drops to 7.3 and 5.2 points and the best error to 12.0 and 10.7; the gap above the floor (4.7 and 5.5 points) grows on longer tests: there the model, not the answer noise, is the main limit, so better features or models can still help.
+- Real Eedi quizzes with 20+ questions (4,338): best New: direct quiz-score model 12.7 points, 6.1 above a floor of 6.7.
+- ASSISTments assignments with 20+ problems: best Boosted trees (16 generic features) 19.4 points, 12.5 above a floor of 6.9; on average it predicts 2.5 points too low (mean score 50.0). Skill-builder assignments end when the student masters the skill (usually 3 right in a row), so the long ones are mostly the students who struggled: read these as a hard case, not a typical test.
+
 ## What was run
 
 - Data: public Eedi NeurIPS 2020 Education Challenge, tasks 1-2 (15,867,850 answers).
@@ -37,7 +94,7 @@ How: per test attempt, S = 100 x share right with independent answers at the boo
 - KT, fitted: the same engine functions with per-skill L0, T, S, G fitted on training students (see below).
 - KT, fitted + difficulty: logit(p) = -0.72 + 0.44 logit(KT fitted) + 0.93 logit(question accuracy) + 0.71 logit(student running accuracy), fitted on 3,000,026 training answers.
 - New, rich features (29, all from earlier answers only): fitted KT P(L) and P(correct); question accuracy and answer count (training students; on training rows the student's own answers removed); the student's running accuracy overall, per skill, per area and per top-level topic, with counts; last 5/10/20 accuracy; hours since the last answer on the skill and overall; answer streak; whether the student saw the same question before; the quiz's accuracy on training students; quiz length; earlier attempts at the quiz; last, mean and spread of past quiz scores; days since the last quiz; answers and accuracy so far in this attempt.
-- New, logistic, rich features: plain logistic regression on the standardised features (2,000,000 rows). New, boosted trees: 300 trees (depth 6, learning rate 0.1, early stopping), 3,000,054 training rows from 22,575 training students; 234 s on one CPU core.
+- New, logistic, rich features: plain logistic regression on the standardised features (2,000,000 rows). New, boosted trees: 300 trees (depth 6, learning rate 0.1, early stopping), 3,000,054 training rows from 22,575 training students; 248 s on one CPU core.
 - New, direct quiz-score model: boosted trees that predict the quiz percentage itself (median, and 10th/90th percentile for the range) from quiz-level features (the boosted trees' mean, median and spread for the quiz, the other models' means, past quiz scores and their spread, quiz accuracy on training students, quiz length, earlier attempts). Fitted on 211,640 quiz attempts of 15,875 other training students (a 25% share kept out of the answer models, so their inputs are out of sample); the 80% range is calibrated on 57,800 further attempts (split conformal, +0.0 points on each side).
 - Quiz (all per-question models): the state at the quiz start predicts every question; point = mean P(correct) (or the median score where stated), 80% range from independent per-question answers.
 
@@ -50,6 +107,7 @@ How: per test attempt, S = 100 x share right with independent answers at the boo
 | Our KT, fitted + difficulty | 0.784 | 0.531 | 0.179 | 64% |
 | New: logistic, rich features | 0.794 | 0.522 | 0.175 | 64% |
 | New: boosted trees | 0.804 | 0.510 | 0.170 | 64% |
+| New: boosted trees, live features only | 0.798 | 0.515 | 0.173 | 64% |
 | Baseline 1: student running accuracy | 0.718 | 0.583 | 0.200 | 66% |
 | Baseline 2: question accuracy (train students) | 0.684 | 0.602 | 0.208 | 64% |
 | Baseline 3: student last quiz score | 0.659 | 1.140 | 0.242 | 65% |
@@ -67,11 +125,20 @@ Noise floor: 16.9 points.
 | Our KT, fitted + difficulty | 21.2 | 4.3 | 27.4 | +0.5 | 84% | 49.3 |
 | New: logistic, rich features | 21.0 | 4.1 | 27.2 | +2.1 | 84% | 48.9 |
 | New: boosted trees | 20.2 | 3.4 | 26.3 | +0.9 | 85% | 47.7 |
+| New: boosted trees, live features only | 20.5 | 3.6 | 26.6 | +1.8 | 84% | 47.7 |
 | Baseline 1: student running accuracy | 22.1 | 5.2 | 28.4 | +2.5 | n/a | n/a |
 | Baseline 2: question accuracy (train students) | 27.0 | 10.2 | 32.9 | +2.8 | 74% | 54.3 |
 | Baseline 3: student last quiz score | 25.6 | 8.8 | 36.5 | +0.3 | n/a | n/a |
 | New: boosted trees, median score | 18.2 | 1.3 | 29.2 | -0.1 | 85% | 47.7 |
 | New: direct quiz-score model | 18.3 | 1.4 | 28.7 | -0.2 | 95% | 90.8 |
+
+## Live-feature model (for ENARA)
+
+- Boosted trees on the 15 features ENARA can compute live (KT fitted P(correct), question accuracy (train), question answers (train), student running accuracy, student answers so far, skill accuracy (student), skill answers (student), topic accuracy (student), topic answers (student), last 5 accuracy, last 10 accuracy, last 20 accuracy, hours since last answer on skill, hours since last answer, answer streak). 150 trees, depth 5 (capped at 150 trees, depth 5, to keep the file small), learning rate 0.2; same training rows as the full boosted trees.
+- Next answer: AUC 0.798, log-loss 0.515 (full 29-feature boosted trees 0.804 / 0.510). Quiz MAE 20.5 points (full 20.2). Built tests: 20 questions 12.4, 40 questions 11.2.
+- Uses most (share of split gain): question accuracy (train) 32%, last 20 accuracy 19%, student running accuracy 10%, last 10 accuracy 9%, topic accuracy (student) 8%, last 5 accuracy 8%.
+- Exported to `docs/tutor/eedi_gbdt_model.json` (150 trees, feature order and how each feature is computed). Check: the JSON, read back and walked as written, gives the same P(correct) as the model in memory on 5,000 test answers (max difference 5.0e-7).
+- Its KT input uses the Eedi-fitted KT settings; ENARA's live settings differ, so that input will be shifted until ENARA fits its own settings (or the model is refitted without it).
 
 ## What the new models use most
 
@@ -141,4 +208,5 @@ Noise floor: 16.9 points.
 - Eedi questions are 4-option multiple choice from UK maths; one skill per question (2394 questions list more than one deepest subject; the first is used); no prerequisites, no hints, no tutor turns.
 - A quiz attempt is a run of the same QuizId in the student's time order. Within a quiz, next-answer predictions update after each answer; quiz-score predictions use only what was known at the quiz start.
 - Per-question 80% ranges assume independent answers; a discrete score makes them a little wider than 80%. The direct model's range is calibrated on held-out training students (split conformal), so its coverage on test students should be near 80%.
+- Longer built tests mix questions from several quizzes in one topic over up to 14 days, predicted from the state at the first quiz start: the student keeps learning during the window, which counts as model error here (a real long test is taken in one sitting). Students and moments with enough answers in one topic are more engaged than average.
 - Grid search finds a good point on the grid, not the exact optimum. Boosted trees use 64 bins per feature and early stopping on held-out training students; no hyper-parameter search.

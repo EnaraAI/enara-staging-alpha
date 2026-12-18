@@ -1,0 +1,322 @@
+{
+  "generatedAt": "2026-12-18T20:57:32.690Z",
+  "source": "ASSISTments 2009-2010 skill builder data (skill_builder_data.csv, Hugging Face mirror Unggi/assistment09_raw_data)",
+  "data": {
+    "recordsRead": 525534,
+    "firstAttemptRows": 275458,
+    "droppedNotOriginal": 76314,
+    "droppedRepeatedOrderId": 173762,
+    "droppedNoIds": 0,
+    "students": 4217,
+    "trainStudents": 3389,
+    "testStudents": 828,
+    "trainShareRight": 0.6601605547545725,
+    "testAssignments": 10619,
+    "keptTestAssignments": 178,
+    "keptWithoutEarlierAnswers": 22
+  },
+  "split": {
+    "seed": 2020,
+    "testShare": 0.2,
+    "by": "student (seeded hash of user_id)"
+  },
+  "minProblems": 20,
+  "kt": {
+    "used": true,
+    "skills": 112,
+    "skillsFitted": 71,
+    "minAnswersPerSkill": 500,
+    "capPerSkill": 60000,
+    "global": {
+      "L0": 0.78,
+      "T": 0.1,
+      "S": 0.225,
+      "G": 0.175
+    },
+    "H": 180,
+    "timing": "no timestamps in the file: one minute of pseudo-time per answer, so forgetting is off in practice"
+  },
+  "blend": {
+    "intercept": -0.6605436549415793,
+    "ktFitted": 0.6138585963316947,
+    "problemAccuracy": 0.7696764735886097,
+    "runningAccuracy": 0.5613485824294505,
+    "trainingAnswers": 210698
+  },
+  "boostedTrees": {
+    "trees": 300,
+    "loss": "logloss",
+    "rounds": 300,
+    "learningRate": 0.1,
+    "maxDepth": 6,
+    "minLeaf": 100,
+    "lambda": 1,
+    "maxBins": 64,
+    "bagging": 0.8,
+    "patience": 20,
+    "seed": 2027,
+    "trainRows": 210698,
+    "earlyStopRows": 18881,
+    "seconds": 13,
+    "features": [
+      "KT fitted P(correct)",
+      "KT fitted P(L)",
+      "problem accuracy (train)",
+      "problem answers (train)",
+      "student running accuracy",
+      "student answers so far",
+      "skill accuracy (student)",
+      "skill answers (student)",
+      "last 5 accuracy",
+      "last 10 accuracy",
+      "last 20 accuracy",
+      "answer streak",
+      "same problem before",
+      "problem set accuracy (train)",
+      "problem set answers (student)",
+      "problem set accuracy (student)"
+    ],
+    "featureGainShare": [
+      {
+        "feature": "KT fitted P(correct)",
+        "share": 0.29247185826273314
+      },
+      {
+        "feature": "problem accuracy (train)",
+        "share": 0.19908723090693786
+      },
+      {
+        "feature": "problem set accuracy (train)",
+        "share": 0.08950985731590573
+      },
+      {
+        "feature": "answer streak",
+        "share": 0.08485807555237783
+      },
+      {
+        "feature": "student running accuracy",
+        "share": 0.07520255884510697
+      },
+      {
+        "feature": "problem answers (train)",
+        "share": 0.058810168990290915
+      },
+      {
+        "feature": "problem set accuracy (student)",
+        "share": 0.036006287372707495
+      },
+      {
+        "feature": "problem set answers (student)",
+        "share": 0.034624938451461806
+      },
+      {
+        "feature": "student answers so far",
+        "share": 0.029749096067035047
+      },
+      {
+        "feature": "last 20 accuracy",
+        "share": 0.022108036328551843
+      },
+      {
+        "feature": "KT fitted P(L)",
+        "share": 0.021382175523266645
+      },
+      {
+        "feature": "skill answers (student)",
+        "share": 0.019721472463008462
+      },
+      {
+        "feature": "skill accuracy (student)",
+        "share": 0.019022562121185797
+      },
+      {
+        "feature": "last 10 accuracy",
+        "share": 0.011840013902308455
+      },
+      {
+        "feature": "last 5 accuracy",
+        "share": 0.00504423940708576
+      },
+      {
+        "feature": "same problem before",
+        "share": 0.0005614284900361652
+      }
+    ]
+  },
+  "nextAnswer": {
+    "ktFit": {
+      "n": 45879,
+      "auc": 0.7114605338170304,
+      "logLoss": 0.5792805925153424,
+      "brier": 0.19693248030223656,
+      "meanP": 0.6611374592256499,
+      "accuracy": 0.6494038666928225
+    },
+    "ktFitDiff": {
+      "n": 45879,
+      "auc": 0.75970007000093,
+      "logLoss": 0.5442943163637093,
+      "brier": 0.18286890219340893,
+      "meanP": 0.6563409435332577,
+      "accuracy": 0.6494038666928225
+    },
+    "gbdt": {
+      "n": 45879,
+      "auc": 0.7835241510929186,
+      "logLoss": 0.5224944598600104,
+      "brier": 0.17403098702838019,
+      "meanP": 0.6525006976564999,
+      "accuracy": 0.6494038666928225
+    },
+    "runningAccuracy": {
+      "n": 45879,
+      "auc": 0.6759433708814618,
+      "logLoss": 0.6012363045624379,
+      "brier": 0.2061207927049682,
+      "meanP": 0.6629894418964938,
+      "accuracy": 0.6494038666928225
+    },
+    "questionAccuracy": {
+      "n": 45879,
+      "auc": 0.6628529903889414,
+      "logLoss": 0.610778645604245,
+      "brier": 0.21088334736940478,
+      "meanP": 0.6584218411330113,
+      "accuracy": 0.6494038666928225
+    }
+  },
+  "assignments": [
+    {
+      "minProblems": 20,
+      "count": 178,
+      "meanLength": 28.96629213483146,
+      "medianLength": 25,
+      "floorPct": 6.936928587775239,
+      "floorIfPredictingMedianPct": 6.873726971244041,
+      "meanActualPct": 49.9675834680288,
+      "meanSpanDays": null,
+      "meanQuizzes": null,
+      "models": {
+        "ktFit": {
+          "maePct": 24.08505313006049,
+          "aboveFloorPct": 17.148124542285252,
+          "rmsePct": 29.396326680057594,
+          "meanErrorPct": 15.150467348410741,
+          "coverage80": 0.2808988764044944,
+          "meanRangeWidthPct": 22.65478235120707
+        },
+        "ktFitDiff": {
+          "maePct": 21.448256750976043,
+          "aboveFloorPct": 14.511328163200805,
+          "rmsePct": 26.658880735952614,
+          "meanErrorPct": 13.29529591655192,
+          "coverage80": 0.34269662921348315,
+          "meanRangeWidthPct": 22.381910683054432
+        },
+        "gbdt": {
+          "maePct": 19.38868086624026,
+          "aboveFloorPct": 12.451752278465023,
+          "rmsePct": 24.317757268661648,
+          "meanErrorPct": -2.456534293522198,
+          "coverage80": 0.39325842696629215,
+          "meanRangeWidthPct": 22.08802522834311
+        },
+        "gbdtMedian": {
+          "maePct": 19.533327447430434,
+          "aboveFloorPct": 12.596398859655196,
+          "rmsePct": 24.49315552719125,
+          "meanErrorPct": -2.5181356203652636,
+          "coverage80": 0.39325842696629215,
+          "meanRangeWidthPct": 22.08802522834311
+        },
+        "runningAccuracy": {
+          "maePct": 26.270029815530215,
+          "aboveFloorPct": 19.333101227754977,
+          "rmsePct": 31.779963012142822,
+          "meanErrorPct": 17.52706557429019,
+          "coverage80": null,
+          "meanRangeWidthPct": null
+        },
+        "questionAccuracy": {
+          "maePct": 19.480424651826066,
+          "aboveFloorPct": 12.543496064050828,
+          "rmsePct": 24.401603838633058,
+          "meanErrorPct": 12.441447207620525,
+          "coverage80": 0.42696629213483145,
+          "meanRangeWidthPct": 22.93475793338901
+        }
+      }
+    },
+    {
+      "minProblems": 40,
+      "count": 17,
+      "meanLength": 63.529411764705884,
+      "medianLength": 50,
+      "floorPct": 4.665620998129272,
+      "floorIfPredictingMedianPct": 4.648053593359256,
+      "meanActualPct": 45.17318518173673,
+      "meanSpanDays": null,
+      "meanQuizzes": null,
+      "models": {
+        "ktFit": {
+          "maePct": 28.195428169556358,
+          "aboveFloorPct": 23.529807171427088,
+          "rmsePct": 34.51780565593564,
+          "meanErrorPct": 23.451008287280498,
+          "coverage80": 0.058823529411764705,
+          "meanRangeWidthPct": 15.173507622227232
+        },
+        "ktFitDiff": {
+          "maePct": 26.86608124503187,
+          "aboveFloorPct": 22.2004602469026,
+          "rmsePct": 33.84370856468201,
+          "meanErrorPct": 23.89904289945504,
+          "coverage80": 0.11764705882352941,
+          "meanRangeWidthPct": 13.846499245942296
+        },
+        "gbdt": {
+          "maePct": 21.39727039049839,
+          "aboveFloorPct": 16.73164939236912,
+          "rmsePct": 25.134253717874582,
+          "meanErrorPct": 1.3062195752811756,
+          "coverage80": 0.11764705882352941,
+          "meanRangeWidthPct": 14.463881907265215
+        },
+        "gbdtMedian": {
+          "maePct": 21.408488651162145,
+          "aboveFloorPct": 16.742867653032874,
+          "rmsePct": 25.12908821645687,
+          "meanErrorPct": 1.4372170358692988,
+          "coverage80": 0.11764705882352941,
+          "meanRangeWidthPct": 14.463881907265215
+        },
+        "runningAccuracy": {
+          "maePct": 33.23682462349305,
+          "aboveFloorPct": 28.57120362536378,
+          "rmsePct": 39.44399796825172,
+          "meanErrorPct": 30.25646056931258,
+          "coverage80": null,
+          "meanRangeWidthPct": null
+        },
+        "questionAccuracy": {
+          "maePct": 22.196116602774282,
+          "aboveFloorPct": 17.53049560464501,
+          "rmsePct": 27.964015011095846,
+          "meanErrorPct": 16.271908907198554,
+          "coverage80": 0.23529411764705882,
+          "meanRangeWidthPct": 16.17755653874658
+        }
+      }
+    }
+  ],
+  "labels": {
+    "ktFit": "KT fitted per skill (no forgetting)",
+    "ktFitDiff": "KT fitted + difficulty (blend refitted here)",
+    "gbdt": "Boosted trees (16 generic features)",
+    "gbdtMedian": "Boosted trees, median score",
+    "runningAccuracy": "Baseline: student running accuracy",
+    "questionAccuracy": "Baseline: problem accuracy (train students)"
+  },
+  "modelsNote": "adapted from the Eedi models, all fitted on ASSISTments training students: KT per skill (skill_id; 71 of 112 skills fitted, the rest on the global fit; no timestamps, so no forgetting), the KT + difficulty blend refitted here, boosted trees on 16 generic features (KT fitted P(correct), KT fitted P(L), problem accuracy (train), problem answers (train), student running accuracy, student answers so far, skill accuracy (student), skill answers (student), last 5 accuracy, last 10 accuracy, last 20 accuracy, answer streak, same problem before, problem set accuracy (train), problem set answers (student), problem set accuracy (student)), and two baselines. No quiz-structure, time-gap or past-quiz features: the file has no timestamps and skill builders are not fixed quizzes.",
+  "runtimeSeconds": 27
+}
