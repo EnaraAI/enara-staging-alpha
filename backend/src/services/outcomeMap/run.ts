@@ -219,3 +219,40 @@ export async function outcomeMapReport() {
     itemFlags: flags.map((f) => ({ status: f._id.status, reason: f._id.reason, n: f.n })),
   };
 }
+
+/** Where the objectives come from (owner question, 18 Dec 2026): approved and draft objectives grouped by school, curriculum, subject,
+ * origin (seed, teacher, AI extraction), language and status, with the NAFS scope verdict per group (grade bands on). Counts and
+ * curriculum/school names only; no learner data. */
+export async function objectiveBreakdown() {
+  const objectives = (await LearningObjective.find({})
+    .select('id institutionId curriculumId curriculumKey level subjectKey code status origin language curriculumCodes')
+    .limit(5000).lean()) as unknown as (ObjectiveLike & { status?: string; origin?: string; language?: string })[];
+  const curIds = [...new Set(objectives.map((o) => o.curriculumId).filter(Boolean) as string[])];
+  const instIds = [...new Set(objectives.map((o) => o.institutionId).filter(Boolean) as string[])];
+  const [curricula, schools] = await Promise.all([
+    curIds.length ? Curriculum.find({ id: { $in: curIds } }).select('id level courseName name').lean() : [],
+    instIds.length ? Institution.find({ id: { $in: instIds } }).select('id name country').lean() : [],
+  ]);
+  const curOf = new Map(curricula.map((c) => [c.id, c as CurriculumLike & { name?: string; courseName?: string; level?: string }]));
+  const schoolOf = new Map(schools.map((s) => [s.id, s as { id: string; name?: string; country?: string }]));
+  const groups = new Map<string, Record<string, unknown> & { n: number; scope: Record<string, number> }>();
+  for (const o of objectives) {
+    const cur = o.curriculumId ? curOf.get(o.curriculumId) ?? null : null;
+    const school = schoolOf.get(o.institutionId ?? '');
+    const s = scopeOf(o, cur, { saudiSchool: school?.country === 'SA', gradeBands: true });
+    const row = {
+      institutionId: o.institutionId ?? null, school: school?.name ?? null, country: school?.country ?? null,
+      curriculumId: o.curriculumId ?? null, curriculum: cur?.name ?? null, course: cur?.courseName ?? null, level: o.level ?? cur?.level ?? null,
+      curriculumKey: o.curriculumKey ?? null, subjectKey: o.subjectKey ?? null, origin: o.origin ?? null, language: o.language ?? null, status: o.status ?? null,
+    };
+    const k = JSON.stringify(row);
+    const g = groups.get(k) ?? { ...row, n: 0, scope: {} };
+    g.n += 1;
+    const verdict = s.ok ? `nafs:${s.subject}:g${s.nafsGrade}` : s.reason;
+    g.scope[verdict] = (g.scope[verdict] ?? 0) + 1;
+    groups.set(k, g);
+  }
+  const rows = [...groups.values()].sort((a, b) => b.n - a.n);
+  const count = (f: (o: (typeof objectives)[number]) => string) => objectives.reduce<Record<string, number>>((m, o) => { const k = f(o); m[k] = (m[k] ?? 0) + 1; return m; }, {});
+  return { total: objectives.length, byStatus: count((o) => o.status ?? 'none'), byOrigin: count((o) => o.origin ?? 'none'), groups: rows };
+}
