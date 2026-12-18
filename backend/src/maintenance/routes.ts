@@ -9,6 +9,7 @@ import { applyBackfill, planBackfill, undoBackfill } from '../services/enrollmen
 import { shadowReport } from '../services/enrollmentShadowReport';
 import { cleanDanglingClassMembers, planDanglingClassMembers } from '../services/danglingClassMembers';
 import { maintenanceAllowed, maintenanceAuthorised } from './guards';
+import { tutorOpsRouter } from './tutorOps';
 import { seedLmsTest } from './lmsTestSeed';
 import { fullSeedStatus, removeFullSeed, runFamilySeed, runFullSeed, runSchoolAppSeed, SeedRefused } from './fullSeed/run';
 import { mockLmsRouter } from './mockLms';
@@ -724,65 +725,9 @@ router.post('/kt-process', async (req, res, next) => {
     res.json({ evidence, ktLedgerRows: await KtLedgerRow.countDocuments({ learner_id: studentId }), ktStates: await KtMasteryState.countDocuments({ learner_id: studentId }) });
   } catch (e) { next(e); }
 });
-// methodBandit (owner approved 18 Dec 2026, shadow only; docs/tutor/METHOD_BANDIT_PLAN.md steps 2-3). settle: fill rewards on one school's
-// open shadow rows from stored turn markers (writes only the bandit's own collections; no AI, $0). report: shadow stats for one school or
-// all (counts and rates only, no learner ids). Students see no change either way.
-router.post('/method-bandit/settle', async (req, res, next) => {
-  try {
-    const b = (req.body ?? {}) as { institutionId?: unknown; limit?: unknown };
-    const institutionId = typeof b.institutionId === 'string' && /^[A-Za-z0-9_.:@-]{1,128}$/.test(b.institutionId) ? b.institutionId : null;
-    if (!institutionId) { res.status(400).json({ error: 'institutionId required (one school per call)' }); return; }
-    const { settleRewards } = await import('../services/methodBanditReward');
-    res.json(await settleRewards({ institutionId, limit: typeof b.limit === 'number' ? b.limit : undefined }));
-  } catch (e) { next(e); }
-});
-router.get('/method-bandit/report', async (req, res, next) => {
-  try {
-    const q = req.query.institutionId;
-    const institutionId = typeof q === 'string' && /^[A-Za-z0-9_.:@-]{1,128}$/.test(q) ? q : undefined;
-    if (typeof q === 'string' && !institutionId) { res.status(400).json({ error: 'institutionId: letters, digits and _.:@- only' }); return; }
-    const { shadowStats } = await import('../services/methodBanditShadow');
-    res.json(await shadowStats({ institutionId }));
-  } catch (e) { next(e); }
-});
-// outcomeMap (owner approved 18 Dec 2026; docs/tutor/OUTCOME_MAP_PLAN.md): link learning objectives to NAFS 2026 outcomes (embeddings
-// first; the tutor model only for unclear ones, under OUTCOME_MAP_AI_BUDGET_USD), the report, and the Q-matrix flags. Nothing runs
-// unless the switch is on. run and qmatrix are dry runs unless dryRun is false; run calls AI only with useAi true and dryRun false.
-const OM_ID = /^[A-Za-z0-9_.:@-]{1,128}$/;
-const omOff = (res: Response) => res.status(409).json({ enabled: false, error: 'outcomeMap is off (ENARA_ENGINE_V2)' });
-router.post('/outcome-map/run', async (req, res, next) => {
-  try {
-    const { outcomeMapOn, runOutcomeMap } = await import('../services/outcomeMap/run');
-    if (!outcomeMapOn()) { omOff(res); return; }
-    const b = (req.body ?? {}) as Record<string, unknown>;
-    for (const k of ['curriculumKey', 'institutionId'] as const) {
-      if (b[k] !== undefined && (typeof b[k] !== 'string' || !OM_ID.test(b[k] as string))) { res.status(400).json({ error: `${k}: letters, digits and _.:@- only` }); return; }
-    }
-    const bool = (v: unknown, d: boolean) => (typeof v === 'boolean' ? v : d);
-    res.json(await runOutcomeMap({
-      curriculumKey: b.curriculumKey as string | undefined, institutionId: b.institutionId as string | undefined,
-      dryRun: bool(b.dryRun, true), useAi: bool(b.useAi, false), force: bool(b.force, false), gradeBands: bool(b.gradeBands, false),
-      limit: typeof b.limit === 'number' ? b.limit : undefined, capUsd: typeof b.capUsd === 'number' ? b.capUsd : undefined,
-    }));
-  } catch (e) { next(e); }
-});
-router.get('/outcome-map/report', async (_req, res, next) => {
-  try {
-    const { outcomeMapOn, outcomeMapReport } = await import('../services/outcomeMap/run');
-    if (!outcomeMapOn()) { omOff(res); return; }
-    res.json(await outcomeMapReport());
-  } catch (e) { next(e); }
-});
-router.post('/outcome-map/qmatrix', async (req, res, next) => {
-  try {
-    const { outcomeMapOn } = await import('../services/outcomeMap/run');
-    if (!outcomeMapOn()) { omOff(res); return; }
-    const b = (req.body ?? {}) as { institutionId?: unknown; minAnswers?: unknown; dryRun?: unknown };
-    if (b.institutionId !== undefined && (typeof b.institutionId !== 'string' || !OM_ID.test(b.institutionId))) { res.status(400).json({ error: 'institutionId: letters, digits and _.:@- only' }); return; }
-    const { runQmatrix } = await import('../services/outcomeMap/qmatrix');
-    res.json(await runQmatrix({ institutionId: b.institutionId as string | undefined, minAnswers: typeof b.minAnswers === 'number' ? b.minAnswers : undefined, dryRun: typeof b.dryRun === 'boolean' ? b.dryRun : true }));
-  } catch (e) { next(e); }
-});
+// The tutor's own operations (method picker settle/report, outcome map run/report/Q-matrix): tutorOps.ts, also served on the KSA
+// lms-test staging server through stagingSeed.ts, where this shared router answers 404.
+router.use(tutorOpsRouter);
 // Tutor provider checks (llmCheck.ts): the endpoint's models and timings, and one request through the adapter for the quality check.
 router.get('/llm-check', async (_req, res, next) => {
   try { res.json(await llmCheck()); } catch (e) { next(e); }

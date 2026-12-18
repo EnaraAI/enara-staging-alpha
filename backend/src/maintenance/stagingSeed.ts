@@ -12,6 +12,7 @@ import { SyncRefused, syncSeedPasswords } from './seedPasswordSync';
 import { BUDGET_ERROR_CODES } from '../services/aiBudget';
 import { TASHKEEL_EVAL_QUESTIONS, TashkeelEvalRefused, tashkeelEvalOne } from './tashkeelEval';
 import { mockLmsRouter } from './mockLms';
+import { TUTOR_OPS_PATHS, tutorOpsRouter } from './tutorOps';
 import { stagingAiBudget } from './stagingAiBudget';
 import { runHealthCheck, setupHealthCheck } from './healthCheck';
 import { DemoStudentRefused, createDemoStudent, deleteDemoStudent, demoStudentStatus } from './demoStudent';
@@ -108,13 +109,16 @@ router.use((_req: Request, _res: Response, next: NextFunction) => {
 router.use('/mock-lms', mockLmsRouter);
 
 router.use((req: Request, res: Response, next: NextFunction) => {
-  if (!['/seed-lms-test', '/full-seed', '/seed-counts', '/env-check', '/tashkeel-eval', '/health-check/setup', '/health-check/run', '/seed-password-sync', '/ai-budget', '/demo-student', '/attempt-evidence-backfill', '/tester-check-cleanup'].includes(req.path)) return next('router');
+  if (!['/seed-lms-test', '/full-seed', '/seed-counts', '/env-check', '/tashkeel-eval', '/health-check/setup', '/health-check/run', '/seed-password-sync', '/ai-budget', '/demo-student', '/attempt-evidence-backfill', '/tester-check-cleanup', ...TUTOR_OPS_PATHS].includes(req.path)) return next('router');
   if (!maintenanceAuthorised(req.headers.authorization)) {
     res.status(401).json({ error: 'Unauthorized' });
     return;
   }
   next();
 });
+
+// The tutor's operations (tutorOps.ts: method picker settle/report, outcome map run/report/Q-matrix), behind the guard and token above.
+router.use(tutorOpsRouter);
 
 router.post('/seed-lms-test', async (req, res, next) => {
   try {
