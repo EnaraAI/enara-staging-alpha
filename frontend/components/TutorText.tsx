@@ -2,6 +2,7 @@ import React from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import { Zap, ArrowRight } from 'lucide-react';
 import { firstStrongDir, prepareTutorMarkdown } from '../services/tutorMarkdown';
+import { rehypeWordFade } from './tutor/TutorMotion';
 
 // One renderer for every tutor reply a learner sees: the student tutor chat,
 // the course tutor (streamed), the review tutor, the children's chat and the
@@ -26,6 +27,8 @@ export interface TutorTextProps {
   simple?: boolean;
   /** The reply's sources (meta.citations), shown on the [n] chips. */
   citations?: TutorCitation[] | null;
+  /** Calm chat: a reply that just arrived whole fades in word by word. */
+  reveal?: boolean;
   onNavigate?: (page: string) => void;
   onStartAssessment?: (id: string) => void;
   className?: string;
@@ -75,7 +78,7 @@ function citationTitle(n: number, c?: TutorCitation) {
   return [c.fileName, c.section, c.page ? `page ${c.page}` : ''].filter(Boolean).join(', ');
 }
 
-export const TutorText: React.FC<TutorTextProps> = ({ text, streaming, simple, citations, onNavigate, onStartAssessment, className = '' }) => {
+export const TutorText: React.FC<TutorTextProps> = ({ text, streaming, simple, citations, reveal, onNavigate, onStartAssessment, className = '' }) => {
   const source = prepareTutorMarkdown(text || '', { streaming, simple });
   const byNumber = new Map((citations || []).map((c) => [Number(c.n), c]));
 
@@ -156,6 +159,8 @@ export const TutorText: React.FC<TutorTextProps> = ({ text, streaming, simple, c
       style={{ whiteSpace: 'normal', unicodeBidi: 'isolate' }}>
       <Markdown
         remarkPlugins={[remarkHtmlAsText, remarkLineBreaks]}
+        // Calm chat: while the reply streams, the newest words fade in (none of this once it is complete).
+        rehypePlugins={streaming ? [rehypeWordFade] : reveal ? [[rehypeWordFade, { stagger: true }]] : []}
         components={components}
         // Only these leave the page; anything else (javascript:, data:) becomes plain text above.
         urlTransform={(url) => (SAFE_LINK.test(url) || url.startsWith('#') ? url : '')}

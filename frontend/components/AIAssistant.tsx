@@ -14,7 +14,6 @@ import {
   AlertCircle, 
   Lightbulb,
   MessageSquare,
-  Loader2,
   Mic,
   MicOff,
   History,
@@ -26,6 +25,7 @@ import {
   ExternalLink
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
+import { TutorThinking, TutorSuggestions, TutorReactionBadge, asTutorReaction, langOf } from './tutor/TutorMotion';
 import { Student, Assessment } from '../types';
 
 import { MessageContent } from './MessageContent';
@@ -80,7 +80,9 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
   const [isMinimized, setIsMinimized] = useState(false);
   const [activeTab, setActiveTab] = useState<'chat' | 'history'>('chat');
   const [input, setInput] = useState('');
-  const [messages, setMessages] = useState<{ role: 'user' | 'ai'; text: string; timestamp: Date; topic?: string; citations?: { n: number; fileName: string; page: number | null }[] }[]>([]);
+  const [messages, setMessages] = useState<{ role: 'user' | 'ai'; text: string; timestamp: Date; topic?: string; citations?: { n: number; fileName: string; page: number | null }[]; reaction?: string }[]>([]);
+  // Calm chat: the tutor reply that just arrived (its words fade in once); the timestamp object names it.
+  const [freshReply, setFreshReply] = useState<Date | null>(null);
 
   useEffect(() => {
     if (isOpen) {
@@ -177,12 +179,15 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
       }
       const result: any = await sendTutorMessage(tutorSessionIdRef.current!, userMessage);
       const reply = result.assistantMessage;
+      const stamp = reply?.timestamp ? new Date(reply.timestamp) : new Date();
+      setFreshReply(stamp);
       setMessages(prev => [...prev, {
         role: 'ai',
         text: reply?.text || "I'm sorry, I couldn't process that request right now.",
-        timestamp: reply?.timestamp ? new Date(reply.timestamp) : new Date(),
+        timestamp: stamp,
         topic: 'General',
         citations: reply?.meta?.citations,
+        ...(asTutorReaction(reply?.meta?.reaction) ? { reaction: reply.meta.reaction } : {}),
       }]);
     } catch (error) {
       const message = error instanceof Error && error.message ? error.message : 'The tutor is unavailable right now.';
@@ -291,11 +296,10 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
     scrollToBottom();
   }, [messages]);
 
-  const handleSend = async () => {
-    if (!input.trim() || isLoading) return;
-
-    const userMessage = input.trim();
-    setInput('');
+  const handleSend = async (picked?: string) => {
+    const userMessage = (typeof picked === 'string' ? picked : input).trim();
+    if (!userMessage || isLoading) return;
+    if (typeof picked !== 'string') setInput('');
     setMessages(prev => [...prev, { role: 'user', text: userMessage, timestamp: new Date(), topic: 'General' }]);
     setIsLoading(true);
     await getAIResponse(userMessage);
@@ -386,13 +390,16 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
             <>
               {/* Messages */}
               <div className={spark ? 'sp-tutor-msgs flex-1 overflow-y-auto' : 'flex-1 overflow-y-auto p-6 space-y-6 bg-slate-50/50'}>
-                {messages.map((msg, i) => (
-                  <div key={`chat-msg-${i}-${msg.timestamp?.getTime() || i}`} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                    <div data-testid={msg.role === 'ai' ? 'tutor-reply' : undefined} className={spark ? `sp-tutor-bubble ${msg.role === 'user' ? 'me' : 'ai'}` : `max-w-[85%] p-4 rounded-2xl text-sm leading-relaxed ${
+                {messages.map((msg, i) => {
+                  // The tutor's reaction to this learner message rides on the reply that follows it.
+                  const reaction = msg.role === 'user' && messages[i + 1]?.role === 'ai' ? asTutorReaction(messages[i + 1].reaction) : undefined;
+                  return (
+                  <div key={`chat-msg-${i}-${msg.timestamp?.getTime() || i}`} className={`tm-enter flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
+                    <div data-testid={msg.role === 'ai' ? 'tutor-reply' : undefined} data-rx={reaction ? 'true' : undefined} className={`tm-rx-host ${spark ? `sp-tutor-bubble ${msg.role === 'user' ? 'me' : 'ai'}` : `max-w-[85%] p-4 rounded-2xl text-sm leading-relaxed ${
                       msg.role === 'user' 
                         ? 'bg-slate-900 text-white rounded-tr-none shadow-lg' 
                         : 'bg-white text-slate-700 border border-slate-100 rounded-tl-none shadow-sm'
-                    }`}>
+                    }`}`}>
                       {msg.role === 'user' ? (
                         <div>{msg.text}</div>
                       ) : (
@@ -401,6 +408,7 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                           onNavigate={onNavigate} 
                           onStartAssessment={onStartAssessment} 
                           citations={msg.citations}
+                          reveal={msg.timestamp === freshReply && i === messages.length - 1}
                         />
                       )}
                       {msg.role === 'ai' && msg.citations?.length ? (
@@ -416,16 +424,20 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                       <div className={spark ? 'sp-tutor-time' : `text-[8px] mt-2 font-bold uppercase tracking-widest ${msg.role === 'user' ? 'text-white/40' : 'text-slate-400'}`}>
                         {formatWhen(msg.timestamp, { hour: 'numeric', minute: '2-digit', hour12: true })} • {msg.topic}
                       </div>
+                      {reaction && <TutorReactionBadge reaction={reaction} lang={langOf(msg.text)} />}
                     </div>
                   </div>
-                ))}
+                  );
+                })}
                 {isLoading && (
-                  <div className="flex justify-start">
-                    <div className={spark ? 'sp-tutor-bubble ai flex items-center gap-2' : 'bg-white p-4 rounded-2xl rounded-tl-none border border-slate-100 shadow-sm flex items-center gap-3'}>
-                      <Loader2 size={16} className={spark ? 'animate-spin' : 'text-teal-500 animate-spin'} />
-                      <span className={spark ? 'sp-muted' : 'text-xs font-bold text-slate-400 uppercase tracking-widest'}>{spark ? 'Thinking…' : 'Analyzing...'}</span>
+                  <div className="tm-enter flex justify-start">
+                    <div className={spark ? 'sp-tutor-bubble ai' : 'bg-white p-4 rounded-2xl rounded-tl-none border border-slate-100 shadow-sm'}>
+                      <TutorThinking lang={langOf([...messages].reverse().find(m => m.role === 'user')?.text)} label={isStudent ? undefined : 'Analyzing…'} />
                     </div>
                   </div>
+                )}
+                {isStudent && !isLoading && messages.length > 0 && messages[messages.length - 1].role === 'ai' && messages.some(m => m.role === 'user') && (
+                  <TutorSuggestions key={messages.length} lang={langOf(messages[messages.length - 1].text)} onPick={(prompt) => handleSend(prompt)} />
                 )}
                 <div ref={messagesEndRef} />
               </div>
@@ -477,7 +489,7 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                     )}
                     <button 
                       type="button"
-                      onClick={handleSend}
+                      onClick={() => handleSend()}
                       disabled={!input.trim() || isLoading}
                       aria-label="Send"
                       className={spark ? 'sp-tutor-send' : 'w-8 h-8 rounded-xl bg-slate-900 text-white flex items-center justify-center hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed transition-all'}

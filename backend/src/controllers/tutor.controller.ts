@@ -41,6 +41,7 @@ import { toPlainObject } from '../utils/serialize';
 import { TutorSession, TeachingMethod } from '../models/TutorSession';
 import { generateMessageId, generateTutorSessionId } from '../utils/idGenerator';
 import { appendTutorMessages, deleteTutorMessages, loadTutorMessages } from '../services/tutorMessages';
+import { pickTutorReaction, tutorReactionsOn } from '../services/tutorReaction';
 import { buildCourseTree } from '../services/studentCourseService';
 import { describeSnapshot, getLearnerSnapshot } from '../services/learnerSnapshot';
 import {
@@ -212,6 +213,8 @@ interface TutorTurn {
   prevWorkOn?: { errorId: string; hintLevel: number };
   turnLockId?: string;
   turnLockReleased?: boolean;
+  /** tutorReactions: the reactions on the tutor's last few replies in this session (newest last). */
+  recentReactions?: string[];
   // Builds the direct-model request (retrieval, objective focus, learner snapshot).
   directParams?: () => Promise<TutorRequestParams>;
   // TRACK 2 (exampleGuard): hits on the model's first draft, and whether one regeneration was made.
@@ -323,6 +326,7 @@ async function prepareTutorTurn(req: AuthRequest): Promise<TutorTurn> {
   const extraRules = [session.handoff?.prompt, policyRule(tutorPolicy.policy)].filter(Boolean) as string[];
   const turn: TutorTurn = { studentId, session, text: text.trim(), method, userMessage, earlierCount: earlier.length, lessonTitle, sources: [], turnLockId, spoken: context?.spoken === true };
   if (prevLt?.workOnErrorId) turn.prevWorkOn = { errorId: prevLt.workOnErrorId, hintLevel: prevLt.hintLevel ?? 0 }; // workOn
+  if (tutorReactionsOn()) turn.recentReactions = (earlier as { role?: string; meta?: { reaction?: unknown } }[]).slice(-6).filter((m) => m.role !== 'user').map((m) => (typeof m.meta?.reaction === 'string' ? m.meta.reaction : ''));
   if (!(enaraCourseId || isDirectTutorModelConfigured())) return turn;
 
   try {
@@ -528,6 +532,8 @@ async function finishTutorTurn(turn: TutorTurn, reply: TutorReply | null) {
   const practice = practiceOutcome(practiceTurn);
   if (practice && engineV2('workOn')) await recordTutorOutcome({ studentId: turn.session.studentId, objectiveId: practiceTurn?.objectiveId, sessionId: turn.session.id, right: practice === 'right' });
   const rolePlayTag = turn.rolePlay && reply && !turn.language ? await completeSubjectRolePlay(turn.rolePlay, { institutionId: turn.session.institutionId, studentId: turn.studentId, messageId: assistantId }) : undefined;
+  // tutorReactions: at most one emoji on the learner's message, read from the model's own hidden line (no extra call).
+  const reaction = tutorReactionsOn() ? pickTutorReaction({ modelReply: Boolean(reply), assessment: turn.languageMarker?.assessment ?? null, learnerText: turn.text, outOfScope: turn.outOfScope, injection: turn.injection, recentReactions: turn.recentReactions }) : undefined;
   const assistantMessage = {
     id: assistantId,
     role: 'ai' as const,
@@ -546,6 +552,7 @@ async function finishTutorTurn(turn: TutorTurn, reply: TutorReply | null) {
       ...(practiceTurn ? { practiceTurn } : {}),
       ...(rolePlayTag ? { rolePlay: rolePlayTag } : {}),
       ...(turn.outOfScope && reply ? { outOfScope: true } : {}),
+      ...(reaction ? { reaction } : {}),
       ...(turn.repaired ? { repaired: true } : {}),
       ...(turn.injection ? { injection: turn.injection } : {}),
       // kidsAudioVisual: picture choices named in the trusted hidden line (under 9 only; the prompt line is given only then).

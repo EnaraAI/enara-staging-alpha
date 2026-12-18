@@ -1,0 +1,93 @@
+/* Calm tutor chat (owner pick "A · Calm", 18 Dec 2026): gentle motion in both tutor chats.
+   Thinking spark + shimmer, messages rise in, new words fade in while streaming, pictures
+   reveal from a soft placeholder, suggestion chips, tutor reactions on the learner's message.
+   All motion stops with the device's "reduce motion" setting, or with the teacher-set
+   accessibility setting "Reduce motion" (html.a11y-rm, accessibility week 1). */
+
+.tm-root, .spark { --tm-a: #0d9488; --tm-b: #6d4aff; }
+.spark { --tm-a: var(--electric, #2f6bff); --tm-b: var(--violet, #6d4aff); }
+
+/* ---- thinking ---- */
+.tm-thinking { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; }
+.tm-spark { width: 18px; height: 18px; flex: none; color: var(--tm-a); animation: tm-spin 2.4s linear infinite; }
+.tm-spark path { animation: tm-breathe 1.6s ease-in-out infinite; transform-origin: 12px 12px; }
+.tm-shimmer {
+  font-weight: 600;
+  background: linear-gradient(90deg, #64748b 0%, #64748b 35%, var(--tm-a) 50%, #64748b 65%, #64748b 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text; background-clip: text; color: transparent;
+  animation: tm-shimmer 1.8s linear infinite;
+}
+.tm-draft { display: block; width: 220px; max-width: 100%; height: 128px; margin-top: 8px; border-radius: 10px; }
+@keyframes tm-spin { to { transform: rotate(360deg); } }
+@keyframes tm-breathe { 0%, 100% { transform: scale(0.85); opacity: 0.75; } 50% { transform: scale(1.05); opacity: 1; } }
+@keyframes tm-shimmer { from { background-position: 100% 0; } to { background-position: -150% 0; } }
+
+/* ---- messages rise in ---- */
+.tm-enter { animation: tm-rise 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@keyframes tm-rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+/* ---- new words fade in while the reply streams ---- */
+.tm-word { animation: tm-word 360ms ease-out both; }
+.tm-word[style] { animation-delay: min(calc(var(--w, 0) * 22ms), 1400ms); }
+@keyframes tm-word { from { opacity: 0; filter: blur(2px); } to { opacity: 1; filter: none; } }
+
+/* ---- pictures: soft placeholder, then blur to sharp ---- */
+.tm-skeleton {
+  background: linear-gradient(100deg, #eef2f7 30%, #f8fafc 50%, #eef2f7 70%);
+  background-size: 300% 100%;
+  animation: tm-sweep 1.4s ease-in-out infinite;
+}
+@keyframes tm-sweep { from { background-position: 100% 0; } to { background-position: 0 0; } }
+.tm-media { position: relative; }
+.tm-media > .tm-skeleton { position: absolute; inset: 0; }
+.tm-media img, .tm-media iframe { transition: opacity 500ms ease, filter 700ms ease, transform 700ms ease; }
+.tm-media[data-loaded="false"] img, .tm-media[data-loaded="false"] iframe { opacity: 0; filter: blur(14px); transform: scale(1.02); }
+.tm-media[data-loaded="true"] img, .tm-media[data-loaded="true"] iframe { opacity: 1; filter: none; transform: none; }
+.tm-media img { min-height: 120px; }
+
+/* ---- suggestion chips ---- */
+.tm-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 2px; }
+.tm-chip {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 5px 10px; border-radius: 999px; border: 1px solid #e2e8f0; background: #fff;
+  font-size: 12px; font-weight: 600; line-height: 16px; color: #334155; cursor: pointer;
+  transition: border-color 150ms ease, background-color 150ms ease, transform 150ms ease;
+  animation: tm-rise 300ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: calc(var(--i, 0) * 70ms + 120ms);
+}
+.tm-chip:hover { border-color: var(--tm-a); background: #f8fafc; transform: translateY(-1px); }
+.tm-chip:focus-visible { outline: 2px solid var(--tm-a); outline-offset: 2px; }
+.tm-chip svg { color: var(--tm-a); }
+
+/* ---- tutor reaction on the learner's message ---- */
+.tm-rx-host { position: relative; }
+.tm-rx-host[data-rx="true"] { margin-bottom: 12px; }
+.tm-rx {
+  position: absolute; bottom: -12px; inset-inline-start: -8px;
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 26px; height: 26px; padding: 0 4px; border-radius: 999px;
+  background: #fff; border: 1px solid #e2e8f0; box-shadow: 0 2px 6px rgba(15, 23, 42, 0.12);
+  font-size: 15px; line-height: 1;
+  animation: tm-pop 520ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+.tm-rx::after {
+  content: ""; position: absolute; inset: -3px; border-radius: inherit; border: 2px solid var(--tm-a);
+  opacity: 0; animation: tm-burst 700ms ease-out 120ms both;
+}
+@keyframes tm-pop { 0% { opacity: 0; transform: scale(0.2) rotate(-25deg); } 70% { opacity: 1; transform: scale(1.15) rotate(6deg); } 100% { transform: none; } }
+@keyframes tm-burst { 0% { opacity: 0.7; transform: scale(0.8); } 100% { opacity: 0; transform: scale(1.8); } }
+
+/* ---- reduce motion: no movement, everything shown at once ---- */
+@media (prefers-reduced-motion: reduce) {
+  .tm-spark, .tm-spark path, .tm-shimmer, .tm-enter, .tm-word, .tm-skeleton, .tm-chip, .tm-rx, .tm-rx::after { animation: none !important; }
+  .tm-shimmer { color: #64748b; background: none; }
+  .tm-media img, .tm-media iframe, .tm-chip { transition: none !important; }
+  .tm-media[data-loaded="false"] img, .tm-media[data-loaded="false"] iframe { filter: none; transform: none; }
+  .tm-chip:hover { transform: none; }
+}
+html.a11y-rm :is(.tm-spark, .tm-spark path, .tm-shimmer, .tm-enter, .tm-word, .tm-skeleton, .tm-chip, .tm-rx) { animation: none !important; }
+html.a11y-rm .tm-rx::after { animation: none !important; }
+html.a11y-rm .tm-shimmer { color: #64748b; background: none; }
+html.a11y-rm :is(.tm-media img, .tm-media iframe, .tm-chip) { transition: none !important; }
+html.a11y-rm .tm-media[data-loaded="false"] :is(img, iframe) { filter: none; transform: none; }

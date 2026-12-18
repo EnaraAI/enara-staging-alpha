@@ -37,10 +37,12 @@ export interface MessageContentProps {
   streaming?: boolean;
   /** The reply's sources (meta.citations), for the [n] chips. */
   citations?: TutorCitation[] | null;
+  /** Calm chat: a reply that just arrived whole fades in word by word. */
+  reveal?: boolean;
 }
 
 /** A tutor or assistant reply: thinking removed, then the shared TutorText renderer. */
-export const MessageContent: React.FC<MessageContentProps> = ({ text, onNavigate, onStartAssessment, className = '', streaming, citations }) => {
+export const MessageContent: React.FC<MessageContentProps> = ({ text, onNavigate, onStartAssessment, className = '', streaming, citations, reveal }) => {
   const cleanedText = stripThinkingContent(text);
   if (!cleanedText) {
     return streaming ? null : <span className="text-slate-400 italic">No content generated.</span>;
@@ -50,6 +52,7 @@ export const MessageContent: React.FC<MessageContentProps> = ({ text, onNavigate
       text={cleanedText}
       streaming={streaming}
       citations={citations}
+      reveal={reveal}
       onNavigate={onNavigate}
       onStartAssessment={onStartAssessment}
       className={`markdown-body ${className}`}
