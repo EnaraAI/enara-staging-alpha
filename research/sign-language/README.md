@@ -7,7 +7,7 @@ position data. CPU only, on the company Modal account (MODAL2 workspace).
 
 | Path | What |
 |---|---|
-| `raw/karsl/...` | KArSL raw videos, KArSL-100 signs only (IDs 0071-0170), Drive folder layout kept |
+| `raw/karsl/<signer 01-03>/<train or test>/...` | KArSL raw videos, KArSL-100 signs only (IDs 0071-0170), unpacked from the `0071-0170.7z` archive of each signer and split (6 archives, about 18.2 GB as listed on Drive); depth/skeleton streams, if any, are dropped. A `<archive>.unpacked.json` marker replaces each archive. |
 | `raw/isharah/...` | Isharah public sample, everything in the folder |
 | `keypoints/<source>/<same path>.npy` | one file per clip: frames x 75 x 3, float16. Rows 0-32 pose, 33-53 left hand, 54-74 right hand (MediaPipe Holistic). x, y are relative to the frame, z relative depth. NaN where nothing was detected. Face is not stored. |
 | `labels.csv` | source, sign_id, signer, split, raw_path, keypoints_path, frames, fps, hand_rate (share of frames with a hand) |

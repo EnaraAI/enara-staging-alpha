@@ -47,7 +47,7 @@ GB = 1024 ** 3
 
 vol = modal.Volume.from_name(VOL_NAME, create_if_missing=True)
 dl_image = (modal.Image.debian_slim(python_version="3.11")
-            .apt_install("unar")
+            .apt_install("p7zip-full", "unar")
             .pip_install("gdown==5.2.0", "requests==2.32.3"))
 kp_image = (modal.Image.debian_slim(python_version="3.11")
             .apt_install("libgl1", "libglib2.0-0")
@@ -274,7 +274,8 @@ def plan_sources():
         elif total > KARSL_CAP_GB * GB:
             k.update(status="stop", reason=f"KArSL-100 can't be fetched alone; archives total {total / GB:.1f} GB, over the cap")
         else:
-            k.update(status="ok", download=[{**a, "source": "karsl"} for a in want])
+            docs = [f for f in files if f["kind"] == "other" and "/" not in f["rel"]]  # labels / readme next to the signer folders
+            k.update(status="ok", download=[{**a, "source": "karsl"} for a in want + docs])
     elif imgs:
         k.update(status="stop", reason="the raw folder holds frames (images), not videos")
     else:
@@ -310,42 +311,106 @@ def plan_sources():
 
 
 # ---------------------------------------------------------------------------------------------------------------- download
+INPUT_TAG = re.compile(r"<input\b[^>]*>", re.I)
+
+
+def direct_download(sess, fid, part):
+    """Plain requests download through Drive's own confirm form (large files); resumes a partial file. '' on success."""
+    url, params = "https://drive.usercontent.google.com/download", {"id": fid, "export": "download"}
+    for _ in range(3):
+        have = os.path.getsize(part) if os.path.exists(part) else 0
+        hdr = {"Range": f"bytes={have}-"} if have else {}
+        r = sess.get(url, params=params, headers=hdr, stream=True, timeout=120)
+        if r.status_code in (200, 206) and "text/html" not in r.headers.get("content-type", ""):
+            with open(part, "ab" if r.status_code == 206 else "wb") as fh:
+                for chunk in r.iter_content(8 << 20):
+                    fh.write(chunk)
+            return ""
+        if r.status_code == 416:
+            return ""
+        txt = r.text[:300000]
+        if re.search(r"too many users|quota", txt, re.I):
+            return "quota"
+        form = re.search(r'<form[^>]*id="download-form"[^>]*>(.*?)</form>', txt, re.S) or \
+            re.search(r'<form[^>]*action="[^"]*download[^"]*"[^>]*>(.*?)</form>', txt, re.S)
+        if not form:
+            title = re.search(r"<title>(.*?)</title>", txt, re.S)
+            return f"html http {r.status_code}: {htmllib.unescape(title.group(1)).strip()[:80] if title else ''}"
+        act = re.search(r'action="([^"]+)"', form.group(0))
+        url = htmllib.unescape(act.group(1)) if act else url
+        params = {}
+        for tag in INPUT_TAG.findall(form.group(1)):
+            n, v = re.search(r'name="([^"]*)"', tag), re.search(r'value="([^"]*)"', tag)
+            if n:
+                params[n.group(1)] = htmllib.unescape(v.group(1)) if v else ""
+    return "confirm loop"
+
+
 @app.function(image=dl_image, volumes={DATA: vol}, cpu=0.5, memory=1024, timeout=6 * 3600, max_containers=6,
               retries=modal.Retries(max_retries=1, initial_delay=30.0))
 def download_batch(items):
     import gdown
+    sess = _session()
     t0, out, streak = time.time(), [], 0
     for it in items:
         dest = raw_dest(it["source"], it["rel"])
-        if (os.path.exists(dest) and os.path.getsize(dest) > 0) or os.path.exists(dest + ".unpacked.json"):
-            out.append({"rel": dest, "status": "skipped", "bytes": os.path.getsize(dest) if os.path.exists(dest) else 0})
+        if os.path.exists(dest + ".unpacked.json"):
+            out.append({"rel": dest, "status": "skipped", "bytes": json.load(open(dest + ".unpacked.json"))["archive_bytes"]})
+            continue
+        if os.path.exists(dest) and os.path.getsize(dest) > 0:
+            out.append({"rel": dest, "status": "skipped", "bytes": os.path.getsize(dest)})
             continue
         if streak >= 3:  # Drive is refusing this batch (quota); leave the rest for a rerun instead of waiting hours
             out.append({"rel": dest, "status": "failed", "error": "skipped after repeated quota errors", "bytes": 0})
             continue
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         part, err = dest + ".part", ""
-        for attempt in range(5):
-            try:
-                got = gdown.download(id=it["id"], output=part, quiet=True)
-                if got and os.path.exists(part) and os.path.getsize(part) > 0:
+        if os.path.exists(part):
+            os.remove(part)
+        for attempt in range(4):
+            errs = []
+            gpart = dest + ".gdown"
+            try:  # 1) gdown
+                got = gdown.download(id=it["id"], output=gpart, quiet=True)
+                if got and os.path.exists(gpart) and os.path.getsize(gpart) > 0:
+                    os.replace(gpart, part)
+                else:
+                    errs.append("gdown: empty")
+            except Exception as e:  # noqa: BLE001
+                errs.append(f"gdown {type(e).__name__}: {' '.join(str(e).split())[:160]}")
+            if os.path.exists(gpart):
+                os.remove(gpart)
+            if errs:  # 2) Drive's own confirm form, plain requests (resumes a partial .part from an earlier attempt)
+                try:
+                    e2 = direct_download(sess, it["id"], part)
+                    if e2:
+                        errs.append("direct: " + e2)
+                    else:
+                        errs = []
+                except Exception as e:  # noqa: BLE001
+                    errs.append(f"direct {type(e).__name__}")
+            if not errs and os.path.exists(part) and os.path.getsize(part) > 0:
+                exp = it.get("size", -1)
+                if exp > 0 and os.path.getsize(part) < 0.97 * exp:
+                    errs.append(f"short file {os.path.getsize(part)} of ~{exp}")
+                else:
                     os.replace(part, dest)
                     err = ""
                     break
-                err = "empty"
-            except Exception as e:  # noqa: BLE001
-                q = re.search(r"too many users|quota|many accesses", str(e), re.I)
-                err = type(e).__name__ + (": quota" if q else "")
-            if attempt < 4:
-                time.sleep(min(600, (60 if "quota" in err else 10) * 2 ** attempt) + random.random() * 10)
-        if os.path.exists(part):
-            os.remove(part)
+            err = " | ".join(errs) or "empty"
+            print("DL retry", attempt + 1, it["rel"], "-", err[:300], flush=True)
+            if attempt < 3:
+                time.sleep(min(600, (90 if "quota" in err.lower() else 15) * 2 ** attempt) + random.random() * 10)
         if err:
             streak += 1
-            out.append({"rel": dest, "status": "failed", "error": err, "bytes": 0})
+            if os.path.exists(part):
+                os.remove(part)
+            out.append({"rel": dest, "status": "failed", "error": err[:400], "bytes": 0})
         else:
             streak = 0
             out.append({"rel": dest, "status": "ok", "bytes": os.path.getsize(dest)})
+            print("DL ok", it["rel"], f"{os.path.getsize(dest) / GB:.2f} GB", flush=True)
+        vol.commit()
         time.sleep(0.5)
     vol.commit()
     return {"items": out, "secs": time.time() - t0, "cpu": 0.5, "mem_gb": 1.0}
@@ -354,53 +419,76 @@ def download_batch(items):
 # ------------------------------------------------------------------------------------------------------------------ unpack
 @app.function(image=dl_image, volumes={DATA: vol}, cpu=1.0, memory=2048, timeout=4 * 3600, max_containers=3)
 def unpack(archive_path):
-    """Keep only the clips we need (KArSL: videos of signs 0071-0170; Isharah: everything), then drop the archive."""
-    import shutil
+    """Unpack next to the archive, drop depth/skeleton streams (KArSL archives are already per sign range), then drop the archive."""
     import subprocess
-    import zipfile
     t0 = time.time()
-    source = os.path.relpath(archive_path, f"{DATA}/raw").split("/")[0]
+    if os.path.exists(archive_path + ".unpacked.json") or not os.path.exists(archive_path):
+        return {"archive": archive_path, "kept": 0, "kinds": {}, "skipped": True, "secs": time.time() - t0, "cpu": 1.0, "mem_gb": 2.0}
     base = os.path.dirname(archive_path)
-    keep = (lambda m: kind_of(m) == "video" and in_range(file_sign(m)) and not SKIP_PART.search(m)) if source == "karsl" \
-        else (lambda m: not m.endswith("/"))
-    kept = []
-    if archive_path.lower().endswith(".zip"):
-        with zipfile.ZipFile(archive_path) as z:
-            for m in z.namelist():
-                if keep(m):
-                    z.extract(m, base)
-                    kept.append(m)
-    else:
-        tmp = "/tmp/unpack"
-        shutil.rmtree(tmp, ignore_errors=True)
-        subprocess.run(["unar", "-q", "-f", "-o", tmp, archive_path], check=True, stdout=subprocess.DEVNULL)
-        for root, _, fs in os.walk(tmp):
-            for f in fs:
-                rel = os.path.relpath(os.path.join(root, f), tmp)
-                if keep(rel):
-                    os.makedirs(os.path.dirname(os.path.join(base, rel)), exist_ok=True)
-                    shutil.move(os.path.join(root, f), os.path.join(base, rel))
-                    kept.append(rel)
-        shutil.rmtree(tmp, ignore_errors=True)
+    before = set()
+    for root, _, fs in os.walk(base):
+        before.update(os.path.join(root, f) for f in fs)
+    r = subprocess.run(["7z", "x", "-y", "-bd", f"-o{base}", archive_path], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    tool = "7z"
+    if r.returncode != 0:
+        tool = "unar"
+        subprocess.run(["unar", "-q", "-f", "-D", "-o", base, archive_path], check=True, stdout=subprocess.DEVNULL)
+    kinds_seen, kept, dropped = {}, 0, 0
+    for root, _, fs in os.walk(base):
+        for f in fs:
+            p = os.path.join(root, f)
+            if p in before or p.endswith(".unpacked.json"):
+                continue
+            rel = os.path.relpath(p, base)
+            if SKIP_PART.search(rel):
+                os.remove(p)
+                dropped += 1
+                continue
+            k = kind_of(f)
+            kinds_seen[k] = kinds_seen.get(k, 0) + 1
+            kept += 1
     size = os.path.getsize(archive_path)
     with open(archive_path + ".unpacked.json", "w") as fh:
-        json.dump({"archive_bytes": size, "kept": len(kept)}, fh)
+        json.dump({"archive_bytes": size, "kept": kept, "dropped": dropped, "kinds": kinds_seen, "tool": tool}, fh)
     os.remove(archive_path)
     vol.commit()
-    return {"archive": archive_path, "kept": len(kept), "archive_bytes": size, "secs": time.time() - t0, "cpu": 1.0, "mem_gb": 2.0}
+    return {"archive": archive_path, "kept": kept, "dropped": dropped, "kinds": kinds_seen, "tool": tool,
+            "secs": time.time() - t0, "cpu": 1.0, "mem_gb": 2.0}
 
 
 # ---------------------------------------------------------------------------------------------------------------- extract
+def iter_clips(base):
+    """Clips under base: video files, and folders of frames (3+ images, as in KArSL frame dumps)."""
+    for root, _, fs in os.walk(base):
+        imgs = [f for f in fs if kind_of(f) == "image"]
+        if len(imgs) >= 3:
+            yield root
+        for f in fs:
+            if kind_of(f) == "video":
+                yield os.path.join(root, f)
+
+
 @app.function(image=dl_image, volumes={DATA: vol}, cpu=0.25, memory=512, timeout=1800)
 def list_clips():
     vol.reload()
-    out = []
-    for root, _, fs in os.walk(f"{DATA}/raw"):
-        for f in fs:
-            p = os.path.join(root, f)
-            if kind_of(f) == "video" and not os.path.exists(kp_dest(p)):
-                out.append(p)
-    return sorted(out)
+    return sorted(p for p in iter_clips(f"{DATA}/raw") if not os.path.exists(kp_dest(p)))
+
+
+def _frames(p):
+    import cv2
+    if os.path.isdir(p):
+        for f in sorted(f for f in os.listdir(p) if kind_of(f) == "image"):
+            img = cv2.imread(os.path.join(p, f))
+            if img is not None:
+                yield img
+        return
+    cap = cv2.VideoCapture(p)
+    while True:
+        ok, img = cap.read()
+        if not ok:
+            break
+        yield img
+    cap.release()
 
 
 @app.function(image=kp_image, volumes={DATA: vol}, cpu=1.0, memory=2048, timeout=3 * 3600, max_containers=16,
@@ -415,15 +503,15 @@ def extract_batch(paths):
         if os.path.exists(dest):
             continue
         try:
-            cap = cv2.VideoCapture(p)
-            fps = cap.get(cv2.CAP_PROP_FPS) or 0.0
+            fps = 0.0
+            if not os.path.isdir(p):
+                c = cv2.VideoCapture(p)
+                fps = c.get(cv2.CAP_PROP_FPS) or 0.0
+                c.release()
             frames, w0, h0 = [], 0, 0
             with mp.solutions.holistic.Holistic(static_image_mode=False, model_complexity=1, smooth_landmarks=True,
                                                 refine_face_landmarks=False, enable_segmentation=False) as hol:
-                while True:
-                    ok, img = cap.read()
-                    if not ok:
-                        break
+                for img in _frames(p):
                     h0, w0 = img.shape[:2]
                     if w0 > 960:
                         img = cv2.resize(img, (960, int(h0 * 960 / w0)), interpolation=cv2.INTER_AREA)
@@ -433,7 +521,6 @@ def extract_batch(paths):
                         if lm is not None:
                             a[off:off + len(lm.landmark)] = [(q.x, q.y, q.z) for q in lm.landmark]
                     frames.append(a)
-            cap.release()
             if not frames:
                 out.append({"raw": p, "status": "failed", "error": "no frames"})
                 continue
@@ -456,7 +543,8 @@ def extract_batch(paths):
 
 # --------------------------------------------------------------------------------------------------------------- manifest
 @app.function(image=dl_image, volumes={DATA: vol}, cpu=0.25, memory=1024, timeout=1800)
-def build_manifest(download_failures, run_note):
+def build_manifest(download_failures, downloaded, run_note):
+    """downloaded: {volume path: bytes} of every file fetched from Drive (this run or before), archives included."""
     import csv
     vol.reload()
     meta = {}
@@ -472,46 +560,46 @@ def build_manifest(download_failures, run_note):
     rows = []
     for source in ("karsl", "isharah"):
         base = f"{DATA}/raw/{source}"
-        s = {"downloaded_bytes": 0, "files": 0, "clips": 0, "signs": set(), "signers": set(), "keypoint_files": 0,
+        s = {"downloaded_files": sum(1 for k in downloaded if k.startswith(base + "/")),
+             "downloaded_bytes": sum(v for k, v in downloaded.items() if k.startswith(base + "/")),
+             "raw_files_on_volume": 0, "raw_bytes_on_volume": 0, "clips": 0, "signs": set(), "signers": set(), "keypoint_files": 0,
              "keypoint_bytes": 0, "frames": 0, "extract_failures": 0, "archives_unpacked": 0}
         for root, _, fs in os.walk(base):
             for f in fs:
                 p = os.path.join(root, f)
-                if f.endswith(".part"):
-                    continue
                 if f.endswith(".unpacked.json"):
                     s["archives_unpacked"] += 1
-                    s["downloaded_bytes"] += json.load(open(p)).get("archive_bytes", 0)
-                    continue
-                s["files"] += 1
-                s["downloaded_bytes"] += os.path.getsize(p)
-                if kind_of(f) != "video":
-                    continue
-                rel = os.path.relpath(p, base)
-                s["clips"] += 1
-                sign = None
-                for part in rel.split("/")[:-1]:
-                    sign = folder_sign(part) or sign
-                sign = sign or file_sign(f)
-                sid = f"{sign:04d}" if (source == "karsl" and sign) else (rel.split("/")[-2] if "/" in rel else os.path.splitext(f)[0])
-                signer = signer_of(rel)
-                s["signs"].add(sid)
-                if signer:
-                    s["signers"].add(signer)
-                kp = kp_dest(p)
-                info = meta.get(p, {})
-                if os.path.exists(kp):
-                    s["keypoint_files"] += 1
-                    s["keypoint_bytes"] += os.path.getsize(kp)
-                    s["frames"] += info.get("frames", 0)
-                elif info.get("status") == "failed":
-                    s["extract_failures"] += 1
-                rows.append({"source": source, "sign_id": sid, "signer": signer, "split": split_of(rel),
-                             "raw_path": os.path.relpath(p, DATA), "keypoints_path": os.path.relpath(kp, DATA) if os.path.exists(kp) else "",
-                             "frames": info.get("frames", ""), "fps": info.get("fps", ""), "hand_rate": info.get("hand_rate", "")})
+                elif not f.endswith(".part"):
+                    s["raw_files_on_volume"] += 1
+                    s["raw_bytes_on_volume"] += os.path.getsize(p)
+        for p in sorted(iter_clips(base)):
+            rel = os.path.relpath(p, base)
+            name = rel.split("/")[-1]
+            s["clips"] += 1
+            sign = None
+            for part in rel.split("/")[:-1] + ([name] if os.path.isdir(p) else []):
+                sign = folder_sign(part) or sign
+            sign = sign or file_sign(name)
+            sid = f"{sign:04d}" if (source == "karsl" and sign) else os.path.splitext(name)[0]
+            signer = signer_of(rel)
+            s["signs"].add(sid)
+            if signer:
+                s["signers"].add(signer)
+            kp = kp_dest(p)
+            info = meta.get(p, {})
+            if os.path.exists(kp):
+                s["keypoint_files"] += 1
+                s["keypoint_bytes"] += os.path.getsize(kp)
+                s["frames"] += info.get("frames", 0)
+            elif info.get("status") == "failed":
+                s["extract_failures"] += 1
+            rows.append({"source": source, "sign_id": sid, "signer": signer, "split": split_of(rel),
+                         "raw_path": os.path.relpath(p, DATA), "keypoints_path": os.path.relpath(kp, DATA) if os.path.exists(kp) else "",
+                         "frames": info.get("frames", ""), "fps": info.get("fps", ""), "hand_rate": info.get("hand_rate", "")})
         s["download_failures"] = sum(1 for d in download_failures if d.startswith(base))
         s["signs"], s["signers"] = len(s["signs"]), sorted(s["signers"])
         s["downloaded_gb"] = round(s.pop("downloaded_bytes") / GB, 3)
+        s["raw_gb_on_volume"] = round(s.pop("raw_bytes_on_volume") / GB, 3)
         s["keypoint_gb"] = round(s.pop("keypoint_bytes") / GB, 3)
         m["sources"][source] = s
     m["totals"] = {k: sum(m["sources"][x][k] for x in m["sources"]) for k in
@@ -570,10 +658,11 @@ def main(stage: str = "all"):
     if stage == "plan":
         return
 
-    items = [{k: f[k] for k in ("id", "rel", "source", "kind")} for s in plan["sources"].values() if s["status"] == "ok"
-             for f in s["download"]]
-    failures, n_ok, n_skip, n_bytes = [], 0, 0, 0
-    for r in download_batch.map(chunks(items, 40), return_exceptions=True):
+    items = [{k: f.get(k, -1) for k in ("id", "rel", "source", "kind", "size")} for s in plan["sources"].values()
+             if s["status"] == "ok" for f in s["download"]]
+    batches = [[i] for i in items if i["kind"] == "archive"] + chunks([i for i in items if i["kind"] != "archive"], 40)
+    failures, downloaded, n_ok, n_skip = [], {}, 0, 0
+    for r in download_batch.map(batches, return_exceptions=True):
         if isinstance(r, Exception):
             failures.append(f"batch error {type(r).__name__}")
             continue
@@ -581,22 +670,24 @@ def main(stage: str = "all"):
         for x in r["items"]:
             n_ok += x["status"] == "ok"
             n_skip += x["status"] == "skipped"
-            n_bytes += x["bytes"]
             if x["status"] == "failed":
                 failures.append(x["rel"])
-    print(f"\n== DOWNLOAD: {n_ok} new, {n_skip} already in volume, {len(failures)} failed, {n_bytes / GB:.2f} GB in the volume for these")
-    for f in failures[:20]:
-        print("  failed:", f)
+                print("  failed:", x["rel"], "-", x.get("error", ""))
+            else:
+                downloaded[x["rel"]] = x["bytes"]
+    print(f"\n== DOWNLOAD: {n_ok} new, {n_skip} already in volume, {len(failures)} failed, "
+          f"{sum(downloaded.values()) / GB:.2f} GB fetched from Drive in total")
 
     archives = [raw_dest(i["source"], i["rel"]) for i in items if i["kind"] == "archive"]
-    archives = [a for a in archives if a not in failures]
+    archives = [a for a in archives if a in downloaded]
     if archives:
         for r in unpack.map(archives, return_exceptions=True):
             if isinstance(r, Exception):
-                print("  unpack failed:", type(r).__name__)
+                print("  unpack failed:", type(r).__name__, str(r)[:200])
                 continue
             add(r)
-            print(f"  unpacked {r['archive']}: kept {r['kept']} files")
+            print(f"  unpacked {r['archive']}: kept {r['kept']} files {r.get('kinds')}, dropped {r.get('dropped', 0)}"
+                  + (" (already unpacked)" if r.get("skipped") else ""))
     if stage == "download":
         return
 
@@ -616,6 +707,6 @@ def main(stage: str = "all"):
 
     note = {"stops": {k: s.get("reason") for k, s in plan["sources"].items() if s["status"] == "stop"},
             "container_seconds": round(spend["secs"]), "estimated_usd": round(spend["usd"], 3)}
-    m = build_manifest.remote(failures, note)
+    m = build_manifest.remote(failures, downloaded, note)
     print("\n== MANIFEST (also in the volume: /manifest.json, /labels.csv)")
     print(json.dumps(m, indent=1))
