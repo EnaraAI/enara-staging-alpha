@@ -22,7 +22,7 @@ test.describe.serial('88 · self-evolving capture: Mishkat labels from teacher d
 
   test('the switches are on and the report answers with counts only', async () => {
     const r = await maintenance('GET', '/self-evolve/report');
-    expect(r.switches).toEqual({ mishkatLabels: true, itemCalibration: true, mistakePatterns: true, explainCards: true });
+    expect(r.switches).toEqual({ mishkatLabels: true, itemCalibration: true, mistakePatterns: true, explainCards: true, mishkatCalib: true, explainReuse: true });
     st.before = { total: r.mishkatLabels.total, changed: r.mishkatLabels.changed, correction: r.mishkatLabels.byStage.correction ?? 0, tooStrict: r.mishkatLabels.byReason.too_strict ?? 0 };
   });
 
@@ -76,6 +76,16 @@ test.describe.serial('88 · self-evolving capture: Mishkat labels from teacher d
     await enaraApi.post(`/api/grading/attempts/${st.attemptId}/correct`, admin, { questionId: 'q1', points: max, reason: 'تصحيح بعد المراجعة', reasonCode: 'too_strict' });
     const r = await maintenance('GET', '/self-evolve/report');
     expect(r.mishkatLabels.byStage.correction).toBe(st.before!.correction + 1);
+  });
+
+  test('the per-school calibration job fits a table from the labels; with fewer than 50 it stays off (Mishkat\'s levels unchanged)', async () => {
+    const res = await maintenance('POST', '/self-evolve/run', { institutionId: 'LT-SCHOOL-A', jobs: ['mishkatCalibration'] });
+    expect(res.mishkatCalibration).toMatchObject({ dryRun: false });
+    expect(res.mishkatCalibration.groups).toBeGreaterThanOrEqual(1);
+    expect(res.mishkatCalibration.active).toBe(0);
+    const r = await maintenance('GET', '/self-evolve/report?institutionId=LT-SCHOOL-A');
+    expect(r.mishkatCalibration.active).toBe(0);
+    expect(r.mishkatCalibration.tables).toBeGreaterThanOrEqual(1);
   });
 
   test('the nightly jobs run: question difficulty measures this school\'s questions; mistakes and explanations run', async () => {

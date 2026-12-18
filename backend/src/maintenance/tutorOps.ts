@@ -7,7 +7,7 @@ export const tutorOpsRouter = Router();
 const router = tutorOpsRouter;
 
 /** The paths this router serves (stagingSeed.ts lets exactly these through to it). */
-export const TUTOR_OPS_PATHS = ['/method-bandit/settle', '/method-bandit/report', '/outcome-map/run', '/outcome-map/report', '/outcome-map/qmatrix', '/outcome-map/objectives', '/self-evolve/run', '/self-evolve/report'] as const;
+export const TUTOR_OPS_PATHS = ['/method-bandit/settle', '/method-bandit/report', '/outcome-map/run', '/outcome-map/report', '/outcome-map/qmatrix', '/outcome-map/objectives', '/self-evolve/run', '/self-evolve/report', '/self-evolve/practice-sets', '/self-evolve/explain-cards'] as const;
 
 // methodBandit (owner approved 18 Dec 2026, shadow only; docs/tutor/METHOD_BANDIT_PLAN.md steps 2-3). settle: fill rewards on one school's
 // open shadow rows from stored turn markers (writes only the bandit's own collections; no AI, $0). report: shadow stats for one school or
@@ -96,5 +96,31 @@ router.get('/self-evolve/report', async (req, res, next) => {
     if (typeof q === 'string' && !institutionId) { res.status(400).json({ error: 'institutionId: letters, digits and _.:@- only' }); return; }
     const { selfEvolveReport } = await import('../services/selfEvolve/run');
     res.json(await selfEvolveReport({ institutionId }));
+  } catch (e) { next(e); }
+});
+// Self-evolving loop 4 (docs/tutor/SELF_EVOLVING_PLAN.md §4): practice sets aimed at the top repeated mistakes. A dry run (the list and
+// a cost estimate) unless capUsd is given; with a cap it calls the question generator and the judge (paid), and stops before the
+// estimate passes the cap. The new items wait for a teacher in the Question bank. Owner's yes with the amount before any capped run.
+router.post('/self-evolve/practice-sets', async (req, res, next) => {
+  try {
+    const { mistakePatternsOn } = await import('../services/selfEvolve/keys');
+    if (!mistakePatternsOn()) { res.status(409).json({ enabled: false, error: 'mistakePatterns is off (ENARA_ENGINE_V2)' }); return; }
+    const b = (req.body ?? {}) as { capUsd?: unknown; limit?: unknown };
+    if (b.capUsd !== undefined && (typeof b.capUsd !== 'number' || !(b.capUsd >= 0) || b.capUsd > 20)) { res.status(400).json({ error: 'capUsd: a number from 0 to 20' }); return; }
+    const { runPracticeSets } = await import('../services/selfEvolve/practiceSets');
+    res.json(await runPracticeSets({ capUsd: b.capUsd as number | undefined, limit: typeof b.limit === 'number' ? b.limit : undefined }));
+  } catch (e) { next(e); }
+});
+// Self-evolving loop 3 (docs/tutor/SELF_EVOLVING_PLAN.md §3): explanation cards from the replies that worked. A dry run (the candidates and
+// a cost estimate) unless capUsd is given; with a cap a model rewrites and a second call checks each card (paid), stopping before the
+// estimate passes the cap. Cards wait for a teacher's approval. Owner's yes with the amount before any capped run.
+router.post('/self-evolve/explain-cards', async (req, res, next) => {
+  try {
+    const { explainCardsOn } = await import('../services/selfEvolve/keys');
+    if (!explainCardsOn()) { res.status(409).json({ enabled: false, error: 'explainCards is off (ENARA_ENGINE_V2)' }); return; }
+    const b = (req.body ?? {}) as { capUsd?: unknown; limit?: unknown };
+    if (b.capUsd !== undefined && (typeof b.capUsd !== 'number' || !(b.capUsd >= 0) || b.capUsd > 5)) { res.status(400).json({ error: 'capUsd: a number from 0 to 5' }); return; }
+    const { runCardDrafts } = await import('../services/selfEvolve/explainCards');
+    res.json(await runCardDrafts({ capUsd: b.capUsd as number | undefined, limit: typeof b.limit === 'number' ? b.limit : undefined }));
   } catch (e) { next(e); }
 });

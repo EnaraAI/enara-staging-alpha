@@ -1,10 +1,15 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { engineV2 } from '../src/services/engineV2';
 import { answerRight, chosenOption, objectiveKeyOf, poolKeyOf, schoolItemKey } from '../src/services/selfEvolve/keys';
-import { calibrate, discriminations, fitRasch, itemFlags, MEASURED_MIN, tagMean, type Obs } from '../src/services/selfEvolve/itemCalibration';
+import { calibrate, difficultyView, discriminations, fitRasch, itemFlags, MEASURED_MIN, tagMean, type Obs } from '../src/services/selfEvolve/itemCalibration';
 import { buildLabel, modelGraded } from '../src/services/selfEvolve/mishkatLabels';
 import { groupPatterns, MIN_LEARNERS, MIN_SCHOOLS, type Hit } from '../src/services/selfEvolve/mistakePatterns';
 import { sessionEvents, type Msg } from '../src/services/selfEvolve/explainEvents';
+import { mistakeLines, mistakeText } from '../src/services/selfEvolve/mistakeView';
+import { domainOf } from '../src/services/selfEvolve/practiceSets';
+import { candidateGroups, MIN_EVENTS, pickArm } from '../src/services/selfEvolve/explainCards';
+import { templatePlan } from '../src/saudi/analysis/plans';
+import { applyTables, CALIB_MIN, evaluateTable, fitTable, type Pair } from '../src/services/selfEvolve/mishkatCalibration';
 
 // Self-evolving ENARA, step 1 data capture (docs/tutor/SELF_EVOLVING_PLAN.md): the pure parts.
 const prev = process.env.ENARA_ENGINE_V2;
@@ -16,9 +21,9 @@ const rng = (seed: number) => () => { seed = (seed * 1664525 + 1013904223) % 429
 describe('switches', () => {
   it('selfEvolve turns on the four capture switches; "all" does not', () => {
     process.env.ENARA_ENGINE_V2 = 'selfEvolve';
-    for (const f of ['mishkatLabels', 'itemCalibration', 'mistakePatterns', 'explainCards'] as const) expect(engineV2(f)).toBe(true);
+    for (const f of ['mishkatLabels', 'itemCalibration', 'mistakePatterns', 'explainCards', 'mishkatCalib', 'explainReuse'] as const) expect(engineV2(f)).toBe(true);
     process.env.ENARA_ENGINE_V2 = 'all';
-    for (const f of ['mishkatLabels', 'itemCalibration', 'mistakePatterns', 'explainCards', 'selfEvolve'] as const) expect(engineV2(f)).toBe(false);
+    for (const f of ['mishkatLabels', 'itemCalibration', 'mistakePatterns', 'explainCards', 'mishkatCalib', 'explainReuse', 'selfEvolve'] as const) expect(engineV2(f)).toBe(false);
     process.env.ENARA_ENGINE_V2 = 'itemCalibration';
     expect(engineV2('itemCalibration')).toBe(true);
     expect(engineV2('mishkatLabels')).toBe(false);
@@ -202,5 +207,118 @@ describe('explanation events', () => {
   });
   it('no event without a later graded answer, or for a right answer first', () => {
     expect(sessionEvents([m('a', 1, 'CORRECT'), m('b', 2, 'INCORRECT')])).toEqual([]);
+  });
+});
+
+describe('difficulty view (teachers)', () => {
+  const row = (over: Record<string, unknown> = {}) => ({
+    scope: 'school', institutionId: 'S1', itemKey: 'aq:a:q', schools: 1, n: 40, correct: 30, pValue: 0.75, b: -1, bSe: 0.2, discrimination: 0.3,
+    tagDifficulty: 4, measured: true, flags: [], includesDemo: false, computedAt: new Date(0), calibrationVersion: 'rasch-v1', ...over,
+  }) as never;
+  it('a measured easy question tagged hard reads "easy, easier than tagged"', () => {
+    expect(difficultyView('q', row(), null)).toMatchObject({ measured: true, level: 'easy', comparedToTag: 'easier', n: 40, scope: 'school' });
+  });
+  it('the pooled value wins when it has more answers; few answers = not measured, no level, no flags', () => {
+    expect(difficultyView('q', row({ n: 10, measured: false }), row({ scope: 'pooled', n: 90, schools: 3, b: 1 }))).toMatchObject({ scope: 'pooled', level: 'hard', schools: 3 });
+    expect(difficultyView('q', row({ n: 5, measured: false, flags: ['too_easy'] }), null)).toMatchObject({ measured: false, level: null, flags: [] });
+    expect(difficultyView('q', null, null)).toMatchObject({ measured: false, n: 0, scope: null });
+  });
+});
+
+describe('Mishkat per-school calibration', () => {
+  it('fitTable: monotone, whole levels, the teachers\' level for each Mishkat level; unseen levels follow their neighbours', () => {
+    // Teachers give one level more than Mishkat at 1 and 2.
+    const pairs: Pair[] = [...Array(10)].flatMap(() => [{ m: 1, t: 2 }, { m: 2, t: 3 }, { m: 4, t: 4 }]);
+    const t = fitTable(pairs, 5);
+    expect(t).toEqual([1, 2, 3, 4, 4, 5]);
+    for (let k = 1; k < t.length; k++) expect(t[k]).toBeGreaterThanOrEqual(t[k - 1]);
+    // A violation (teachers lower at 3 than at 2) is pooled into one level.
+    const pooled = fitTable([{ m: 2, t: 3 }, { m: 3, t: 2 }], 3);
+    expect(pooled[2]).toBe(pooled[3]);
+  });
+  it('a table is active only from CALIB_MIN labels and only when it beats the raw levels on the newest 30%', () => {
+    const strict: Pair[] = [...Array(CALIB_MIN)].map((_, i) => ({ m: i % 3, t: (i % 3) + 1 })); // Mishkat always one level too strict
+    const e = evaluateTable(strict, 4);
+    expect(e.active).toBe(true);
+    expect(e.maeCalibrated).toBeLessThan(e.maeRaw);
+    expect(e.map.slice(0, 3)).toEqual([1, 2, 3]);
+    expect(evaluateTable(strict.slice(0, CALIB_MIN - 1), 4).active).toBe(false);
+    const agree: Pair[] = [...Array(80)].map((_, i) => ({ m: i % 4, t: i % 4 })); // teachers keep Mishkat's levels: nothing to fix
+    expect(evaluateTable(agree, 4).active).toBe(false);
+  });
+  it('applyTables moves only Mishkat\'s levels, snaps to a rubric level and keeps the raw level', () => {
+    const grade = {
+      points: 4,
+      criterionScores: [{ criterionId: 'c1', levelId: 'p1', points: 1, scoredBy: 'mishkat' }, { criterionId: 'c2', levelId: 'p3', points: 3, scoredBy: 'code' }],
+      criteria: [{ code: 'c1', points: 1, max: 4, reasonCode: 'partly_met', scoredBy: 'mishkat' }, { code: 'c2', points: 3, max: 3, reasonCode: 'met', scoredBy: 'code' }],
+    };
+    const tables = new Map([['c1', [0, 2, 3, 4, 4]], ['c2', [1, 1, 1, 1]]]);
+    const levels = { c1: { 0: 'p0', 2: 'p2', 4: 'p4' }, c2: { 0: 'p0', 3: 'p3' } };
+    const r = applyTables(grade, tables, levels);
+    expect(r.moved).toEqual(['c1']);
+    expect(r.grade.criterionScores[0]).toMatchObject({ points: 2, levelId: 'p2' });
+    expect(r.grade.criterionScores[1]).toMatchObject({ points: 3 }); // code-decided: never moved
+    expect(r.grade.criteria[0]).toMatchObject({ points: 2, rawPoints: 1, reasonCode: 'partly_met' });
+    expect(r.grade.points).toBe(5);
+    expect(applyTables(grade, new Map(), levels).moved).toEqual([]);
+  });
+  it('labels learn from Mishkat\'s raw level, not the calibrated one', () => {
+    const l = buildLabel({
+      answer: { questionId: 'q', grader: 'mishkat:r3', points: 2, criteria: [{ code: 'c1', points: 2, max: 4, rawPoints: 1 }] },
+      after: { points: 2 }, stage: 'review', ids: { studentId: 's', attemptId: 'a', assessmentId: 'x', teacherId: 't' }, question: {}, now: new Date(),
+    });
+    expect(l.model[0].points).toBe(1);
+  });
+});
+
+describe('repeated mistakes put to work', () => {
+  it('plain words for the shared categories; a school label or the code otherwise', () => {
+    expect(mistakeText('procedural_error', 'ar')).toBe('خطأ في خطوات الحل');
+    expect(mistakeText('article_omitted', 'en', 'leaves out "a"/"the"')).toBe('leaves out "a"/"the"');
+    expect(mistakeText('article_omitted', 'en')).toBe('article omitted');
+  });
+  it('the plan prompt names each skill\'s common mistakes, and says when other schools share it', () => {
+    const m = new Map([['o1', [{ code: 'procedural_error', text: 'خطأ في خطوات الحل', learners: 7, open: 5, alsoOtherSchools: true, schools: 4 }]]]);
+    const lines = mistakeLines([{ objectiveId: 'o1', title: 'جمع الكسور' }, { objectiveId: 'o2', title: 'الضرب' }], m);
+    expect(lines[0]).toContain('الأخطاء الشائعة');
+    expect(lines[1]).toBe('- جمع الكسور: خطأ في خطوات الحل (7 طالبًا، وهو خطأ شائع في مدارس أخرى أيضًا)');
+    expect(lines).toHaveLength(3);
+    expect(mistakeLines([{ objectiveId: 'o2', title: 'x' }], m)).toEqual([]);
+  });
+  it('the template remedial plan opens with an activity on the most common mistake; enrichment does not', () => {
+    const common = [{ code: 'calculation_error', text: 'خطأ في الحساب', learners: 6, open: 6, alsoOtherSchools: false }];
+    expect(templatePlan('remedial', 'الرياضيات', [{ title: 'القسمة', mastery: 40 }], common).activities[0].title).toBe('معالجة الخطأ الشائع: خطأ في الحساب');
+    expect(templatePlan('enrichment', 'الرياضيات', [{ title: 'القسمة', mastery: 90 }], common).activities[0].title).not.toContain('الخطأ الشائع');
+    expect(templatePlan('remedial', 'الرياضيات', [{ title: 'القسمة', mastery: 40 }]).activities[0].title).not.toContain('الخطأ الشائع');
+  });
+  it('practice sets: the generator domain from the objective\'s subject, or none', () => {
+    expect(domainOf('math')).toBe('math');
+    expect(domainOf('english', 'cefr')).toBe('language');
+    expect(domainOf('physics')).toBe('science');
+    expect(domainOf(undefined, 'sa-history')).toBe('humanities');
+    expect(domainOf('art')).toBeNull();
+  });
+});
+
+describe('explanation cards', () => {
+  const ev = (y: 0 | 1, pHat: number, i: number, over: Record<string, unknown> = {}) => ({ objectiveKey: 'ck:a', errorCode: 'procedural_error', y, pHat, messageId: `m${i}`, objectiveId: 'o1', ...over });
+  it('a candidate needs MIN_EVENTS events and a lift over the expected rate; unknown mistakes never', () => {
+    const good = [...Array(MIN_EVENTS)].map((_, i) => ev(i % 4 === 0 ? 0 : 1, 0.5, i));
+    const g = candidateGroups(good as never);
+    expect(g).toHaveLength(1);
+    expect(g[0]).toMatchObject({ objectiveKey: 'ck:a', errorCode: 'procedural_error', n: MIN_EVENTS, worked: 6 });
+    expect(g[0].lift).toBeCloseTo(0.25, 3);
+    expect(g[0].best).toHaveLength(3);
+    expect(candidateGroups(good.slice(1) as never)).toEqual([]);
+    expect(candidateGroups(good.map((e) => ({ ...e, pHat: 0.8 })) as never)).toEqual([]); // no better than expected
+    expect(candidateGroups(good.map((e) => ({ ...e, errorCode: 'unknown' })) as never)).toEqual([]);
+  });
+  it('Thompson sampling prefers the arm with the better record; pick chances sum to 1', () => {
+    const stats = new Map([['fresh', { S: 5, F: 45 }], ['ec_1', { S: 40, F: 10 }]]);
+    const r = pickArm(['fresh', 'ec_1'], stats, () => 0.5);
+    expect(r.probs.ec_1).toBeGreaterThan(0.9);
+    expect(Math.abs(r.probs.ec_1 + r.probs.fresh - 1)).toBeLessThan(1e-9);
+    const none = pickArm(['fresh', 'ec_1'], new Map());
+    expect(['fresh', 'ec_1']).toContain(none.arm);
   });
 });

@@ -4,11 +4,14 @@
 import { ExplainEvent, ItemCalibration, MistakePattern, SelfEvolveRun } from '../../models/SelfEvolve';
 import { explainCardsOn, itemCalibrationOn, mishkatLabelsOn, mistakePatternsOn } from './keys';
 import { labelReport } from './mishkatLabels';
+import { MishkatCalibration, mishkatCalibOn } from './mishkatCalibration';
+import { ExplanationCard } from '../../models/SelfEvolve';
+import { explainReuseOn } from './explainCards';
 
-export const SELF_EVOLVE_JOBS = ['itemCalibration', 'mistakePatterns', 'explainEvents'] as const;
+export const SELF_EVOLVE_JOBS = ['itemCalibration', 'mistakePatterns', 'explainEvents', 'mishkatCalibration'] as const;
 export type SelfEvolveJob = (typeof SELF_EVOLVE_JOBS)[number];
 
-const on: Record<SelfEvolveJob, () => boolean> = { itemCalibration: itemCalibrationOn, mistakePatterns: mistakePatternsOn, explainEvents: explainCardsOn };
+const on: Record<SelfEvolveJob, () => boolean> = { itemCalibration: itemCalibrationOn, mistakePatterns: mistakePatternsOn, explainEvents: explainCardsOn, mishkatCalibration: mishkatCalibOn };
 
 export const selfEvolveAnyOn = (): boolean => mishkatLabelsOn() || SELF_EVOLVE_JOBS.some((j) => on[j]());
 
@@ -20,7 +23,12 @@ export async function runSelfEvolve(opts: { jobs?: SelfEvolveJob[]; institutionI
     if (!on[job]()) { out[job] = { skipped: 'off' }; continue; }
     if (job === 'itemCalibration') out[job] = await (await import('./itemCalibration')).runItemCalibration(opts);
     else if (job === 'mistakePatterns') out[job] = await (await import('./mistakePatterns')).runMistakePatterns(opts);
-    else out[job] = await (await import('./explainEvents')).runExplainEvents(opts);
+    else if (job === 'explainEvents') {
+      out[job] = await (await import('./explainEvents')).runExplainEvents(opts);
+      // Credit the cards and "fresh" offered in sessions with the new outcomes, and retire cards that do worse than fresh.
+      if (!opts.dryRun) out.explainSettle = await (await import('./explainCards')).settleOffers();
+    }
+    else out[job] = await (await import('./mishkatCalibration')).runMishkatCalibration(opts);
   }
   return out;
 }
@@ -28,7 +36,7 @@ export async function runSelfEvolve(opts: { jobs?: SelfEvolveJob[]; institutionI
 /** Counts and rates only (no learner ids): what each loop has collected so far. */
 export async function selfEvolveReport(p: { institutionId?: string } = {}) {
   const school = p.institutionId ? { institutionId: p.institutionId } : {};
-  const [labels, items, measured, flagged, pooledItems, patterns, pooledPatterns, events, worked, runs] = await Promise.all([
+  const [labels, items, measured, flagged, pooledItems, patterns, pooledPatterns, events, worked, runs, calibGroups, calibActive, cards, approvedCards] = await Promise.all([
     labelReport(p),
     ItemCalibration.countDocuments({ scope: 'school', ...school }),
     ItemCalibration.countDocuments({ scope: 'school', measured: true, ...school }),
@@ -39,13 +47,19 @@ export async function selfEvolveReport(p: { institutionId?: string } = {}) {
     ExplainEvent.countDocuments(school),
     ExplainEvent.countDocuments({ ...school, y: 1 }),
     SelfEvolveRun.find({}).select('job lastRunAt lastResult').lean(),
+    MishkatCalibration.countDocuments(school),
+    MishkatCalibration.countDocuments({ ...school, active: true }),
+    ExplanationCard.countDocuments({ status: 'suggested' }),
+    ExplanationCard.countDocuments({ status: 'suggested', ...(p.institutionId ? { approvedSchools: p.institutionId } : { 'approvedSchools.0': { $exists: true } }) }),
   ]);
   return {
-    switches: { mishkatLabels: mishkatLabelsOn(), itemCalibration: itemCalibrationOn(), mistakePatterns: mistakePatternsOn(), explainCards: explainCardsOn() },
+    switches: { mishkatLabels: mishkatLabelsOn(), itemCalibration: itemCalibrationOn(), mistakePatterns: mistakePatternsOn(), explainCards: explainCardsOn(), mishkatCalib: mishkatCalibOn(), explainReuse: explainReuseOn() },
     mishkatLabels: labels,
+    mishkatCalibration: { tables: calibGroups, active: calibActive },
     itemCalibration: { schoolItems: items, measured, flagged, pooledItems },
     mistakePatterns: { schoolRows: patterns, pooledActionable: pooledPatterns },
     explainEvents: { events, worked, workedRate: events ? Math.round((worked / events) * 1000) / 1000 : null },
+    explainCards: { cards, approved: approvedCards },
     lastRuns: Object.fromEntries(runs.map((r) => [r.job, { at: r.lastRunAt, result: r.lastResult }])),
   };
 }

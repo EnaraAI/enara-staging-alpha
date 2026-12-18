@@ -220,3 +220,52 @@ The school mean is fitted too, so a strong school's questions do not look harder
 unchanged until the prediction error work says otherwise).
 
 E2E: scenario 88 (`e2e/tests/88-self-evolve-capture.spec.ts`).
+
+## Step 2, question difficulty for teachers
+
+- An assessment's results (`GET /api/assessments/:id/attempts`) give each question `difficulty`: measured or not, answers counted,
+  % right, level (easy below b = -0.7, hard above 0.7), easier / harder than the author's tag, flags, and whether other schools'
+  answers to the same question are counted. The results window shows it as "Question difficulty" (`components/selfEvolve/QuestionDifficulty.tsx`).
+- The item bank (`GET /api/item-bank`) adds `measured` to items that appeared in tests; the bank page shows it under the answer key.
+- Flags read in plain words: "Almost everyone gets it right", "Almost no one gets it right", "Stronger students get it wrong more
+  often than others: check the answer key and the wording". Only from 30 answers.
+- Live KT and prediction do not read it yet (`itemDifficulty()` is ready for them).
+- E2E: scenario 89.
+
+## Step 3, Mishkat per-school calibration (switch mishkatCalib, in the selfEvolve bundle)
+
+- Nightly job `mishkatCalibration` (`services/selfEvolve/mishkatCalibration.ts`): per school, language, question type and criterion,
+  a monotone table from Mishkat's level to the level the school's teachers give (isotonic regression on the labels; changes with
+  reason `rubric_unclear` left out). Stored in `mishkat_calibrations` (no learner ids).
+- A table is active only from 50 labels and only when, fitted on the older 70%, it has a mean absolute error at least 0.05 points
+  lower than Mishkat's raw levels on the school's newest 30%. Refitted and checked every night.
+- At grading time (`open.ts`, after the Mishkat7B merge) only Mishkat's own levels move, snapped to a rubric level; the raw level is
+  kept on the criterion (`rawPoints`), and labels learn from the raw level.
+- No school has 50 labels yet, so no table is active and no mark changes today. E2E: scenario 88 (job runs, table stays off).
+- Retraining Mishkat on the labels (GPU, about $2-6 a round) is a separate step and waits for Mohamed's yes with the amount.
+
+## Step 4, repeated mistakes put to work (switch mistakePatterns)
+
+- Results: each question's most chosen wrong option in this school (`commonWrong`), shown under "Question difficulty".
+- Remedial and reinforcement plans (Saudi pack): the draft prompt lists each missed skill's common mistakes (the school's errors to
+  work on) and says when the same mistake is common in other schools too; the template draft opens with an activity on the most
+  common one (`services/selfEvolve/mistakeView.ts`).
+- Practice sets (`services/selfEvolve/practiceSets.ts`, `POST /self-evolve/practice-sets`): for the top repeated mistakes with no
+  set yet, the question generator and judge write about 5 items aimed at the mistake, tagged with it (`error_codes`), waiting for a
+  teacher in the Question bank. Paid: a dry run (list and estimate, about $0.10 an item) unless `capUsd` is given; never nightly.
+  Not run yet: waits for Mohamed's yes with the amount.
+- Still to do: the tutor's errors-to-work-on review does not pick these items yet.
+
+## Step 5, explanations library (switches explainCards, explainReuse, in the selfEvolve bundle)
+
+- Candidates (`services/selfEvolve/explainCards.ts`): per objective (shared key) and mistake, tutor replies to a wrong answer whose
+  learners then got the next one right on their own more often than expected: 8+ events and a lift (mean of y minus expected) of 0.1+.
+- Cards (paid): a model rewrites the best 3 replies into one general card (no learner words, names or details; new examples), a second
+  call checks it; only cards that pass are kept (`explanation_cards`). `POST /self-evolve/explain-cards` is a dry run unless `capUsd`
+  (at most $5; about $0.02 a card, an estimate). Not run yet: waits for Mohamed's yes with the amount.
+- Teachers: the Question bank page lists the cards for their school's objectives ("Explanations that worked"); Approve or Take out,
+  per school (`/api/self-evolve/cards`). A card reaches a school's tutor only after a teacher there approved it.
+- Tutor (explainReuse): in a session on that objective, Thompson sampling picks an approved card or "fresh" (today's tutor), logged in
+  `explain_offers`; a card goes into the tutor's learning-focus lines as a starting point to adapt. The nightly job credits the arm from
+  the session's next explanation outcome (`explain_arm_stats`) and retires a card that does worse than fresh by 0.05 after 30 uses.
+- Inert today: no card exists until the paid step runs and a teacher approves one. E2E: scenario 90.
