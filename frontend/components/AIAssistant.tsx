@@ -305,15 +305,8 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
     await getAIResponse(userMessage);
   };
 
-  const quickActions = isStudent && spark ? [
-    { icon: null, text: 'Get ready for my next deadline', prompt: "Help me study for my top priority assessment deadline. Break it down step by step and give me 2 practice questions." },
-    { icon: null, text: 'My streak and goals', prompt: "Summarize my active study streak, total learning hours this week, and how close I am to my weekly goal." },
-    { icon: null, text: 'Practise my weakest topic', prompt: "Let's do a targeted 3-minute quiz on my weakest topic from recent assessments." },
-  ] : isStudent ? [
-    { icon: <AlertCircle size={14} className="text-rose-500" />, text: "🔴 Prepare Priority Task", prompt: "Help me study for my top priority assessment deadline. Break it down step by step and give me 2 practice questions." },
-    { icon: <TrendingUp size={14} className="text-teal-500" />, text: "🔥 Check Streak & Goals", prompt: "Summarize my active study streak, total learning hours this week, and how close I am to my weekly goal." },
-    { icon: <Lightbulb size={14} className="text-amber-500" />, text: "🎯 Weak-Area Drill", prompt: "Let's do a targeted 3-minute quiz on my weakest topic from recent assessments." },
-  ] : [
+  // Students get no quick-action bar (Mohamed, Dec 18): the tutor's own suggestion chips sit under each reply.
+  const quickActions = isStudent ? [] : [
     { icon: <TrendingUp size={14} />, text: "Compare engagement patterns", prompt: "Analyze student engagement patterns. Look at streaks, study time, and time-to-understanding (TTU) to identify who is most engaged and who might be burning out or losing momentum." },
     { icon: <AlertCircle size={14} />, text: "Who is at risk?", prompt: "Identify all students currently 'at risk' and suggest immediate interventions for each based on their subject scores." },
     { icon: <Lightbulb size={14} />, text: "Improvement ideas", prompt: "Based on the student progress data, what are 3 data-driven strategies we can implement this week to boost engagement?" },
@@ -442,8 +435,9 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                 <div ref={messagesEndRef} />
               </div>
 
-              {/* Quick Actions */}
-              <div className={spark ? 'sp-tutor-chips shrink-0 no-scrollbar' : 'px-6 py-4 bg-white border-t border-slate-100 overflow-x-auto flex gap-2 shrink-0 no-scrollbar'}>
+              {/* Quick Actions (staff data assistant only) */}
+              {quickActions.length > 0 && (
+              <div data-testid="assistant-quick-actions" className={spark ? 'sp-tutor-chips shrink-0 no-scrollbar' : 'px-6 py-4 bg-white border-t border-slate-100 overflow-x-auto flex gap-2 shrink-0 no-scrollbar'}>
                 {quickActions.map((action, i) => (
                   <button
                     key={i}
@@ -456,6 +450,7 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                   </button>
                 ))}
               </div>
+              )}
 
               {/* Input */}
               <div className={spark ? 'sp-tutor-compose shrink-0' : 'p-6 bg-white border-t border-slate-100 shrink-0'}>
