@@ -102,8 +102,13 @@ test('learner chat: thinking spark, tutor reaction on the answer, suggestion chi
   await f.getByTestId('tutor-input').fill('هل هو الكلوروفيل؟');
   await f.getByTestId('tutor-input').press('Enter');
   await expect(f.getByTestId('tutor-thinking')).toHaveAttribute('dir', 'rtl', { timeout: 10_000 });
-  await expect(f.getByTestId('tutor-reply').filter({ hasText: 'برافو' }).last()).toBeVisible({ timeout: 30_000 });
+  const arReply = f.getByTestId('tutor-reply').filter({ hasText: 'برافو' }).last();
+  await expect(arReply).toBeVisible({ timeout: 30_000 });
   await expect(f.getByTestId('tutor-reaction')).toHaveCount(2);
+  // The panel scrolls smoothly to a new reply; bring the Arabic answer fully into view before the picture.
+  await arReply.scrollIntoViewIfNeeded();
+  await expect(arReply).toBeInViewport({ ratio: 1 });
+  await page.waitForTimeout(800); // the reply's words finish fading in
   await shot(page, '86-tutor-calm-arabic');
 
   // Reduce motion (the device setting): nothing on the chat moves.
