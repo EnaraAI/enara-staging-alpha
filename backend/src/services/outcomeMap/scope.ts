@@ -1,5 +1,5 @@
-// Outcome map (docs/tutor/OUTCOME_MAP_PLAN.md): which NAFS grade and subject an ENARA objective belongs to, the curriculum-level
-// key its links are shared under, and the text that is compared. Pure (no database, no network), so it is unit-tested directly.
+// Outcome map (docs/tutor/OUTCOME_MAP_PLAN.md): the NAFS grade and subject of a Saudi objective, subject and grade reading for every
+// curriculum (the picker, pick.ts, uses them), the curriculum-level key links are shared under, and the text that is compared. Pure (no database, no network), so it is unit-tested directly.
 import { createHash } from 'crypto';
 import { SA_MOE_FRAMEWORK, subjectCode } from '../../saudi/curriculum/codes';
 
@@ -7,7 +7,6 @@ export type NafsSubject = 'reading' | 'math' | 'science';
 /** The grades NAFS 2026 publishes outcomes for. */
 export const NAFS_GRADES = [3, 6, 9] as const;
 
-export type SkipReason = 'not_saudi' | 'no_grade' | 'grade_not_in_nafs' | 'no_subject' | 'subject_not_in_nafs' | 'no_text';
 
 /** What the run needs from an objective (a lean LearningObjective row). */
 export interface ObjectiveLike {
@@ -25,7 +24,7 @@ export interface ObjectiveLike {
   curriculumCodes?: { framework: string; code: string }[];
 }
 /** What the run needs from the objective's curriculum and school. */
-export interface CurriculumLike { level?: string; courseName?: string; name?: string }
+export interface CurriculumLike { level?: string; courseName?: string; name?: string; type?: string }
 
 const AR_ORDINALS: [RegExp, number][] = [
   [/(?:الأول|الاول|أول|اول)/, 1], [/(?:الثاني|ثاني|الثانى)/, 2], [/(?:الثالث|ثالث)/, 3],
@@ -72,28 +71,62 @@ export function nafsSubjectOf(subject: string | undefined | null): NafsSubject |
 /** Grade band (an option, off by default): NAFS grade 3 tests the content of grades 1-3, grade 6 of 4-6, grade 9 of 7-9. */
 export const bandGrade = (g: number): number | null => (g >= 1 && g <= 3 ? 3 : g >= 4 && g <= 6 ? 6 : g >= 7 && g <= 9 ? 9 : null);
 
-export type Scope = { ok: true; grade: number; nafsGrade: number; subject: NafsSubject } | { ok: false; reason: SkipReason };
+export type NafsSkip = 'no_grade' | 'grade_not_in_nafs' | 'no_subject' | 'subject_not_in_nafs';
+export type NafsPlacement = { ok: true; grade: number; nafsGrade: number; subject: NafsSubject } | { ok: false; reason: NafsSkip; grade?: number; subject?: string };
 
 /**
- * Where an objective sits for NAFS. Grade: the SA-MOE code, else the objective's level, else its curriculum's level. Subject: the
- * objective's subjectKey, else the SA-MOE code's subject, else the code of the curriculum's course name (subjectCode). Only Saudi
- * objectives (a Saudi school, an SA-MOE code or a curriculumKey starting "sa") are mapped. Without gradeBands only grades 3, 6
- * and 9 are linked (the owner's brief); with it, a grade maps to the NAFS grade of its band.
+ * Where a SAUDI objective sits for NAFS (the picker, pick.ts, decides that it is Saudi first; nothing is ever "outside"). Grade: the
+ * SA-MOE code, else the objective's level, else its curriculum's level. Subject: the objective's subjectKey, else the SA-MOE code's
+ * subject, else the course name. Without gradeBands only grades 3, 6 and 9 are linked (the owner's brief); with it, a grade 1-9 maps
+ * to the NAFS grade of its band. Unchanged from the NAFS-only version, except that English course names ("Math") are read too.
  */
-export function scopeOf(o: ObjectiveLike, cur: CurriculumLike | null, opts: { saudiSchool: boolean; gradeBands?: boolean }): Scope {
+export function nafsPlacement(o: ObjectiveLike, cur: CurriculumLike | null, opts: { gradeBands?: boolean }): NafsPlacement {
   const moe = fromSaMoeCode(o.curriculumCodes);
-  const saudi = opts.saudiSchool || Boolean(moe) || /^sa(?:[-:_]|$)/i.test(o.curriculumKey ?? '');
-  if (!saudi) return { ok: false, reason: 'not_saudi' };
   const grade = moe?.grade ?? gradeFromLevel(o.level) ?? gradeFromLevel(cur?.level);
-  if (!grade) return { ok: false, reason: 'no_grade' };
+  const raw = rawSubject(o, cur);
+  if (!grade) return { ok: false, reason: 'no_grade', subject: raw || undefined };
   const nafsGrade = (NAFS_GRADES as readonly number[]).includes(grade) ? grade : opts.gradeBands ? bandGrade(grade) : null;
-  if (!nafsGrade) return { ok: false, reason: 'grade_not_in_nafs' };
-  const course = cur?.courseName || cur?.name || '';
-  const raw = o.subjectKey || moe?.subject || (course ? subjectCode(course) : '');
-  if (!raw) return { ok: false, reason: 'no_subject' };
-  const subject = nafsSubjectOf(raw);
-  if (!subject) return { ok: false, reason: 'subject_not_in_nafs' };
+  if (!nafsGrade) return { ok: false, reason: 'grade_not_in_nafs', grade, subject: raw || undefined };
+  if (!raw) return { ok: false, reason: 'no_subject', grade };
+  const subject = nafsSubjectOf(raw) ?? nafsSubjectOf(canonicalSubject(raw));
+  if (!subject) return { ok: false, reason: 'subject_not_in_nafs', grade, subject: raw };
   return { ok: true, grade, nafsGrade, subject };
+}
+
+/** The subject as written: the objective's subjectKey, else the SA-MOE code's subject, else the course (or curriculum) name. */
+export function rawSubject(o: ObjectiveLike, cur: CurriculumLike | null): string {
+  const moe = fromSaMoeCode(o.curriculumCodes);
+  const course = cur?.courseName || cur?.name || '';
+  if (o.subjectKey || moe?.subject) return (o.subjectKey || moe?.subject)!;
+  if (!course) return '';
+  // A known Arabic subject name gives its SA-MOE code (as before); anything else (an English name such as "Math") is kept as written.
+  const code = subjectCode(course);
+  return KNOWN_CODES.has(code) ? code : course;
+}
+
+const KNOWN_CODES = new Set(['MATH', 'SCI', 'ARB', 'ENG', 'SOC', 'ART', 'ISL', 'DIG', 'PE']);
+
+const SUBJECT_RULES: [RegExp, string][] = [
+  // Order matters: "Computer Science", "Social Science", "العلوم الشرعية" and "دراسات إسلامية" are not science or social studies.
+  [/^(?:math|maths|mathematics)$|رياضيات|\bmath(?:s|ematics)?\b/i, 'math'],
+  [/^dig$|digital|computer|\bict\b|رقمي|حاسب/i, 'digital'],
+  [/^isl$|islamic|quran|qur'an|إسلامي|اسلامي|قرآن|توحيد|فقه|حديث|شرعي|الدين|ديني/i, 'islamic'],
+  [/^soc$|social|history|geography|اجتماعي|دراسات|تاريخ|جغرافيا/i, 'social'],
+  [/^bio$|biology|أحياء|احياء/i, 'biology'],
+  [/^phy$|physics|فيزياء/i, 'physics'],
+  [/^chem$|chemistry|كيمياء/i, 'chemistry'],
+  [/^(?:sci|general_science|earth_science)$|\bscience\b|علوم/i, 'science'],
+  [/^(?:arb|lughati|reading)$|\barabic\b|لغتي|العربية|لغة عربية/i, 'arabic'],
+  [/^eng$|\benglish\b|\bela\b|إنجليزي|انجليزي|انجليزية|إنجليزية/i, 'english'],
+  [/^art$|\bart\b|فني|الفنية/i, 'art'],
+  [/^pe$|physical education|بدني|صحية/i, 'pe'],
+];
+/** One subject key for any spelling (a subjectKey, an SA-MOE subject code, an English or Arabic course name); else a short slug. */
+export function canonicalSubject(raw: string | undefined | null): string {
+  const s = String(raw ?? '').trim();
+  if (!s) return '';
+  for (const [re, k] of SUBJECT_RULES) if (re.test(s)) return k;
+  return s.toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'unknown';
 }
 
 /** Arabic text normalised for keys: no diacritics or tatweel, one alef and ya form, single spaces, lower case. */
@@ -104,11 +137,13 @@ export function normaliseText(s: string): string {
     .replace(/\s+/g, ' ').trim().toLowerCase();
 }
 
-/** The text compared with the outcomes: Arabic when the objective has it (NAFS outcomes are Arabic), title then description. */
-export function objectiveText(o: ObjectiveLike): string {
+/** The text compared with the outcomes, title then description: in the list's language when the objective has it (NAFS outcomes are
+ *  Arabic, so Arabic is the default; CEFR outcomes are English), else the other language. */
+export function objectiveText(o: ObjectiveLike, prefer: 'ar' | 'en' = 'ar'): string {
   const ar = o.language === 'ar' ? { title: o.title, description: o.description } : o.translations?.ar;
   const en = o.language === 'ar' ? o.translations?.en : { title: o.title, description: o.description };
-  const pick = ar?.title?.trim() ? ar : en;
+  const [first, second] = prefer === 'ar' ? [ar, en] : [en, ar];
+  const pick = first?.title?.trim() ? first : second;
   const t = (pick?.title ?? '').trim();
   const d = (pick?.description ?? '').trim();
   return (d && normaliseText(d) !== normaliseText(t) ? `${t}. ${d}` : t).slice(0, 1500);

@@ -47,6 +47,12 @@ This private repository is the **isolated deployment source for the ENARA Integr
 | `20261028T205447Z-staging-alpha-release-candidate/` | original release manifest and verification |
 | `20261029T*-source-provenance/` | provenance snapshots (required by tests) |
 
+## Outcome map (tutor track)
+
+Objectives are linked to the outcome list of their own curriculum: NAFS 2026 (Saudi) and the ENARA CEFR bank (English, A1-A2,
+draft) today; any other curriculum is reported as waiting for its list (`no_list_yet:<curriculum>:<subject>`), never as outside.
+Plan and routes: `docs/tutor/OUTCOME_MAP_PLAN.md`; code: `backend/src/services/outcomeMap/` (lists in `frameworks.ts`, picker in `pick.ts`).
+
 ## Local checks
 
 ```bash

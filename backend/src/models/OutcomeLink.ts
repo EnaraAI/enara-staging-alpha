@@ -1,7 +1,8 @@
 import { Schema, model, models, type Model } from 'mongoose';
 
-// Outcome map (docs/tutor/OUTCOME_MAP_PLAN.md, switch outcomeMap): links from ENARA learning objectives to official NAFS 2026
-// learning outcomes, and Q-matrix flags on question -> objective links. Curriculum-level data: no learner ids are stored here.
+// Outcome map (docs/tutor/OUTCOME_MAP_PLAN.md, switch outcomeMap): links from ENARA learning objectives to the outcomes of their own
+// curriculum's outcome list (framework: nafs2026, cefr, ... see services/outcomeMap/frameworks.ts), and Q-matrix flags on question ->
+// objective links. Curriculum-level data: no learner ids are stored here.
 //
 // objective_outcome_links  One row per (curriculum key, outcome code). The key is shared by every school whose objective is the
 //                          same (services/outcomeMap/scope.ts curriculumKeyOf), so a link is computed once per curriculum, not per
@@ -12,17 +13,28 @@ import { Schema, model, models, type Model } from 'mongoose';
 //                          budget cap (OUTCOME_MAP_AI_BUDGET_USD) is checked against.
 // item_skill_flags         Q-matrix refinement: a question -> objective link whose answers do not fit the skill. Flags only;
 //                          nothing is removed automatically. Stats are counts and rates (no learner ids).
+/** The default list: NAFS rows (written before lists existed) carry this key, unchanged. */
 export const OUTCOME_FRAMEWORK = 'nafs2026';
 export const LINK_METHODS = ['embedding', 'ai'] as const;
 export type LinkMethod = (typeof LINK_METHODS)[number];
+
+const NAFS_CODE = /^\d-\d-\d-\d-\d{1,2}$/;
+const OTHER_CODE = /^[A-Za-z0-9][A-Za-z0-9_.:-]{0,119}$/;
+function isNafs(this: { framework?: string }): boolean { return (this?.framework ?? OUTCOME_FRAMEWORK) === OUTCOME_FRAMEWORK; }
+function outcomeCodeOk(this: { framework?: string }, v: string): boolean { return (isNafs.call(this) ? NAFS_CODE : OTHER_CODE).test(v); }
 
 export interface IObjectiveOutcomeLink {
   framework: string;
   key: string;
   objectiveId: string;
   institutionId?: string;
-  nafsGrade: number;
-  nafsSubject: 'reading' | 'math' | 'science';
+  /** NAFS rows only (required there). */
+  nafsGrade?: number;
+  nafsSubject?: 'reading' | 'math' | 'science';
+  /** The list's own subject and level (nafs2026: reading|math|science and "3"|"6"|"9"; cefr: english and "A1"|"A2"). Older NAFS rows
+   *  have only nafsSubject and nafsGrade. */
+  subject?: string;
+  level?: string;
   outcomeCode: string;
   /** Equal split when the objective has several outcomes (1 or 0.5). */
   weight: number;
@@ -43,9 +55,12 @@ const linkSchema = new Schema<IObjectiveOutcomeLink>(
     key: { type: String, required: true, maxlength: 300 },
     objectiveId: { type: String, required: true },
     institutionId: String,
-    nafsGrade: { type: Number, required: true },
-    nafsSubject: { type: String, enum: ['reading', 'math', 'science'], required: true },
-    outcomeCode: { type: String, required: true, match: /^\d-\d-\d-\d-\d{1,2}$/ },
+    nafsGrade: { type: Number, required: isNafs },
+    nafsSubject: { type: String, enum: ['reading', 'math', 'science'], required: isNafs },
+    subject: { type: String, maxlength: 60 },
+    level: { type: String, maxlength: 40 },
+    // NAFS codes look like 3-4-1-1-1; other lists use their own ids (CEFR bank: EN-C-A1-RD-very-short-texts).
+    outcomeCode: { type: String, required: true, maxlength: 120, validate: { validator: outcomeCodeOk, message: 'bad outcome code' } },
     weight: { type: Number, required: true, min: 0, max: 1 },
     method: { type: String, enum: LINK_METHODS, required: true },
     score: Number,
@@ -65,6 +80,8 @@ export interface IOutcomeMapDecision {
   objectiveId: string;
   nafsGrade?: number;
   nafsSubject?: string;
+  subject?: string;
+  level?: string;
   result: 'linked' | 'no_link';
   method?: LinkMethod;
   reason?: string;
@@ -80,6 +97,8 @@ const decisionSchema = new Schema<IOutcomeMapDecision>(
     objectiveId: { type: String, required: true },
     nafsGrade: Number,
     nafsSubject: String,
+    subject: String,
+    level: String,
     result: { type: String, enum: ['linked', 'no_link'], required: true },
     method: { type: String, enum: LINK_METHODS },
     reason: { type: String, maxlength: 80 },

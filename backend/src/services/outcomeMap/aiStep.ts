@@ -1,5 +1,6 @@
-// Outcome map (docs/tutor/OUTCOME_MAP_PLAN.md): the AI step for objectives the embedding match left unclear. It uses the tutor model
-// (the DeepSeek adapter, llmProvider.ts) through the metering gateway, never another provider, under a hard USD cap:
+// Outcome map (docs/tutor/OUTCOME_MAP_PLAN.md): the AI step for objectives the embedding match left unclear, for any outcome list (the
+// prompt names the list). It uses the tutor model (the DeepSeek adapter, llmProvider.ts) through the metering gateway, never another
+// provider, under a hard USD cap:
 //   OUTCOME_MAP_AI_BUDGET_USD  the cap on the TOTAL AI spend of the outcome map across all runs (default 1). Each call's cost is
 //                              estimated before it is made (input chars / 3 as tokens, a cautious bound, plus max_tokens of output, at
 //                              deepseekPrices()); a call that could take the total over the cap is not made, and the run stops there.
@@ -38,6 +39,17 @@ export class BudgetGuard {
   record(usd: number): void { this.spentUsd += Math.max(0, usd); }
 }
 
+/** The system prompt for one outcome list: it names the list and the language its outcomes are written in. */
+export function systemPromptFor(f: { aiLabel: string; language: 'ar' | 'en' }): string {
+  return [
+    `You link a school learning objective to ${f.aiLabel}.`,
+    `The outcomes are in ${f.language === 'ar' ? 'Arabic' : 'English'}. Choose the outcome codes from the CANDIDATES list only that the objective directly teaches or assesses.`,
+    'Choose at most 2 codes. If none of the candidates fits the objective, return an empty list.',
+    'Reply with JSON only, no other text: {"codes":["<code>"],"confidence":<number 0-1>}',
+  ].join('\n');
+}
+
+/** The NAFS prompt, word for word as before lists existed. */
 export const SYSTEM_PROMPT = [
   'You link a school learning objective to official Saudi NAFS 2026 learning outcomes.',
   'The objective and the outcomes are in Arabic. Choose the outcome codes from the CANDIDATES list only that the objective directly teaches or assesses.',
