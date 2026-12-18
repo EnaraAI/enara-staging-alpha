@@ -70,6 +70,9 @@ test('learner chat: thinking spark, tutor reaction on the answer, suggestion chi
   // Next-step chips under the reply: a tap sends the chip's prompt as the learner's message.
   const chips = f.getByTestId('tutor-suggestions');
   await expect(chips).toBeVisible();
+  // Mohamed asked (Dec 18) to drop the old bottom quick-action bar for students.
+  await expect(f.getByTestId('assistant-quick-actions')).toHaveCount(0);
+  await expect(f.getByText('Prepare Priority Task')).toHaveCount(0);
   await f.getByTestId('tutor-suggestion-hint').click();
   await expect(f.getByTestId('tutor-reply').filter({ hasText: 'Here is a hint' }).last()).toBeVisible({ timeout: 30_000 });
   expect(sent[1]).toBe('Give me a hint, not the answer.');
