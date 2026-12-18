@@ -2037,3 +2037,30 @@ export const generateBankItems = (body: any) => request<{ created: any[]; refuse
 export const reviewBankItem = (id: string, body: { decision: 'approve' | 'edit' | 'reject'; reasonCode?: string; edits?: any }) => request<any>('POST', `/api/item-bank/${encodeURIComponent(id)}/review`, body);
 export const bankItemQuestion = (id: string) => request<{ question: any }>('GET', `/api/item-bank/${encodeURIComponent(id)}/question`);
 export const fetchBankStats = () => request<any>('GET', '/api/item-bank/stats');
+
+// Method picker (shadow) vs rules (ENARA admins; 404 while the methodBandit engine switch is off). Counts and rates only.
+export interface MethodCompareRewardCell { n: number; mean: number | null; enough: boolean }
+export interface MethodCompareReport {
+  switchOn: true;
+  institutionId: string;
+  days: number;
+  from: string;
+  to: string;
+  timeZone: string;
+  decisions: number;
+  agreed: number;
+  agreementRate: number | null;
+  enoughDecisions: boolean;
+  methods: { method: string; rules: number; picker: number; agreed: number; rewardAgreed: MethodCompareRewardCell; rewardDisagreed: MethodCompareRewardCell }[];
+  perDay: { day: string; decisions: number; agreed: number; agreementRate: number | null }[];
+  rewardStatus: Record<string, number>;
+  outcomes: { settled: number; agreed: MethodCompareRewardCell; disagreed: MethodCompareRewardCell; enough: boolean; minN: number };
+}
+export const fetchMethodCompareStatus = () => request<{ on: true; maxDays: number }>('GET', '/api/method-compare/status');
+export const fetchMethodCompareReport = (p: { days?: number; institutionId?: string } = {}) => {
+  const q = new URLSearchParams();
+  if (p.days) q.set('days', String(p.days));
+  if (p.institutionId) q.set('institutionId', p.institutionId);
+  const qs = q.toString();
+  return request<MethodCompareReport>('GET', `/api/method-compare/report${qs ? `?${qs}` : ''}`);
+};

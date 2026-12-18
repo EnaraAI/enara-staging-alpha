@@ -36,7 +36,8 @@ import {
   ListChecks,
   Grid3x3,
   UserPlus,
-  Accessibility
+  Accessibility,
+  Scale
 } from 'lucide-react';
 import { getSessionUser } from '../services/apiService';
 import { staffPageAllowed } from '../services/roleRouting';
@@ -159,8 +160,10 @@ export const Header: React.FC<{
 export interface StaffMenuItem { id: string; label: string; icon: React.ComponentType<{ size?: number; className?: string }>; workspaceAdminOnly?: boolean }
 
 /** The staff menu (school staff or ENARA team), filtered for the signed-in user. Both designs use it. */
-export function staffMenuItems({ isEnaraAdmin, showLms, showParents, showBus, showSaudi, showIntegrity, showAccessibility }: {
+export function staffMenuItems({ isEnaraAdmin, showLms, showParents, showBus, showSaudi, showIntegrity, showAccessibility, showMethodCompare }: {
   isEnaraAdmin?: boolean; showLms?: boolean; showParents?: boolean; showBus?: boolean; showSaudi?: boolean; showIntegrity?: boolean; showAccessibility?: boolean;
+  /** ENARA team only: "Method picker vs rules" (only while the methodBandit engine switch is on; the API answers 404 otherwise). */
+  showMethodCompare?: boolean;
 }): StaffMenuItem[] {
   const adminMenuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -230,6 +233,8 @@ export function staffMenuItems({ isEnaraAdmin, showLms, showParents, showBus, sh
     { id: 'credits', label: 'Credit Reports', icon: Zap },
     { id: 'credit-management', label: 'Credit Management', icon: ShieldAlert },
     { id: 'avatar-characters', label: avatarCharactersLabel(), icon: UserPlus },
+    // Method picker (shadow) vs rules: the teaching-method picker's would-be picks next to the rules' picks (read-only).
+    ...(showMethodCompare ? [{ id: 'method-compare', label: 'Method picker vs rules', icon: Scale }] : []),
   ];
 
   const isWorkspaceAdmin = getSessionUser()?.role === 'admin';
@@ -258,8 +263,10 @@ export const AdminSidebar: React.FC<{
   showIntegrity?: boolean;
   /** Accessibility week 1: the "Accessibility" page (teachers and the director, while LMS_ACCESSIBILITY_ENABLED is on). */
   showAccessibility?: boolean;
-}> = ({ activeTab, onNavigate, isOpen, onClose, isEnaraAdmin, role, showLms, showParents, showBus, showSaudi, showIntegrity, showAccessibility }) => {
-  const menuItems = staffMenuItems({ isEnaraAdmin, showLms, showParents, showBus, showSaudi, showIntegrity, showAccessibility });
+  /** ENARA team: the "Method picker vs rules" page (only while the methodBandit engine switch is on). */
+  showMethodCompare?: boolean;
+}> = ({ activeTab, onNavigate, isOpen, onClose, isEnaraAdmin, role, showLms, showParents, showBus, showSaudi, showIntegrity, showAccessibility, showMethodCompare }) => {
+  const menuItems = staffMenuItems({ isEnaraAdmin, showLms, showParents, showBus, showSaudi, showIntegrity, showAccessibility, showMethodCompare });
 
   const handleNavigate = (id: string) => {
     onNavigate(id);

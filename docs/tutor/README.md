@@ -53,7 +53,8 @@ the bandit and more evidence for KT.
 | `methodBandit` shadow (logs only, students see no change) | In review, PR #399 |
 | Score and outcome prediction, early warning (read-only teacher view, calibration log) | Built behind `prediction` (lms-test) |
 | `outcomeMap` (objectives to NAFS outcomes, Q-matrix flags; maintenance routes only) | Live on lms-test (switch on) |
-| Knowledge tracing | Live on lms-test: used in teaching in LT-SCHOOL-A and SA-RIYADH-DEMO, shadow elsewhere |
+| Knowledge tracing | Live on lms-test: used in teaching in every school since 18 Dec 2026 (owner); was LT-SCHOOL-A and SA-RIYADH-DEMO only |
+| Method picker vs rules page (ENARA admins: Learning data, "Method picker vs rules") | Built; shown while `methodBandit` is on (read-only, `GET /api/method-compare/report`) |
 
 Any live share of the bandit waits for Mohamed's go. Prediction steps built so far are listed at the end of PREDICTION_PLAN.md; the rest waits for his go.
 
