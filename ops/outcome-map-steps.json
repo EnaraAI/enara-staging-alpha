@@ -1,6 +1,22 @@
 [
-  { "route": "outcome-map/report" },
-  { "route": "outcome-map/run", "body": { "dryRun": true, "useAi": true, "gradeBands": true } },
-  { "route": "outcome-map/qmatrix", "body": { "dryRun": true } },
-  { "route": "method-bandit/report" }
+  {
+    "route": "outcome-map/report"
+  },
+  {
+    "route": "outcome-map/run",
+    "body": {
+      "dryRun": true,
+      "useAi": true,
+      "gradeBands": true
+    }
+  },
+  {
+    "route": "outcome-map/qmatrix",
+    "body": {
+      "dryRun": true
+    }
+  },
+  {
+    "route": "method-bandit/report"
+  }
 ]
