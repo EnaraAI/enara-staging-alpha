@@ -220,3 +220,14 @@ The school mean is fitted too, so a strong school's questions do not look harder
 unchanged until the prediction error work says otherwise).
 
 E2E: scenario 88 (`e2e/tests/88-self-evolve-capture.spec.ts`).
+
+## Step 2, question difficulty for teachers
+
+- An assessment's results (`GET /api/assessments/:id/attempts`) give each question `difficulty`: measured or not, answers counted,
+  % right, level (easy below b = -0.7, hard above 0.7), easier / harder than the author's tag, flags, and whether other schools'
+  answers to the same question are counted. The results window shows it as "Question difficulty" (`components/selfEvolve/QuestionDifficulty.tsx`).
+- The item bank (`GET /api/item-bank`) adds `measured` to items that appeared in tests; the bank page shows it under the answer key.
+- Flags read in plain words: "Almost everyone gets it right", "Almost no one gets it right", "Stronger students get it wrong more
+  often than others: check the answer key and the wording". Only from 30 answers.
+- Live KT and prediction do not read it yet (`itemDifficulty()` is ready for them).
+- E2E: scenario 89.

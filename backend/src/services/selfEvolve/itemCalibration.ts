@@ -252,3 +252,64 @@ export async function itemDifficulty(p: { institutionId?: string | null; assessm
   const r = pooled && pooled.n >= (own?.n ?? 0) ? pooled : own;
   return r ? { b: r.b, bSe: r.bSe, n: r.n, measured: r.measured, scope: r.scope } : null;
 }
+
+export type DifficultyLevel = 'easy' | 'medium' | 'hard';
+/** Plain level from the Rasch difficulty: below -0.7 easy, above 0.7 hard (about 67% / 33% right for an average learner). */
+export const EASY_B = -0.7;
+export const HARD_B = 0.7;
+
+export interface DifficultyView {
+  questionId: string;
+  measured: boolean;
+  /** Answers behind the value (the pooled count when the pooled value is used). */
+  n: number;
+  pValue: number | null;
+  level: DifficultyLevel | null;
+  /** How the measured value compares with the author's tag, when both exist. */
+  comparedToTag: 'easier' | 'as_tagged' | 'harder' | null;
+  flags: ItemFlag[];
+  /** 'pooled' when other schools' answers to the same question are counted too. */
+  scope: 'school' | 'pooled' | null;
+  schools: number;
+}
+
+/** What a teacher sees for one question: the pooled row when the question is shared and pooled has more answers, else the school's. Pure. */
+export function difficultyView(questionId: string, own: IItemCalibration | null | undefined, pooled: IItemCalibration | null | undefined): DifficultyView {
+  const r = pooled && pooled.n >= (own?.n ?? 0) ? pooled : own;
+  if (!r) return { questionId, measured: false, n: 0, pValue: null, level: null, comparedToTag: null, flags: [], scope: null, schools: 0 };
+  const level: DifficultyLevel | null = r.measured ? (r.b < EASY_B ? 'easy' : r.b > HARD_B ? 'hard' : 'medium') : null;
+  const tag = typeof r.tagDifficulty === 'number' ? tagMean(r.tagDifficulty) : null;
+  const comparedToTag = r.measured && tag !== null ? (r.b - tag > 0.5 ? 'harder' : r.b - tag < -0.5 ? 'easier' : 'as_tagged') : null;
+  return { questionId, measured: r.measured, n: r.n, pValue: r.pValue, level, comparedToTag, flags: r.measured ? r.flags : [], scope: r.scope, schools: r.schools };
+}
+
+/** The teacher's view for every question of one assessment in one school (empty when the switch is off). */
+export async function assessmentDifficulty(p: { institutionId?: string | null; assessmentId: string; questionIds: string[] }): Promise<DifficultyView[] | null> {
+  const { itemCalibrationOn } = await import('./keys');
+  if (!itemCalibrationOn()) return null;
+  const keys = p.questionIds.map((q) => schoolItemKey(p.assessmentId, q));
+  const own = await ItemCalibration.find({ scope: 'school', institutionId: p.institutionId ?? null, itemKey: { $in: keys } }).lean();
+  const pk = [...new Set(own.map((r) => r.poolKey).filter((k): k is string => !!k))];
+  const pooled = pk.length ? await ItemCalibration.find({ scope: 'pooled', institutionId: null, itemKey: { $in: pk } }).lean() : [];
+  const ownBy = new Map(own.map((r) => [r.itemKey, r]));
+  const pooledBy = new Map(pooled.map((r) => [r.itemKey, r]));
+  return p.questionIds.map((q) => {
+    const o = ownBy.get(schoolItemKey(p.assessmentId, q));
+    return difficultyView(q, o, o?.poolKey ? pooledBy.get(o.poolKey) : null);
+  });
+}
+
+/** For the item bank: the measured view of each bank item version (pooled first, else the school's largest row). */
+export async function bankDifficulty(p: { institutionId?: string | null; items: { id: string; version: number }[] }): Promise<Map<string, DifficultyView>> {
+  const out = new Map<string, DifficultyView>();
+  const { itemCalibrationOn } = await import('./keys');
+  if (!itemCalibrationOn() || !p.items.length) return out;
+  const rows = await ItemCalibration.find({ bankItemId: { $in: p.items.map((i) => i.id) }, $or: [{ scope: 'pooled' }, { scope: 'school', institutionId: p.institutionId ?? null }] }).lean();
+  for (const it of p.items) {
+    const mine = rows.filter((r) => r.bankItemId === it.id && (r.bankItemVersion ?? 1) === it.version);
+    const pooled = mine.find((r) => r.scope === 'pooled');
+    const own = mine.filter((r) => r.scope === 'school').sort((a, b) => b.n - a.n)[0];
+    if (pooled || own) out.set(`${it.id}|${it.version}`, difficultyView(it.id, own, pooled));
+  }
+  return out;
+}

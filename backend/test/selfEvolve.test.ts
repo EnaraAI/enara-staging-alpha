@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { engineV2 } from '../src/services/engineV2';
 import { answerRight, chosenOption, objectiveKeyOf, poolKeyOf, schoolItemKey } from '../src/services/selfEvolve/keys';
-import { calibrate, discriminations, fitRasch, itemFlags, MEASURED_MIN, tagMean, type Obs } from '../src/services/selfEvolve/itemCalibration';
+import { calibrate, difficultyView, discriminations, fitRasch, itemFlags, MEASURED_MIN, tagMean, type Obs } from '../src/services/selfEvolve/itemCalibration';
 import { buildLabel, modelGraded } from '../src/services/selfEvolve/mishkatLabels';
 import { groupPatterns, MIN_LEARNERS, MIN_SCHOOLS, type Hit } from '../src/services/selfEvolve/mistakePatterns';
 import { sessionEvents, type Msg } from '../src/services/selfEvolve/explainEvents';
@@ -195,5 +195,20 @@ describe('explanation events', () => {
   });
   it('no event without a later graded answer, or for a right answer first', () => {
     expect(sessionEvents([m('a', 1, 'CORRECT'), m('b', 2, 'INCORRECT')])).toEqual([]);
+  });
+});
+
+describe('difficulty view (teachers)', () => {
+  const row = (over: Record<string, unknown> = {}) => ({
+    scope: 'school', institutionId: 'S1', itemKey: 'aq:a:q', schools: 1, n: 40, correct: 30, pValue: 0.75, b: -1, bSe: 0.2, discrimination: 0.3,
+    tagDifficulty: 4, measured: true, flags: [], includesDemo: false, computedAt: new Date(0), calibrationVersion: 'rasch-v1', ...over,
+  }) as never;
+  it('a measured easy question tagged hard reads "easy, easier than tagged"', () => {
+    expect(difficultyView('q', row(), null)).toMatchObject({ measured: true, level: 'easy', comparedToTag: 'easier', n: 40, scope: 'school' });
+  });
+  it('the pooled value wins when it has more answers; few answers = not measured, no level, no flags', () => {
+    expect(difficultyView('q', row({ n: 10, measured: false }), row({ scope: 'pooled', n: 90, schools: 3, b: 1 }))).toMatchObject({ scope: 'pooled', level: 'hard', schools: 3 });
+    expect(difficultyView('q', row({ n: 5, measured: false, flags: ['too_easy'] }), null)).toMatchObject({ measured: false, level: null, flags: [] });
+    expect(difficultyView('q', null, null)).toMatchObject({ measured: false, n: 0, scope: null });
   });
 });

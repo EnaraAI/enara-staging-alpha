@@ -43,6 +43,7 @@ import {
 import { toast } from '../services/toastService';
 import { staffPageAllowed } from '../services/roleRouting';
 import { fmtDate } from '../services/uiFormat';
+import { QuestionDifficultyList } from '../components/selfEvolve/QuestionDifficulty';
 
 const errorMessage = (err: unknown) => (err instanceof Error && err.message ? err.message : 'Unexpected error');
 const todayPlus = (days: number) => new Date(Date.now() + days * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
@@ -1662,6 +1663,7 @@ export const AssessmentCenter: React.FC<AssessmentCenterProps> = ({ assessments,
                   </table>
                 </div>
               </div>
+              {attemptsReport && <QuestionDifficultyList questions={attemptsReport.questions} />}
             </div>
 
             <div className="p-6 sm:p-6 border-t border-slate-100 bg-slate-50/50 flex justify-end shrink-0">

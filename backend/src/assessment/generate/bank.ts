@@ -32,7 +32,10 @@ export async function listBank(p: { schoolId: string | null; status?: string; su
     { $limit: Math.min(200, p.limit ?? 50) },
     { $project: { _id: 0, __v: 0 } },
   ]);
-  return rows;
+  // Self-evolving loop 2 (switch itemCalibration): how hard the item turned out to be in this school's and other schools' tests.
+  const { bankDifficulty } = await import('../../services/selfEvolve/itemCalibration');
+  const measured = await bankDifficulty({ institutionId: p.schoolId, items: rows.map((r: { id: string; version: number }) => ({ id: r.id, version: r.version })) });
+  return measured.size ? rows.map((r: { id: string; version: number }) => (measured.has(`${r.id}|${r.version}`) ? { ...r, measured: measured.get(`${r.id}|${r.version}`) } : r)) : rows;
 }
 
 /** A teacher's own item (source 'teacher'): checked by code, judged when a model is available, then waits for review. */

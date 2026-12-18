@@ -629,7 +629,20 @@ export interface AssessmentAttemptsReport {
       explanation: string;
     }>;
   }>;
-  questions: Array<{ questionId: string; text: string; topic?: string; answered: number; correct: number; correctRate: number | null }>;
+  questions: Array<{ questionId: string; text: string; topic?: string; answered: number; correct: number; correctRate: number | null; difficulty?: QuestionDifficulty }>;
+}
+
+/** Measured difficulty of a question (self-evolving loop 2, switch itemCalibration): from this school's answers, or every school's for a shared question. */
+export interface QuestionDifficulty {
+  questionId: string;
+  measured: boolean;
+  n: number;
+  pValue: number | null;
+  level: 'easy' | 'medium' | 'hard' | null;
+  comparedToTag: 'easier' | 'as_tagged' | 'harder' | null;
+  flags: ('too_easy' | 'too_hard' | 'negative_discrimination')[];
+  scope: 'school' | 'pooled' | null;
+  schools: number;
 }
 
 /** Admin: who the assessment is assigned to, who submitted, scores and per-question correct rates. */

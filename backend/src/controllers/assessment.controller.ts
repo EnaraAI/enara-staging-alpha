@@ -349,6 +349,13 @@ export const getAssessmentAttempts = asyncHandler(async (req: AuthRequest, res: 
     };
   });
 
+  // Self-evolving loop 2 (switch itemCalibration): each question's measured difficulty (this school's answers, or every school's for
+  // a shared question), when the nightly job has measured it. Absent when the switch is off.
+  const { assessmentDifficulty } = await import('../services/selfEvolve/itemCalibration');
+  const difficulty = await assessmentDifficulty({ institutionId: assessment.institutionId ?? null, assessmentId: assessment.id, questionIds: assessment.questions.map((q) => q.id) });
+  const difficultyOf = new Map((difficulty ?? []).map((d) => [d.questionId, d]));
+  if (difficulty) for (const q of questions as Record<string, unknown>[]) { const d = difficultyOf.get(q.questionId as string); if (d) q.difficulty = d; }
+
   res.json({
     assessment: {
       id: assessment.id,
