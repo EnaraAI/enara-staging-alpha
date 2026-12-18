@@ -8,7 +8,7 @@ import { PedagogicalDecision } from '../models/PedagogicalDecision';
 import { Student } from '../models/Student';
 import { Institution } from '../models/Institution';
 import { ageFromBirthDate, loadTrustedAgeBand } from './languageTeachingContext';
-import { QUICK_CHECK_PLAN_LINE, quickCheckActive, planLesson, progressFromHistory, quickCheckSignals, reviewOpener, shapeLines, stageNow, type LessonPlan, type PlannerSignals, type StageProgress } from './lessonPlanner';
+import { QUICK_CHECK_PLAN_LINE, allowedMain, quickCheckActive, planLesson, progressFromHistory, quickCheckSignals, reviewOpener, shapeLines, stageNow, type LessonPlan, type PlannerSignals, type StageProgress } from './lessonPlanner';
 import { L1_TRANSFER_CODES } from './languageLearningState';
 import { recordL1Transfer } from './misconceptionRules';
 import { kidsPackOn, ladContentFor, ladLines, lessonFor, loadKidsPack } from './kidsPack';
@@ -26,6 +26,7 @@ import { REGISTRY_VERSION, STRATEGY_BY_ID } from './strategyRegistry';
 import { ktMode } from './kt/ktService';
 import { sessionPlan, subjectOf, type KtSessionPlan } from './kt/session';
 import { ktTuning } from './kt/config';
+import { banditShadowHook } from './methodBanditShadow';
 
 // The level used for adult learners: above every method's minimum grade, and
 // past the age where game-style motivation is chosen.
@@ -236,6 +237,7 @@ export async function buildObjectiveContext(params: {
     // planner2: lesson shape first, then the main method inside it (lessonPlanner.ts). Off: ped-v2 unchanged.
     let lesson: LessonPlan | undefined;
     let progress: StageProgress | undefined;
+    let plannerSignals: PlannerSignals | undefined; // methodBandit (shadow): the shape's allowedMain gate
     if (engineV2('planner2')) {
       const level = objective.curriculumId ? (await Curriculum.findOne({ id: objective.curriculumId }).select('level').lean())?.level : undefined;
       const ageBand = input.ageBand ?? (await loadTrustedAgeBand({ institutionId: params.institutionId, studentId: params.studentId, learningSettings: params.institutionId ? (await Institution.findOne({ id: params.institutionId }).select('learningSettings').lean() as { learningSettings?: unknown } | null)?.learningSettings : undefined })).band;
@@ -264,6 +266,7 @@ export async function buildObjectiveContext(params: {
       if (top && top[1] >= 2) signals.repeatedError = { code: top[0], count: top[1] };
       progress = params.history ? progressFromHistory(params.history, { verdict: params.currentVerdict, message: params.currentMessage }) : undefined;
       const opener = reviewOpener(signals, input);
+      plannerSignals = signals;
       lesson = planLesson(input, { ...signals, ...quickCheckSignals(signals, progress, opener) });
     }
     const plan = lesson ? lesson.plan : selectTeachingPlan(input);
@@ -317,6 +320,44 @@ export async function buildObjectiveContext(params: {
           masteryStatusAtDecision: mine?.masteryStatus ?? 'not_assessed',
           ...(lesson ? { lessonShape: lesson.shape, shapeRule: lesson.shapeRule, methodRule: lesson.methodRule, plannerVersion: lesson.plannerVersion, explanation: lesson.explanation } : {}),
         });
+        // methodBandit (owner approved 18 Dec 2026, shadow only; docs/tutor/METHOD_BANDIT_PLAN.md): log what the bandit WOULD pick
+        // next to the rules' pick for a soft rule. Codes only; the plan above is never changed; never throws (it logs its own failures).
+        if (engineV2('methodBandit')) {
+          try {
+            const shape = lesson?.shape;
+            const teacher = input.teacherStrategyId;
+            const sig = plannerSignals;
+            await banditShadowHook({
+              institutionId: params.institutionId,
+              studentId: params.studentId,
+              objectiveId: objective.id,
+              decisionId: id,
+              tutorSessionId: params.tutorSessionId,
+              input,
+              taughtPrimary: plan.primary,
+              ruleId: lesson?.methodRule,
+              allowPrimary: shape && sig ? (m) => allowedMain(m, shape, sig, teacher) : undefined,
+              hardOverride: plan.reasonCodes.some((r) => r.startsWith('SWITCH_MOVE:')) || Boolean(kt?.stuck.some((x) => x.skillId === objective.id)),
+              ctx: {
+                subject: input.subject,
+                ageBand: plannerSignals?.ageBand ?? input.ageBand,
+                level: plannerSignals?.level,
+                belowB1: input.belowB1,
+                shape,
+                masteryStatus: input.masteryStatus,
+                masteryEstimate: estimate,
+                misconceptionCategories: input.misconceptions.map((m) => m.category),
+                weakPrereq: input.weakPrerequisiteIds.length > 0,
+                firstTurn,
+                openErrors: workOn ? workOn.items.length : undefined,
+                objectiveResolution: params.objectiveResolution ?? 'session',
+                ktP: kt?.skills.find((x) => x.skillId === objective.id)?.p,
+              },
+            });
+          } catch (error) {
+            logger.warn('method_bandit_hook_failed', { error: serializeError(error) });
+          }
+        }
       } else {
         id = lastForSession.id;
       }

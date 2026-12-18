@@ -34,11 +34,13 @@ Thompson sampling with a Beta posterior per method, shrunk toward similar learne
 1. **Allowed methods:** A(x) = methods that pass `usable()` and planner2's `allowedMain` for context x.
 2. **Cluster:** c(x) = subject profile x age band x level band x lesson shape.
 3. **Posterior for learner l and method a:**
-   - prior from the rules: (a0, b0) = (4, 2) if the rules picked a, else (1, 1)
+   - prior from the rules: (a0, b0) = (8, 2) if the rules picked a, else (1, 2)
+     (tuned from (4,2)/(1,1) after banditSim: with ~12 allowed methods the bandit disagreed with the rules ~88% of the time with no data)
    - cluster mean: m(c,a) = (S(c,a) + 1) / (S(c,a) + F(c,a) + 2)
    - learner's own count: n(l,a) = S(l,a) + F(l,a)
-   - cluster weight, shrinking as the learner's own count grows: k(l,a) = k0 * n0 / (n0 + n(l,a)),
-     with k0 = 10 and n0 = 10 (no own data: the cluster counts like 10 answers; at 30 own answers, 2.5)
+   - cluster weight, shrinking as the learner's own count grows, and never more than the cluster's own evidence:
+     k(l,a) = min( k0 * n0 / (n0 + n(l,a)), n(c,a) ), with k0 = 10 and n0 = 10
+     (no own data: the cluster counts like up to 10 answers; at 30 own answers, 2.5; an empty cluster adds nothing)
    - alpha(l,a) = a0 + k(l,a) * m(c,a) + S(l,a)
    - beta(l,a) = b0 + k(l,a) * (1 - m(c,a)) + F(l,a)
    - S and F are summed rewards r and (1 - r) from step 5, for that learner or cluster.
@@ -56,7 +58,7 @@ Thompson sampling with a Beta posterior per method, shrunk toward similar learne
    r(t) * [new policy picks a(t)] / pi(t)(a(t)).
 8. **Success target:** P(l) as above; meets if P(l) >= 0.9 with n >= 5 graded assessments in 12 weeks.
 
-The numbers (4,2), k0 = 10, n0 = 10, 60/40 and 1,000 draws are starting values to tune in the offline report.
+The numbers (8,2), (1,2), k0 = 10, n0 = 10, 60/40 and 1,000 draws are starting values to tune in the offline report.
 
 ## 1. Where it plugs in
 
@@ -185,3 +187,64 @@ Guards against easy-item bias:
 6. Later: misconception rows as strong priors instead of hard rows; logistic Thompson. Each on its own go.
 
 Rollback at any step: remove `methodBandit` from the switch list. The rules alone decide again.
+
+## Offline report
+
+Built Dec 18, 2026 (steps 1-3 only, owner approved, shadow only on lms-test; students see no change). Step 4 (live share) is not
+built: nothing lets the bandit's pick reach a student.
+
+**What was built**
+- `methodBandit` named-only switch (`engineV2.ts`, not in "all"); on lms-test in `ENARA_ENGINE_V2` (features[29]).
+- Pure picker `backend/src/services/methodBandit.ts`: `SOFT_RULES`, `armsFor`, `clusterKey`, `contextCodes`, `posterior`, `pick`,
+  `reward`, exactly as "The algorithm (formulas)" (priors (4,2)/(1,1), k0 = n0 = 10, Marsaglia-Tsang Beta draws with a seeded RNG,
+  1,000 draws for the pick chances, 60/40 reward). `armsFor` uses `usableFor` exported from `pedagogyPolicy.ts`, the same gate
+  `planWithTrace` uses.
+- Shadow hook in `buildObjectiveContext` (new decision only): one `MethodBanditLog` row per soft decision. The plan the student gets
+  is the rules' plan, unchanged.
+- Reward job `methodBanditReward.ts` (`settleRewards`), run fire-and-forget at the start of the hook for that learner, and on demand
+  with `POST /api/maintenance/method-bandit/settle` (one school, a limit).
+- Read-only report `GET /api/maintenance/method-bandit/report[?institutionId=]`: logs, agreement rate, arm spread, logs per soft
+  rule, reward status counts, mean reward per taught arm; no learner ids.
+- Simulator `backend/src/scripts/banditSim.ts` (`npx tsx src/scripts/banditSim.ts --seed 1`): free, code only, made-up learners.
+- Both new collections are erased with the learner (`studentErasure.ts`).
+
+**Deviations from the plan**
+- Logs go to a separate `MethodBanditLog` collection (`method_bandit_logs`), with per-school counts in `MethodBanditStat`
+  (`method_bandit_stats`), instead of new fields on `PedagogicalDecision`. Each log row links to its decision by `decisionId`.
+  This keeps decision rows unchanged while the switch is off and makes the shadow data easy to drop.
+- The real ktSim "bandit on" condition is not run: ktSim calls a paid model. It waits for Mohamed's OK.
+- Roleplay and subject evals are not run (paid model calls); the shadow hook changes no prompt, so they are unaffected.
+
+**Judgment calls**
+- Soft rules: M7d_WHAT_WORKED, M8_NOVICE_EXPLICIT, M9_APPLICATION_GAP, M10_BY_MASTERY, planner2's P2_TASK_CASE and P3_TASK_PROBLEM,
+  and FALLBACK (the shape default). P1_L1_CONTRAST is treated as hard: it is a misconception row placed before M7a.
+- Also no shadow row when planner2's switchMove changed the main method, or KT marked the target stuck.
+- The rules' pick is always an arm (M10 picks without asking `usable()`). `prerequisite_remediation` is never an arm (M2 only).
+- Immediate reward: the first reply carrying the new decisionId is skipped, because its verdict grades the answer to the item set
+  before the new method was used; the next 1-2 graded replies on the target objective count. The later part reuses the decision's
+  p_hat (no estimate at review time is stored). Stats are credited once, when a row is done, to the arm actually taught (the
+  rules' pick in shadow mode).
+
+**Simulator results (made-up learners, not real teaching effect)**, 200 learners x 30 decisions, seeds 1-3.
+First run with the starting values (4,2)/(1,1) and k = k0*n0/(n0+n):
+
+| Seed | Rules: share right | Bandit: share right | Best allowed arm | Bandit picked a non-rules arm |
+|---|---|---|---|---|
+| 1 | 0.541 | 0.564 | 0.819 | 0.88 |
+| 2 | 0.470 | 0.494 | 0.751 | 0.88 |
+| 3 | 0.497 | 0.540 | 0.799 | 0.89 |
+
+That disagreed with the rules about 88% of the time even with no data: 12+ arms share the chance, and the cluster's
+pseudo-counts at m = 0.5 diluted the rule prior. Tuned (18 Dec 2026): rule prior (8,2), other arms (1,2), and the cluster
+weight capped at the cluster's own count, k = min(k0*n0/(n0+n), n_c), so an empty cluster adds nothing:
+
+| Seed | Rules: share right | Bandit: share right | Best allowed arm | Bandit picked a non-rules arm (all / last third) |
+|---|---|---|---|---|
+| 1 | 0.541 | 0.552 | 0.819 | 0.55 / 0.62 |
+| 2 | 0.470 | 0.482 | 0.751 | 0.56 / 0.62 |
+| 3 | 0.497 | 0.518 | 0.799 | 0.56 / 0.63 |
+
+No pick ever fell outside `armsFor`. Still to watch before any step 4:
+- Arms are many more than "3-6": about 12 with planner2 (PPP allows most main methods) and about 15 without it.
+- Both conditions are far below the best allowed arm (about 0.8), because 30 decisions per learner is little data for
+  12+ arms. Real gains will come from pooling across similar learners over time, and need the live share to measure.

@@ -724,6 +724,27 @@ router.post('/kt-process', async (req, res, next) => {
     res.json({ evidence, ktLedgerRows: await KtLedgerRow.countDocuments({ learner_id: studentId }), ktStates: await KtMasteryState.countDocuments({ learner_id: studentId }) });
   } catch (e) { next(e); }
 });
+// methodBandit (owner approved 18 Dec 2026, shadow only; docs/tutor/METHOD_BANDIT_PLAN.md steps 2-3). settle: fill rewards on one school's
+// open shadow rows from stored turn markers (writes only the bandit's own collections; no AI, $0). report: shadow stats for one school or
+// all (counts and rates only, no learner ids). Students see no change either way.
+router.post('/method-bandit/settle', async (req, res, next) => {
+  try {
+    const b = (req.body ?? {}) as { institutionId?: unknown; limit?: unknown };
+    const institutionId = typeof b.institutionId === 'string' && /^[A-Za-z0-9_.:@-]{1,128}$/.test(b.institutionId) ? b.institutionId : null;
+    if (!institutionId) { res.status(400).json({ error: 'institutionId required (one school per call)' }); return; }
+    const { settleRewards } = await import('../services/methodBanditReward');
+    res.json(await settleRewards({ institutionId, limit: typeof b.limit === 'number' ? b.limit : undefined }));
+  } catch (e) { next(e); }
+});
+router.get('/method-bandit/report', async (req, res, next) => {
+  try {
+    const q = req.query.institutionId;
+    const institutionId = typeof q === 'string' && /^[A-Za-z0-9_.:@-]{1,128}$/.test(q) ? q : undefined;
+    if (typeof q === 'string' && !institutionId) { res.status(400).json({ error: 'institutionId: letters, digits and _.:@- only' }); return; }
+    const { shadowStats } = await import('../services/methodBanditShadow');
+    res.json(await shadowStats({ institutionId }));
+  } catch (e) { next(e); }
+});
 // Tutor provider checks (llmCheck.ts): the endpoint's models and timings, and one request through the adapter for the quality check.
 router.get('/llm-check', async (_req, res, next) => {
   try { res.json(await llmCheck()); } catch (e) { next(e); }
