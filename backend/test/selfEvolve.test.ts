@@ -7,7 +7,7 @@ import { groupPatterns, MIN_LEARNERS, MIN_SCHOOLS, type Hit } from '../src/servi
 import { sessionEvents, type Msg } from '../src/services/selfEvolve/explainEvents';
 import { mistakeLines, mistakeText } from '../src/services/selfEvolve/mistakeView';
 import { domainOf } from '../src/services/selfEvolve/practiceSets';
-import { candidateGroups, MIN_EVENTS, pickArm } from '../src/services/selfEvolve/explainCards';
+import { candidateGroups, isOffered, MIN_EVENTS, pickArm, PUBLISH_MIN_EVENTS, PUBLISH_MIN_LEARNERS, PUBLISH_MIN_LIFT, publishDecision } from '../src/services/selfEvolve/explainCards';
 import { templatePlan } from '../src/saudi/analysis/plans';
 import { applyTables, CALIB_MIN, evaluateTable, fitTable, type Pair } from '../src/services/selfEvolve/mishkatCalibration';
 
@@ -312,6 +312,28 @@ describe('explanation cards', () => {
     expect(candidateGroups(good.slice(1) as never)).toEqual([]);
     expect(candidateGroups(good.map((e) => ({ ...e, pHat: 0.8 })) as never)).toEqual([]); // no better than expected
     expect(candidateGroups(good.map((e) => ({ ...e, errorCode: 'unknown' })) as never)).toEqual([]);
+  });
+  it('counts distinct learners behind a candidate', () => {
+    const rows = [...Array(MIN_EVENTS * 2)].map((_, i) => ev(i % 4 === 0 ? 0 : 1, 0.5, i, { studentId: `s${i % 5}` }));
+    expect(candidateGroups(rows as never)[0]).toMatchObject({ n: MIN_EVENTS * 2, learners: 5 });
+  });
+  it('published without a teacher only with the AI review passed and enough events, learners and lift', () => {
+    const strong = { n: PUBLISH_MIN_EVENTS, learners: PUBLISH_MIN_LEARNERS, lift: PUBLISH_MIN_LIFT };
+    expect(publishDecision(strong, true)).toBe(true);
+    expect(publishDecision(strong, false)).toBe(false);
+    expect(publishDecision({ ...strong, n: PUBLISH_MIN_EVENTS - 1 }, true)).toBe(false);
+    expect(publishDecision({ ...strong, learners: PUBLISH_MIN_LEARNERS - 1 }, true)).toBe(false);
+    expect(publishDecision({ ...strong, lift: PUBLISH_MIN_LIFT - 0.01 }, true)).toBe(false);
+  });
+  it('a published card is offered everywhere except where a teacher stopped it; a suggested one only where turned on', () => {
+    const pub = { status: 'published' as const, approvedSchools: [], stoppedSchools: ['B'] };
+    expect(isOffered(pub, 'A')).toBe(true);
+    expect(isOffered(pub, 'B')).toBe(false);
+    const sug = { status: 'suggested' as const, approvedSchools: ['A'], stoppedSchools: [] };
+    expect(isOffered(sug, 'A')).toBe(true);
+    expect(isOffered(sug, 'C')).toBe(false);
+    expect(isOffered({ ...sug, stoppedSchools: ['A'] }, 'A')).toBe(false);
+    expect(isOffered({ status: 'retired' as const, approvedSchools: ['A'], stoppedSchools: [] }, 'A')).toBe(false);
   });
   it('Thompson sampling prefers the arm with the better record; pick chances sum to 1', () => {
     const stats = new Map([['fresh', { S: 5, F: 45 }], ['ec_1', { S: 40, F: 10 }]]);
