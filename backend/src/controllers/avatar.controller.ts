@@ -12,6 +12,7 @@ import { LiveSpeech, inOrder } from '../services/liveSpeech';
 import { stripMarkdownForSpeech } from '../services/speechText';
 import { avatarSpeakingOn, avatarSpeakingUsesAnamVoice, isWavClip, LATENCY_KEEP, MAX_CLIP_BYTES, pronunciationReady, PRONUNCIATION_NOTE_LINE, SPEAKING_PRACTICE_LINE } from '../services/avatarSpeaking';
 import { assessPronunciation } from '../services/pronunciation';
+import { studentHas } from '../services/accessibility';
 import { ageFromBirthDate } from '../services/languageTeachingContext';
 import { Student } from '../models/Student';
 import { TutorSession } from '../models/TutorSession';
@@ -467,7 +468,7 @@ export const startAvatarSession = asyncHandler(async (req: AuthRequest, res: Res
     speech: serverVoice ? 'server' : 'avatar',
     fallback_reason: voiceOnly ? (ourTeacherPossible() ? 'teacher_unavailable' : 'video_unavailable') : null,
     // avatarSpeaking: record short sentence clips for pronunciation feedback (adults only, provider ready).
-    pronunciation: await pronunciationClipsFor(session.studentId),
+    pronunciation: await pronunciationClipsFor(session.studentId, req.user!.institutionId),
     // Live call controls the browser may show (each its own switch); absent when none is on.
     ...liveCallFeatures({ smartScreen: smartTest }),
     // The CI screenshot run only (per-call test override): what the call was started with. Names and numbers, no ids.
@@ -690,14 +691,17 @@ export const switchAvatarLanguage = asyncHandler(async (req: AuthRequest, res: R
 
 // avatarSpeaking: one sentence the learner just said (16 kHz mono WAV, at most 15 s) scored for pronunciation against what was heard. Adults
 // only (no minors before consent); the audio is never stored: scored, then dropped. The feedback is kept for the next reply's one tip.
-async function pronunciationClipsFor(studentId?: string): Promise<boolean> {
+// Accessibility week 1: no pronunciation marks for a student whose teacher or director chose so (noPronunciationMarks).
+async function pronunciationClipsFor(studentId?: string, institutionId?: string): Promise<boolean> {
   if (!avatarSpeakingOn() || !studentId) return false;
+  if (await studentHas(studentId, institutionId, 'noPronunciationMarks')) return false;
   const st = await Student.findOne({ id: studentId }).select('birthDate').lean().catch(() => null);
   return pronunciationReady(ageFromBirthDate((st as { birthDate?: Date } | null)?.birthDate, new Date())).ok;
 }
 export const submitAvatarPronunciation = asyncHandler(async (req: AuthRequest, res: Response) => {
   const session = await findOwnSession(req);
   if (!avatarSpeakingOn()) throw new AppError('Not found', 404, 'NOT_FOUND');
+  if (await studentHas(session.studentId, req.user!.institutionId, 'noPronunciationMarks')) { res.status(403).json({ ok: false, code: 'no_pronunciation_marks' }); return; }
   const student = session.studentId ? await Student.findOne({ id: session.studentId }).select('birthDate').lean() : null;
   const ready = pronunciationReady(ageFromBirthDate((student as { birthDate?: Date } | null)?.birthDate, new Date()));
   if (!ready.ok) { res.status(ready.reason === 'provider_unavailable' ? 503 : 403).json({ ok: false, code: ready.reason }); return; }

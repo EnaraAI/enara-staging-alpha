@@ -35,7 +35,8 @@ import {
   Bot,
   ListChecks,
   Grid3x3,
-  UserPlus
+  UserPlus,
+  Accessibility
 } from 'lucide-react';
 import { getSessionUser } from '../services/apiService';
 import { staffPageAllowed } from '../services/roleRouting';
@@ -158,8 +159,8 @@ export const Header: React.FC<{
 export interface StaffMenuItem { id: string; label: string; icon: React.ComponentType<{ size?: number; className?: string }>; workspaceAdminOnly?: boolean }
 
 /** The staff menu (school staff or ENARA team), filtered for the signed-in user. Both designs use it. */
-export function staffMenuItems({ isEnaraAdmin, showLms, showParents, showBus, showSaudi, showIntegrity }: {
-  isEnaraAdmin?: boolean; showLms?: boolean; showParents?: boolean; showBus?: boolean; showSaudi?: boolean; showIntegrity?: boolean;
+export function staffMenuItems({ isEnaraAdmin, showLms, showParents, showBus, showSaudi, showIntegrity, showAccessibility }: {
+  isEnaraAdmin?: boolean; showLms?: boolean; showParents?: boolean; showBus?: boolean; showSaudi?: boolean; showIntegrity?: boolean; showAccessibility?: boolean;
 }): StaffMenuItem[] {
   const adminMenuItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
@@ -188,6 +189,8 @@ export function staffMenuItems({ isEnaraAdmin, showLms, showParents, showBus, sh
     // P5: Workspace Admin only (workspace:billing); hidden for teachers.
     { id: 'people', label: 'People', icon: Users, workspaceAdminOnly: true },
     { id: 'age-bands', label: 'Learner Age Bands', icon: Users, workspaceAdminOnly: true },
+    // Accessibility week 1 (LMS_ACCESSIBILITY_ENABLED): the director and teachers set students' accessibility (App decides showAccessibility).
+    ...(showAccessibility ? [{ id: 'accessibility', label: 'Accessibility · إمكانية الوصول', icon: Accessibility }] : []),
     { id: 'usage', label: 'Usage', icon: Gauge, workspaceAdminOnly: true },
     { id: 'savings', label: 'AI Savings Center', icon: PiggyBank, workspaceAdminOnly: true },
     { id: 'learning-events', label: 'Learning Events', icon: ListChecks },
@@ -253,8 +256,10 @@ export const AdminSidebar: React.FC<{
   showSaudi?: boolean;
   /** Exam integrity: the "Exam integrity" page (teachers and the director of a school with it on). */
   showIntegrity?: boolean;
-}> = ({ activeTab, onNavigate, isOpen, onClose, isEnaraAdmin, role, showLms, showParents, showBus, showSaudi, showIntegrity }) => {
-  const menuItems = staffMenuItems({ isEnaraAdmin, showLms, showParents, showBus, showSaudi, showIntegrity });
+  /** Accessibility week 1: the "Accessibility" page (teachers and the director, while LMS_ACCESSIBILITY_ENABLED is on). */
+  showAccessibility?: boolean;
+}> = ({ activeTab, onNavigate, isOpen, onClose, isEnaraAdmin, role, showLms, showParents, showBus, showSaudi, showIntegrity, showAccessibility }) => {
+  const menuItems = staffMenuItems({ isEnaraAdmin, showLms, showParents, showBus, showSaudi, showIntegrity, showAccessibility });
 
   const handleNavigate = (id: string) => {
     onNavigate(id);

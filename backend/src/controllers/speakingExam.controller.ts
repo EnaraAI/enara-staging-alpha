@@ -9,6 +9,7 @@ import { getVersion } from '../services/assessmentVersions';
 import { answerFor, decideFollowUp, MAX_REPLY_CHARS, nextTurns, CLOSING_TURN } from '../services/conversationExam';
 import { isFeatureEnabled } from '../services/featureFlags';
 import { classStudentIds, loadClassForStaff } from '../services/learningAccess';
+import { studentHas } from '../services/accessibility';
 import {
   MAX_AUDIO_BYTES,
   checkSpeakingQuestions,
@@ -66,12 +67,13 @@ export const beginSpeaking = asyncHandler(async (req: AuthRequest, res: Response
   rejectMongoOperators(body);
   const { a, attempt, questions, studentId, now } = await openSpeakingAttempt(req);
   const s = a.speaking!;
+  const typedByProfile = await studentHas(studentId, a.institutionId, 'typeInsteadOfSpeaking');
   if (attempt.speaking) {
-    res.json({ resumed: true, mode: attempt.speaking.mode, fallback: attempt.speaking.fallback ?? null, turns: attempt.conversation ?? [], state: attempt.conversationState ?? null, expiresAt: attempt.expiresAt ?? null, audio: null, settings: publicSettings(s, studentId) });
+    res.json({ resumed: true, mode: attempt.speaking.mode, fallback: attempt.speaking.fallback ?? null, turns: attempt.conversation ?? [], state: attempt.conversationState ?? null, expiresAt: attempt.expiresAt ?? null, audio: null, settings: publicSettings(s, studentId, typedByProfile) });
     return;
   }
   if (body.consent !== true) throw new AppError('Please confirm the recording notice to start', 400, 'CONSENT_REQUIRED');
-  const resolved = await resolveDeliveryMode(a, studentId, body.mode);
+  const resolved = await resolveDeliveryMode(a, studentId, body.mode, typedByProfile);
   if (resolved.mode !== 'text_accommodation' && !voiceConfigured()) throw new AppError('Spoken exams are not available: no speech service is configured', 503, 'VOICE_UNAVAILABLE');
   const speaking = newSpeakingAttempt(resolved.mode, s, body.mode, 'fallback' in resolved ? resolved.fallback : undefined);
   const opening: IConversationTurn = { questionId: questions[0].id, role: 'examiner', kind: 'question', text: speakingOpening(s, questions.length, questions[0]), at: now };
@@ -87,7 +89,7 @@ export const beginSpeaking = asyncHandler(async (req: AuthRequest, res: Response
   );
   if (!saved) throw new AppError('The exam was already started; reload to continue', 409, 'CONVERSATION_CONFLICT');
   const audio = voiceMode(speaking) ? await speakExaminer(opening.text, s, { attemptId: attempt.id, assessmentId: a.assessmentId, sessionId: speaking.voiceSessionId }) : null;
-  res.status(201).json({ resumed: false, mode: speaking.mode, fallback: speaking.fallback ?? null, turns: [opening], state: saved.conversationState, expiresAt, audio, settings: publicSettings(s, studentId) });
+  res.status(201).json({ resumed: false, mode: speaking.mode, fallback: speaking.fallback ?? null, turns: [opening], state: saved.conversationState, expiresAt, audio, settings: publicSettings(s, studentId, typedByProfile) });
 });
 
 // POST /api/me/assignments/:id/attempts/:attemptId/speaking/turn

@@ -25,6 +25,7 @@ import { isLocked, lockedExamStatus, sebVerified } from '../services/lockedExam'
 import { integrityFor } from '../examIntegrity/events';
 import { scheduleDeviceChecks } from '../examIntegrity/runDeviceChecks';
 import { orderForAttempt, shuffleOn } from '../services/examShuffle';
+import { studentHas } from '../services/accessibility';
 import { LOCK_ACTOR, LOCK_WHYS, PLATFORM_LOCK_BEAT_MS, PLATFORM_LOCK_LOST_MS, heartbeatLost, isPlatformLocked, recordAutoClose, type LockWhy } from '../services/platformLock';
 import { Institution } from '../models/Institution';
 import { Student } from '../models/Student';
@@ -494,7 +495,7 @@ export const startAssignmentAttempt = asyncHandler(async (req: AuthRequest, res:
       conversationState: open.conversationState ?? null,
     },
     format: a.format ?? 'written',
-    ...(a.format === 'english_conversation' && a.speaking ? { speaking: publicSettings(a.speaking, studentId), speakingAttempt: open.speaking ? { mode: open.speaking.mode, fallback: open.speaking.fallback ?? null, studentTurns: open.speaking.studentTurns } : null } : {}),
+    ...(a.format === 'english_conversation' && a.speaking ? { speaking: publicSettings(a.speaking, studentId, await studentHas(studentId, a.institutionId, 'typeInsteadOfSpeaking')), speakingAttempt: open.speaking ? { mode: open.speaking.mode, fallback: open.speaking.fallback ?? null, studentTurns: open.speaking.studentTurns } : null } : {}),
     // In this attempt's own order when it is shuffled (seeded by its id: the same order on every start, reload or device).
     // Grading never depends on it: answers are kept by question id and by the choice's own text (or option id).
     questions: open.shuffled ? orderForAttempt(questionsForStudent(version.questions as IQuestion[]), open.id) : questionsForStudent(version.questions as IQuestion[]),

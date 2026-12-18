@@ -10,7 +10,7 @@ type GroupSpec = { title?: string; ids: string[] };
 const SCHOOL_STAFF: GroupSpec[] = [
   { ids: ['dashboard'] },
   { title: 'Teach', ids: ['teaching', 'class-assignments', 'assessment-builder', 'assignments', 'grading', 'question-bank', 'exam-integrity', 'lesson-planner', 'curriculum', 'documents'] },
-  { title: 'People', ids: ['students', 'people', 'parents-admin', 'bus-admin', 'age-bands'] },
+  { title: 'People', ids: ['students', 'people', 'parents-admin', 'bus-admin', 'age-bands', 'accessibility'] },
   { title: 'Insights', ids: ['course-intelligence', 'institution-analytics', 'school-insights', 'class-insights', 'learning-objectives', 'outcomes', 'engagement', 'learning-events'] },
   { title: 'AI', ids: ['ai-chat', 'live-avatars', 'avatar-characters', 'credits', 'usage', 'savings'] },
   { title: 'Setup', ids: ['lms', 'lms-status', 'saudi'] },

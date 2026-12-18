@@ -27,7 +27,7 @@ async function call<T = any>(method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 export const enaraApi = {
   get: <T = any>(path: string, token: string) => call<T>('GET', path, { token }),
   post: <T = any>(path: string, token: string, body?: unknown, ok?: number[]) => call<T>('POST', path, { token, body, ok }),
-  put: <T = any>(path: string, token: string, body?: unknown) => call<T>('PUT', path, { token, body }),
+  put: <T = any>(path: string, token: string, body?: unknown, ok?: number[]) => call<T>('PUT', path, { token, body, ok }),
   patch: <T = any>(path: string, token: string, body?: unknown) => call<T>('PATCH', path, { token, body }),
   delete: <T = any>(path: string, token: string) => call<T>('DELETE', path, { token }),
 };

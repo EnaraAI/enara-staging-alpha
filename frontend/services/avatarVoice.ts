@@ -107,6 +107,11 @@ export class AvatarVoice {
   // avatarLiveTutor: sentences the avatar room speaks (its own audio track) take their time in the queue without
   // playing anything here; cancelRemote() ends those waits (the room stopped, or the teacher left).
   private remoteEpoch = 0;
+  // Accessibility (extraWaitSeconds, set by the teacher): a finished sentence is held this long before the tutor answers, so a
+  // student who pauses mid-thought can carry on; more words in that time join it, and hearing them again restarts the wait.
+  private extraWaitMs = 0;
+  private held: { text: string; language: VoiceLanguage } | null = null;
+  private heldTimer: ReturnType<typeof setTimeout> | null = null;
   private remoteWake: (() => void) | null = null;
   private remoteLengths = new Map<number, { ms: number; reschedule?: () => void }>();
 
@@ -210,7 +215,7 @@ export class AvatarVoice {
       if (connection !== this.connection) return;
       const text = msg.text?.trim();
       if (this.micMuted) return;
-      if (text && !this.isOwnEcho(text)) this.callbacks.onHearing?.(text);
+      if (text && !this.isOwnEcho(text)) { this.restartHold(); this.callbacks.onHearing?.(text); }
     });
     connection.on(RealtimeEvents.COMMITTED_TRANSCRIPT_WITH_TIMESTAMPS, (msg) => {
       // A long transcription session leans on the language heard so far (real
@@ -288,8 +293,37 @@ export class AvatarVoice {
       this.lastSent = { text: out, at: now };
       this.spokeSinceSent = false;
     }
-    this.callbacks.onUtterance(out, toVoiceLanguage(languageCode, out));
+    this.pass(out, toVoiceLanguage(languageCode, out));
     return true;
+  }
+
+  /** Accessibility: extra seconds to wait after the student stops before the tutor answers (0 = answer at once, as before). */
+  setExtraWait(ms: number): void {
+    this.extraWaitMs = Math.max(0, Math.min(10_000, Math.round(ms) || 0));
+    if (!this.extraWaitMs) this.releaseHeld();
+  }
+
+  private pass(text: string, language: VoiceLanguage): void {
+    if (!this.extraWaitMs) {
+      this.callbacks.onUtterance(text, language);
+      return;
+    }
+    this.held = this.held ? { text: `${this.held.text} ${text}`, language } : { text, language };
+    this.restartHold();
+  }
+
+  private restartHold(): void {
+    if (!this.held) return;
+    if (this.heldTimer) clearTimeout(this.heldTimer);
+    this.heldTimer = setTimeout(() => this.releaseHeld(), this.extraWaitMs);
+  }
+
+  private releaseHeld(): void {
+    if (this.heldTimer) clearTimeout(this.heldTimer);
+    this.heldTimer = null;
+    const held = this.held;
+    this.held = null;
+    if (held && !this.stopped && !this.micMuted) this.callbacks.onUtterance(held.text, held.language);
   }
 
   // ourListen: ENARA's own listening on one socket for the whole call (no rotation: the service starts every sentence fresh).
@@ -345,7 +379,7 @@ export class AvatarVoice {
         },
         onPartial: (text) => {
           if (conn !== this.connection || this.micMuted) return;
-          if (!this.isOwnEcho(text)) this.callbacks.onHearing?.(text);
+          if (!this.isOwnEcho(text)) { this.restartHold(); this.callbacks.onHearing?.(text); }
         },
         onFinal: (text) => {
           // The language is the text's own (the service's language setting is only a hint).
@@ -641,6 +675,9 @@ export class AvatarVoice {
 
   stop(): void {
     this.stopped = true;
+    if (this.heldTimer) clearTimeout(this.heldTimer);
+    this.heldTimer = null;
+    this.held = null;
     this.generation += 1;
     const connection = this.connection;
     this.connection = null;
