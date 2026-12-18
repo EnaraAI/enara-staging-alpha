@@ -1,0 +1,46 @@
+# sign-data: one-off data job for the sign-language track (research/sign-language/modal_data.py). Downloads the KArSL-100 raw
+# videos (signs 0071-0170) and the Isharah public sample from public Google Drive folders into the Modal Volume "enara-sign-data"
+# (MODAL2 workspace) and turns each clip into hand and body position data with MediaPipe Holistic. CPU only, no GPU, no training.
+# Runs on a push to its own branch only. Secrets: MODAL2_TOKEN_ID / MODAL2_TOKEN_SECRET. Nothing secret is printed; only counts
+# and paths. test.enara.app and production are never touched.
+name: sign-data
+on:
+  push:
+    branches: ['claude/lms-sign-data-run']
+permissions:
+  contents: read
+concurrency:
+  group: sign-data
+  cancel-in-progress: false
+jobs:
+  run:
+    if: github.repository == 'EnaraAI/enara-staging-alpha' && github.ref_name == 'claude/lms-sign-data-run'
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal==1.7.0
+      - name: Download, keypoints, manifest (Modal, CPU only)
+        run: modal run research/sign-language/modal_data.py --stage all
+      - name: Billed cost of enara-sign-data so far (UTC, full hours; the last hour may not be in yet)
+        if: always()
+        continue-on-error: true
+        run: |
+          modal billing report --start yesterday --resolution h --show-resources --json > report.json
+          python - <<'PY'
+          import json
+          rows = json.load(open("report.json"))
+          rows = rows if isinstance(rows, list) else rows.get("data", rows.get("items", []))
+          mine = [r for r in rows if "enara-sign-data" in json.dumps(r)]
+          total = sum(float(r.get("cost", 0) or 0) for r in mine)
+          for r in mine:
+              print(r.get("interval_start") or r.get("interval"), r.get("description") or r.get("object_id"), r.get("cost"))
+          print(f"enara-sign-data billed: ${total:.4f} over {len(mine)} hourly rows")
+          PY
