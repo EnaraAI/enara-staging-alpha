@@ -11,6 +11,21 @@ Thompson-sampling bandit picks among the allowed methods instead, learning from 
 this learner and for similar learners. It starts in shadow mode: it logs what it would have picked
 next to what the rules picked, and students see no change.
 
+## Success target (Mohamed, Dec 18, 2026)
+
+- **Outcome target:** 90% of learners pass 90% of their assessments with a score of 90% or more.
+  This is the yardstick the bandit is judged by. The short-term reward in section 3 is only the
+  day-to-day signal that it learns from.
+- **How it is measured:** released, graded assessments only (assignments a teacher released, Moodle
+  quizzes that came back with grades). Per learner, the share of their assessments scored 90% or more,
+  over a rolling term (about 12 weeks), counting learners with at least 5 graded assessments in that
+  window. The school then counts the share of learners at or above 90%.
+- **Compared how:** learners taught while the bandit picked, against learners taught by the rules
+  alone, in the same schools and the same terms, so harder or easier tests don't skew the result.
+- **Caveat:** this needs real students and a full term of graded work. lms-test has no real students,
+  so shadow mode and ktSim can't measure it; they can only check the short-term reward. Teachers
+  also set the tests, so a high pass rate can mean easier tests: report average scores too.
+
 ## 1. Where it plugs in
 
 - `buildObjectiveContext` (`backend/src/services/learningContext.ts:81`) builds the `PlanInput`, then
