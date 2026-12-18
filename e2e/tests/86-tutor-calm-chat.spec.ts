@@ -49,6 +49,13 @@ test('learner chat: thinking spark, tutor reaction on the answer, suggestion chi
     await page.keyboard.press('Enter');
   }
   await expect(input).toBeVisible({ timeout: 30_000 });
+  // Calm Sheet panel (Mohamed's pick, Dec 18): light header, sliding Chat / History switch, no old footer.
+  const tabs = f.getByTestId('tutor-panel-tabs');
+  await expect(tabs).toBeVisible();
+  await expect(tabs).toHaveAttribute('data-tab', 'chat');
+  await expect(f.getByTestId('tutor-panel').getByRole('heading', { name: 'ENARA Tutor' })).toBeVisible();
+  await expect(f.getByText('Powered by Enara Intelligence')).toHaveCount(0);
+  await shot(page, '86-tutor-calm-panel');
   await input.fill('Is it chlorophyll?');
   await input.press('Enter');
 
@@ -78,6 +85,13 @@ test('learner chat: thinking spark, tutor reaction on the answer, suggestion chi
   expect(sent[1]).toBe('Give me a hint, not the answer.');
   // No reaction came with the second reply, so the first one is still the only one.
   await expect(f.getByTestId('tutor-reaction')).toHaveCount(1);
+
+  // The switch slides to History and back to the chat.
+  await tabs.getByRole('tab', { name: 'History' }).click();
+  await expect(tabs).toHaveAttribute('data-tab', 'history');
+  await tabs.getByRole('tab', { name: 'Chat' }).click();
+  await expect(tabs).toHaveAttribute('data-tab', 'chat');
+  await expect(f.getByTestId('tutor-input')).toBeVisible();
 
   // Reduce motion (the device setting): nothing on the chat moves.
   await page.emulateMedia({ reducedMotion: 'reduce' });

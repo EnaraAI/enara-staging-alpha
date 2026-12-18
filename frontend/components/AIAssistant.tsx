@@ -76,6 +76,8 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
   const isStudent = role === 'student';
   // The Spark design: a light panel in the page's own colours (classic keeps its dark header).
   const spark = useUiDesign() === 'spark';
+  // Calm Sheet panel (Mohamed's pick "A · Calm Sheet", Dec 18): every student gets it, in both themes.
+  const calm = isStudent;
 
   const [isMinimized, setIsMinimized] = useState(false);
   const [activeTab, setActiveTab] = useState<'chat' | 'history'>('chat');
@@ -319,11 +321,30 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
           initial={{ x: 400, opacity: 0 }}
           animate={{ x: 0, opacity: 1 }}
           exit={{ x: 400, opacity: 0 }}
-          className={`fixed inset-0 lg:relative lg:inset-auto w-full lg:w-[400px] h-full bg-white border-l border-slate-200 flex flex-col overflow-hidden z-50 shadow-2xl lg:shadow-none${spark ? ' sp-tutor' : ''}`}
+          className={`fixed inset-0 lg:relative lg:inset-auto w-full lg:w-[400px] h-full bg-white border-l border-slate-200 flex flex-col overflow-hidden z-50 shadow-2xl lg:shadow-none${calm ? ' tm-sheet' : spark ? ' sp-tutor' : ''}`}
           data-testid="tutor-panel"
         >
           {/* Header */}
-          {spark ? (
+          {calm ? (
+            <div className="tm-sheet-head shrink-0">
+              <div className="tm-sheet-top">
+                <div className="tm-sheet-mark" data-thinking={isLoading ? 'true' : 'false'} aria-hidden="true">
+                  <span className="tm-sheet-halo" />
+                  <Sparkles size={17} />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3>ENARA Tutor</h3>
+                  <p aria-live="polite">{isLoading ? <span className="tm-shimmer">Thinking…</span> : 'Ask about your lessons and homework'}</p>
+                </div>
+                <button type="button" className="tm-sheet-icon" onClick={() => setIsOpen(false)} aria-label="Close"><X size={18} /></button>
+              </div>
+              <div className="tm-sheet-seg" role="tablist" data-tab={activeTab} data-testid="tutor-panel-tabs">
+                <span className="tm-sheet-knob" aria-hidden="true" />
+                <button type="button" role="tab" aria-selected={activeTab === 'chat'} onClick={() => setActiveTab('chat')}>Chat</button>
+                <button type="button" role="tab" aria-selected={activeTab === 'history'} onClick={() => setActiveTab('history')}>History</button>
+              </div>
+            </div>
+          ) : spark ? (
             <div className="sp-tutor-head shrink-0">
               <div className="sp-tutor-top">
                 <div className="sp-tutor-mark" aria-hidden="true"><Sparkles size={18} /></div>
@@ -382,13 +403,13 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
           {activeTab === 'chat' ? (
             <>
               {/* Messages */}
-              <div className={spark ? 'sp-tutor-msgs flex-1 overflow-y-auto' : 'flex-1 overflow-y-auto p-6 space-y-6 bg-slate-50/50'}>
+              <div className={calm ? 'tm-sheet-msgs flex-1 overflow-y-auto' : spark ? 'sp-tutor-msgs flex-1 overflow-y-auto' : 'flex-1 overflow-y-auto p-6 space-y-6 bg-slate-50/50'}>
                 {messages.map((msg, i) => {
                   // The tutor's reaction to this learner message rides on the reply that follows it.
                   const reaction = msg.role === 'user' && messages[i + 1]?.role === 'ai' ? asTutorReaction(messages[i + 1].reaction) : undefined;
                   return (
                   <div key={`chat-msg-${i}-${msg.timestamp?.getTime() || i}`} className={`tm-enter flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
-                    <div data-testid={msg.role === 'ai' ? 'tutor-reply' : undefined} data-rx={reaction ? 'true' : undefined} className={`tm-rx-host ${spark ? `sp-tutor-bubble ${msg.role === 'user' ? 'me' : 'ai'}` : `max-w-[85%] p-4 rounded-2xl text-sm leading-relaxed ${
+                    <div data-testid={msg.role === 'ai' ? 'tutor-reply' : undefined} data-rx={reaction ? 'true' : undefined} className={`tm-rx-host ${calm ? `tm-sheet-bubble ${msg.role === 'user' ? 'me' : 'ai'}` : spark ? `sp-tutor-bubble ${msg.role === 'user' ? 'me' : 'ai'}` : `max-w-[85%] p-4 rounded-2xl text-sm leading-relaxed ${
                       msg.role === 'user' 
                         ? 'bg-slate-900 text-white rounded-tr-none shadow-lg' 
                         : 'bg-white text-slate-700 border border-slate-100 rounded-tl-none shadow-sm'
@@ -405,8 +426,8 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                         />
                       )}
                       {msg.role === 'ai' && msg.citations?.length ? (
-                        <div className={spark ? 'sp-tutor-sources' : 'mt-3 pt-2 border-t border-slate-100 space-y-0.5'}>
-                          <div className={spark ? 'h' : 'text-[9px] font-black uppercase tracking-widest text-slate-400'}>Sources from your course</div>
+                        <div className={calm ? 'tm-sheet-sources' : spark ? 'sp-tutor-sources' : 'mt-3 pt-2 border-t border-slate-100 space-y-0.5'}>
+                          <div className={calm || spark ? 'h' : 'text-[9px] font-black uppercase tracking-widest text-slate-400'}>Sources from your course</div>
                           {msg.citations.map((c) => (
                             <div key={c.n} className="text-[11px] text-slate-500">
                               [{c.n}] {c.fileName}{c.page ? `, page ${c.page}` : ''}
@@ -414,7 +435,7 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                           ))}
                         </div>
                       ) : null}
-                      <div className={spark ? 'sp-tutor-time' : `text-[8px] mt-2 font-bold uppercase tracking-widest ${msg.role === 'user' ? 'text-white/40' : 'text-slate-400'}`}>
+                      <div className={calm ? 'tm-sheet-time' : spark ? 'sp-tutor-time' : `text-[8px] mt-2 font-bold uppercase tracking-widest ${msg.role === 'user' ? 'text-white/40' : 'text-slate-400'}`}>
                         {formatWhen(msg.timestamp, { hour: 'numeric', minute: '2-digit', hour12: true })} • {msg.topic}
                       </div>
                       {reaction && <TutorReactionBadge reaction={reaction} lang={langOf(msg.text)} />}
@@ -424,7 +445,7 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                 })}
                 {isLoading && (
                   <div className="tm-enter flex justify-start">
-                    <div className={spark ? 'sp-tutor-bubble ai' : 'bg-white p-4 rounded-2xl rounded-tl-none border border-slate-100 shadow-sm'}>
+                    <div className={calm ? 'tm-sheet-bubble ai' : spark ? 'sp-tutor-bubble ai' : 'bg-white p-4 rounded-2xl rounded-tl-none border border-slate-100 shadow-sm'}>
                       <TutorThinking lang={langOf([...messages].reverse().find(m => m.role === 'user')?.text)} label={isStudent ? undefined : 'Analyzing…'} />
                     </div>
                   </div>
@@ -453,7 +474,7 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
               )}
 
               {/* Input */}
-              <div className={spark ? 'sp-tutor-compose shrink-0' : 'p-6 bg-white border-t border-slate-100 shrink-0'}>
+              <div className={calm ? 'tm-sheet-compose shrink-0' : spark ? 'sp-tutor-compose shrink-0' : 'p-6 bg-white border-t border-slate-100 shrink-0'}>
                 {mic.problem && <div className="mb-3"><MicProblemNotice problem={mic.problem} feature="tutor_voice" target={micTarget} /></div>}
                 <div className="relative">
                   <input
@@ -461,10 +482,10 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                     value={input}
                     onChange={(e) => setInput(e.target.value)}
                     onKeyPress={(e) => e.key === 'Enter' && handleSend()}
-                    placeholder={isStudent && spark ? 'Ask your tutor…' : 'Ask about performance...'}
+                    placeholder={calm || (isStudent && spark) ? 'Ask your tutor…' : 'Ask about performance...'}
                     aria-label={isStudent ? 'Message your tutor' : 'Message the data assistant'}
                     data-testid="tutor-input"
-                    className={spark ? 'sp-tutor-input' : 'w-full pl-4 pr-24 py-3 rounded-2xl bg-slate-50 border border-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/20 transition-all text-sm font-medium'}
+                    className={calm ? 'tm-sheet-input' : spark ? 'sp-tutor-input' : 'w-full pl-4 pr-24 py-3 rounded-2xl bg-slate-50 border border-slate-100 focus:outline-none focus:ring-2 focus:ring-teal-500/20 transition-all text-sm font-medium'}
                   />
                   <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1.5">
                     {recognitionRef.current && (
@@ -472,7 +493,7 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                         type="button"
                         onClick={toggleListening}
                         aria-label={isListening ? 'Stop listening' : 'Start voice input'}
-                        className={spark ? `sp-tutor-mic${isListening ? ' on' : ''}` : `w-8 h-8 rounded-xl flex items-center justify-center transition-all ${
+                        className={calm ? `tm-sheet-mic${isListening ? ' on' : ''}` : spark ? `sp-tutor-mic${isListening ? ' on' : ''}` : `w-8 h-8 rounded-xl flex items-center justify-center transition-all ${
                           isListening 
                             ? 'bg-red-500 text-white animate-pulse' 
                             : 'bg-slate-100 text-slate-400 hover:bg-slate-200 hover:text-slate-600'
@@ -487,13 +508,13 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
                       onClick={() => handleSend()}
                       disabled={!input.trim() || isLoading}
                       aria-label="Send"
-                      className={spark ? 'sp-tutor-send' : 'w-8 h-8 rounded-xl bg-slate-900 text-white flex items-center justify-center hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed transition-all'}
+                      className={calm ? 'tm-sheet-send' : spark ? 'sp-tutor-send' : 'w-8 h-8 rounded-xl bg-slate-900 text-white flex items-center justify-center hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed transition-all'}
                     >
                       <Send size={16} />
                     </button>
                   </div>
                 </div>
-                {!spark && (
+                {!spark && !calm && (
                   <div className="mt-3 flex items-center justify-center gap-2 text-[9px] font-bold text-slate-400 uppercase tracking-widest">
                     <Sparkles size={10} className="text-teal-500" />
                     Powered by Enara Intelligence
@@ -502,7 +523,7 @@ export const AIAssistant: React.FC<AIAssistantProps> = ({
               </div>
             </>
           ) : (
-            <div className="flex-1 bg-slate-50/50 flex flex-col">
+            <div className={`flex-1 flex flex-col${calm ? ' tm-sheet-history' : ' bg-slate-50/50'}`}>
               {/* History Filters */}
               <div className="p-6 bg-white border-b border-slate-100 space-y-4">
                 <div className="flex gap-2">
