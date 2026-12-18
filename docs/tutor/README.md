@@ -51,7 +51,8 @@ the bandit and more evidence for KT.
 |---|---|
 | `panelContext` (panel gets course and lesson) | Live on lms-test |
 | `methodBandit` shadow (logs only, students see no change) | In review, PR #399 |
-| Score and outcome prediction, early warning (read-only teacher view, calibration log) | Built behind `prediction`, branch `claude/tutor-lms-prediction`; outcome roll-up waits for the outcome map's links |
+| Score and outcome prediction, early warning (read-only teacher view, calibration log) | Built behind `prediction` (lms-test) |
+| `outcomeMap` (objectives to NAFS outcomes, Q-matrix flags; maintenance routes only) | Live on lms-test (switch on) |
 | Knowledge tracing | Live on lms-test: used in teaching in LT-SCHOOL-A and SA-RIYADH-DEMO, shadow elsewhere |
 
 Any live share of the bandit waits for Mohamed's go. Prediction steps built so far are listed at the end of PREDICTION_PLAN.md; the rest waits for his go.
@@ -64,6 +65,8 @@ Any live share of the bandit waits for Mohamed's go. Prediction steps built so f
 - [METHOD_BANDIT_PLAN.md](METHOD_BANDIT_PLAN.md): the method picker, its formulas, shadow logging and
   offline report. The tuned values above are in the PR #399 version of this doc.
 - [PANEL_LESSON_PLAN.md](PANEL_LESSON_PLAN.md): giving the floating panel the course and lesson.
+- [OUTCOME_MAP_PLAN.md](OUTCOME_MAP_PLAN.md): linking objectives to official NAFS 2026 outcomes (embeddings
+  first, AI under a $1 cap) and Q-matrix flags on question-objective links.
 - [../specs/knowledge-tracing.md](../specs/knowledge-tracing.md): the knowledge tracing model.
 - Related: [LEARNER_MEMORY_PHASE1.md](LEARNER_MEMORY_PHASE1.md) (workOn and learner memory),
   [ASSESSMENT_ENGINE_PLAN.md](ASSESSMENT_ENGINE_PLAN.md) (item bank),
