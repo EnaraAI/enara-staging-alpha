@@ -85,6 +85,8 @@ test('the flags manifest: the current lms-test set, switches only', () => {
   // Every switch is 'true' except the tutor engine's comma list (ENARA_ENGINE_V2), the tutor provider, knowledge tracing (KT_ENGINE, KT_METHODS)
   // and the Saudi pack's per-school lists (LMS_SA_*_SCHOOLS).
   assert.ok(Object.entries(flags).every(([k, v]) => k === 'ENARA_ENGINE_V2' || k.startsWith('TUTOR_LLM_') || k.startsWith('KT_ENGINE') || k === 'KT_METHODS' || /^LMS_SA_[A-Z]+_SCHOOLS$/.test(k) || k === 'LMS_EXAM_INTEGRITY_SCHOOLS' || k === 'AI_UNPAUSED_SCHOOLS' || k === 'MONGO_MAX_POOL_SIZE' || k === 'AVATAR_FACTORY_URL' || k === 'AVATAR_GATEWAY_URL' || k === 'AVATAR_GATEWAY_USD_PER_HOUR' || k === 'ENARA_VOICE_URL' || k === 'ENARA_VOICE_USD_PER_HOUR' || k === 'ENARA_LISTEN_URL' || k === 'MISHKAT7B_ENDPOINT' || k === 'MISHKAT_EMBED_ENDPOINT' || v === 'true'));
+  // Knowledge tracing: on for every lms-test school (owner, 18 Dec 2026; rollback: shadow).
+  assert.equal(flags.KT_ENGINE, 'on');
   // Saudi pack: on for the Saudi school only; the value must be a list of school ids.
   assert.equal(flags.LMS_SA_PACK_SCHOOLS, 'SA-RIYADH-DEMO,SA-JEDDAH-WAAD');
   assert.throws(() => manifestFlags({ ...manifest(), features: [{ name: 'x', flags: { LMS_SA_PACK_SCHOOLS: 'true:x' } }] }), /short plain string/);

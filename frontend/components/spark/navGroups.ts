@@ -21,7 +21,7 @@ const ENARA_TEAM: GroupSpec[] = [
   { title: 'Schools', ids: ['institutions', 'contracts', 'lms-onboarding', 'parents-admin'] },
   { title: 'Money', ids: ['revenue', 'financials', 'roi', 'credits', 'credit-management'] },
   { title: 'Platform', ids: ['health', 'audit', 'integrations', 'lms', 'live-avatars', 'avatar-characters'] },
-  { title: 'Learning data', ids: ['school-insights', 'class-insights', 'learning-objectives', 'learning-events'] },
+  { title: 'Learning data', ids: ['school-insights', 'class-insights', 'learning-objectives', 'learning-events', 'method-compare'] },
 ];
 
 /** Puts the items into the role's groups, in the groups' order. An item no group names goes under "More",

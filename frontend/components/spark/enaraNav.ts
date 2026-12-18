@@ -5,7 +5,7 @@
 //   Schools        Institutions · Contracts · New school (LMS) · Parents
 //   Money          Revenue · Financials · ROI · Credit reports · Credit management
 //   Platform       Health · Audit · Integrations · LMS connections · Live avatars · Characters
-//   Learning data  School insights · Class insights · Objectives · Learning events
+//   Learning data  School insights · Class insights · Objectives · Learning events · Method picker vs rules
 //
 // Built from the real ENARA menu (staffMenuItems with isEnaraAdmin), so a page that is switched off never
 // shows, and a page added to the classic menu later lands under "More".
@@ -29,7 +29,7 @@ const SPEC: SectionSpec<Exclude<EnaraSectionId, 'more'>>[] = [
   },
   {
     id: 'learning', label: 'Learning data',
-    tabs: [{ page: 'school-insights', label: 'School insights' }, { page: 'class-insights', label: 'Class insights' }, { page: 'learning-objectives', label: 'Objectives' }, { page: 'learning-events', label: 'Learning events' }],
+    tabs: [{ page: 'school-insights', label: 'School insights' }, { page: 'class-insights', label: 'Class insights' }, { page: 'learning-objectives', label: 'Objectives' }, { page: 'learning-events', label: 'Learning events' }, { page: 'method-compare', label: 'Method picker vs rules' }],
   },
 ];
 

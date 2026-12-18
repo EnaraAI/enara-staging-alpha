@@ -15,7 +15,7 @@ import { useUiDesign } from './services/useUiDesign';
 import { LmsFrameBar, LmsLaunch, LmsPreviewBanner, onLmsLaunchPath } from './pages/LmsLaunch';
 import { LmsPicker, onLmsPickerPath } from './pages/LmsPicker';
 import { LmsEmailOptIn } from './components/LmsEmailOptIn';
-import { isLmsPreview, isLmsSession, lmsSessionClassId, takeLmsTarget, type LmsLandingTarget, fetchLmsStatus, fetchAssessments, fetchKnowledgeMap, fetchMyAssignments, fetchMyStudyPlan, fetchMyAssessments, fetchStudents, getSessionUser, logout, refreshSession, SESSION_EXPIRED_EVENT, PASSWORD_CHANGE_REQUIRED_EVENT, SessionUser, getParentDeviceToken, resumeParentDevice, fetchParentsAdminStatus, apiRequest, type ParentsAdminStatus, type TutorPanelContext } from './services/apiService';
+import { isLmsPreview, isLmsSession, lmsSessionClassId, takeLmsTarget, type LmsLandingTarget, fetchLmsStatus, fetchMethodCompareStatus, fetchAssessments, fetchKnowledgeMap, fetchMyAssignments, fetchMyStudyPlan, fetchMyAssessments, fetchStudents, getSessionUser, logout, refreshSession, SESSION_EXPIRED_EVENT, PASSWORD_CHANGE_REQUIRED_EVENT, SessionUser, getParentDeviceToken, resumeParentDevice, fetchParentsAdminStatus, apiRequest, type ParentsAdminStatus, type TutorPanelContext } from './services/apiService';
 
 // Enara Kids: only for students their school moved to the kids interface. Loaded on demand.
 const KidsApp = React.lazy(() => import('./kids/KidsApp'));
@@ -90,6 +90,7 @@ const LmsConnections = React.lazy(() => import('./pages/LmsConnections').then((m
 const LmsActivityOverview = React.lazy(() => import('./pages/LmsActivity').then((m) => ({ default: m.LmsActivityOverview })));
 const LmsActivityStudent = React.lazy(() => import('./pages/LmsActivity').then((m) => ({ default: m.LmsActivityStudent })));
 const LmsOnboarding = React.lazy(() => import('./pages/LmsOnboarding').then((m) => ({ default: m.LmsOnboarding })));
+const MethodCompare = React.lazy(() => import('./pages/MethodCompare').then((m) => ({ default: m.MethodCompare })));
 const LmsSchoolStatus = React.lazy(() => import('./pages/LmsSchoolStatus').then((m) => ({ default: m.LmsSchoolStatus })));
 const ParentsAdmin = React.lazy(() => import('./pages/ParentsAdmin').then((m) => ({ default: m.ParentsAdmin })));
 const BusAdmin = React.lazy(() => import('./pages/BusAdmin').then((m) => ({ default: m.BusAdmin })));
@@ -369,6 +370,13 @@ const App: React.FC = () => {
     const backendRole = getSessionUser()?.role;
     if ((state.role !== 'admin' && state.role !== 'enara-admin') || !['admin', 'enara-admin', 'teacher'].includes(String(backendRole))) return setParentsAdmin(null);
     fetchParentsAdminStatus().then(setParentsAdmin).catch(() => setParentsAdmin(null));
+  }, [state.role]);
+
+  // "Method picker vs rules": ENARA team only, while the methodBandit engine switch is on (the API answers 404 otherwise).
+  const [methodCompareOn, setMethodCompareOn] = useState(false);
+  useEffect(() => {
+    if (state.role !== 'enara-admin' || getSessionUser()?.role !== 'enara-admin') return setMethodCompareOn(false);
+    fetchMethodCompareStatus().then(() => setMethodCompareOn(true)).catch(() => setMethodCompareOn(false));
   }, [state.role]);
 
   // Live bus map: the "Bus supervisors" tab, for a school admin when SCHOOL_APP_BUS_LIVE_ENABLED is on (the API answers 404 otherwise).
@@ -797,12 +805,14 @@ const App: React.FC = () => {
             {state.page === 'live-avatars' && <AdminAvatarControlCenter />}
             {/* Avatar characters: admins only (server-enforced: /api/admin/avatar-characters). */}
             {state.page === 'avatar-characters' && sessionUser()?.role === 'enara-admin' && <AvatarCharacters />}
+            {/* Method picker (shadow) vs rules: ENARA admins only (server-enforced: /api/method-compare, 404 while methodBandit is off). */}
+            {state.page === 'method-compare' && methodCompareOn && <MethodCompare />}
             {state.page === 'settings' && <div className="p-20 text-center text-slate-400">Platform Global Settings</div>}
             </PageSuspense>
     );
     if (design === 'spark') {
       // Redesign step 6: five sections; each keeps its pages as tabs (components/spark/enaraNav.ts).
-      const sections = enaraSections(staffMenuItems({ isEnaraAdmin: true, showLms: lmsEnabled, showParents: parentsAdminEnabled }));
+      const sections = enaraSections(staffMenuItems({ isEnaraAdmin: true, showLms: lmsEnabled, showParents: parentsAdminEnabled, showMethodCompare: methodCompareOn }));
       const icons: Record<string, typeof Home> = { overview: LayoutDashboard, schools: Building2, money: Wallet, platform: Server, learning: LineChart, more: MoreHorizontal };
       const section = sectionOfPage(sections, state.page);
       return (
@@ -836,6 +846,7 @@ const App: React.FC = () => {
             role="enara-admin"
             showLms={lmsEnabled}
             showParents={parentsAdminEnabled}
+            showMethodCompare={methodCompareOn}
           />
           <main className="flex-1 overflow-y-auto p-8">
             {enaraPages}

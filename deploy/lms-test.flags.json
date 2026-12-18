@@ -41,12 +41,12 @@
     { "name": "Live avatar metering (6 Dec 2026): the billed rate of our own teacher's room per lesson-hour, used only to meter a finished call (it never limits or ends a call: OD-1). 0.90: three lessons share a card since 6 Dec (owner go, PLAN_3_PER_CARD; the card bills 2.70 USD an hour on Modal's own report, split three ways). Back to 2.69 if the worker returns to one lesson per card.", "docs": "backend/src/services/aiGateway.ts", "flags": { "AVATAR_GATEWAY_USD_PER_HOUR": "0.90" } },
     { "name": "Test-site maintenance routes (migrations and the deploy health check)", "docs": "docs/lms/CONTINUOUS_DELIVERY.md", "flags": { "MAINTENANCE_ENDPOINTS_ENABLED": "true" } },
     {
-      "name": "Knowledge tracing Phase 1, shadow: quiz and assessment evidence writes the append-only mastery ledger (kt_ledger) and the BKT state (kt_mastery_state); nothing reads them except reports; mastery-v1 stays live (owner, 29 Nov 2026)",
+      "name": "Knowledge tracing Phase 1, on for all lms-test schools (owner asked on 18 Dec 2026 to turn KT on for all lms-test schools): quiz and assessment evidence writes the append-only mastery ledger (kt_ledger) and the BKT state (kt_mastery_state), and every school's tutor session plan (review first, next skill, move on at 0.95, stuck) and the exam-integrity prior levels read it; code only, no AI call; mastery-v1 stays live. Was shadow for all since 29 Nov 2026. Rollback: back to \"shadow\"",
       "docs": "docs/specs/knowledge-tracing-phase1-plan.md",
-      "flags": { "KT_ENGINE": "shadow" }
+      "flags": { "KT_ENGINE": "on" }
     },
     {
-      "name": "Knowledge tracing Phase 1, on for the test school LT-SCHOOL-A and the Saudi demo school SA-RIYADH-DEMO (owner, 14 Dec 2026, for the sales demo; rollback: remove SA-RIYADH-DEMO): the tutor's session plan (review first, next skill, move on at 0.95, stuck) reads the BKT state; GET /api/kt/state; other schools stay in shadow (owner, 29 Nov 2026)",
+      "name": "Knowledge tracing Phase 1, on for the test school LT-SCHOOL-A and the Saudi demo school SA-RIYADH-DEMO (owner, 14 Dec 2026, for the sales demo; rollback: remove SA-RIYADH-DEMO): the tutor's session plan (review first, next skill, move on at 0.95, stuck) reads the BKT state; GET /api/kt/state. Since 18 Dec 2026 KT_ENGINE is on for every school, so this list only matters if KT_ENGINE goes back to shadow (then these two stay on)",
       "docs": "docs/specs/knowledge-tracing-phase1-plan.md",
       "flags": { "KT_ENGINE_ON_SCHOOLS": "LT-SCHOOL-A,SA-RIYADH-DEMO" }
     },
@@ -141,7 +141,7 @@
       "flags": { "MONGO_MAX_POOL_SIZE": "25" }
     },
     {
-      "name": "Learning methods where KT is on (LT-SCHOOL-A only): retrieval first (one recall question before explaining a skill seen before) and fading worked examples by mastery (procedural skills); spacing, interleaving and load caps stay off; other schools stay in shadow, unchanged (owner, 30 Nov 2026, after the simulation report)",
+      "name": "Learning methods where KT is on: retrieval first (one recall question before explaining a skill seen before) and fading worked examples by mastery (procedural skills); spacing, interleaving and load caps stay off (owner, 30 Nov 2026, after the simulation report; then for LT-SCHOOL-A only). Since 18 Dec 2026 KT is on for every lms-test school, so these two act in every school",
       "docs": "docs/specs/tutor-learning-science-plan.md",
       "flags": { "KT_METHODS": "retrievalFirst,fadeByMastery" }
     },
