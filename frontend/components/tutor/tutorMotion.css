@@ -1,8 +1,8 @@
 /* Calm tutor chat (owner pick "A · Calm", 18 Dec 2026): gentle motion in both tutor chats.
    Thinking spark + shimmer, messages rise in, new words fade in while streaming, pictures
    reveal from a soft placeholder, suggestion chips, tutor reactions on the learner's message.
-   All motion stops with the device's "reduce motion" setting, or when a page puts
-   data-reduce-motion="true" on <html> (for the teacher-set accessibility preset). */
+   All motion stops with the device's "reduce motion" setting, or with the teacher-set
+   accessibility setting "Reduce motion" (html.a11y-rm, accessibility week 1). */
 
 .tm-root, .spark { --tm-a: #0d9488; --tm-b: #6d4aff; }
 .spark { --tm-a: var(--electric, #2f6bff); --tm-b: var(--violet, #6d4aff); }
@@ -86,8 +86,8 @@
   .tm-media[data-loaded="false"] img, .tm-media[data-loaded="false"] iframe { filter: none; transform: none; }
   .tm-chip:hover { transform: none; }
 }
-html[data-reduce-motion="true"] :is(.tm-spark, .tm-spark path, .tm-shimmer, .tm-enter, .tm-word, .tm-skeleton, .tm-chip, .tm-rx) { animation: none !important; }
-html[data-reduce-motion="true"] .tm-rx::after { animation: none !important; }
-html[data-reduce-motion="true"] .tm-shimmer { color: #64748b; background: none; }
-html[data-reduce-motion="true"] :is(.tm-media img, .tm-media iframe, .tm-chip) { transition: none !important; }
-html[data-reduce-motion="true"] .tm-media[data-loaded="false"] :is(img, iframe) { filter: none; transform: none; }
+html.a11y-rm :is(.tm-spark, .tm-spark path, .tm-shimmer, .tm-enter, .tm-word, .tm-skeleton, .tm-chip, .tm-rx) { animation: none !important; }
+html.a11y-rm .tm-rx::after { animation: none !important; }
+html.a11y-rm .tm-shimmer { color: #64748b; background: none; }
+html.a11y-rm :is(.tm-media img, .tm-media iframe, .tm-chip) { transition: none !important; }
+html.a11y-rm .tm-media[data-loaded="false"] :is(img, iframe) { filter: none; transform: none; }

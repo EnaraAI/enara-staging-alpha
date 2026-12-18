@@ -20,6 +20,8 @@ import { SparkPageHeader } from '../components/spark/Cards';
 import { useUiDesign } from '../services/useUiDesign';
 import { MessageContent } from '../components/MessageContent';
 import { TutorThinking, TutorImage, TutorVisualFrame, TutorSuggestions, TutorReactionBadge, asTutorReaction, langOf } from '../components/tutor/TutorMotion';
+import { ReadAloudButton } from '../components/AccessibilityStudent';
+import { speechLangFor } from '../services/accessibility';
 import {
   PlayCircle,
   Lock,
@@ -176,6 +178,8 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
       // The probe runs before voice input starts (once it worked, later clicks skip it).
       if ((await mic.check()) !== 'ok') return;
       try {
+        // Accessibility switch on: an Arabic course listens in Arabic (it was always English).
+        recognitionRef.current.lang = speechLangFor(selectedCourse?.subject, selectedCourse?.title);
         recognitionRef.current?.start();
         setIsListening(true);
       } catch (error) {
@@ -651,6 +655,7 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
                   data-rx={reaction ? 'true' : undefined}
                 >
                   {msg.role === 'user' ? msg.text : <MessageContent text={msg.text} streaming={msg.streaming} citations={msg.citations} />}
+                  {msg.role !== 'user' && !msg.streaming && msg.text && <div className="mt-1.5"><ReadAloudButton text={msg.text} /></div>}
                   {msg.visualHtml && (
                     <div className="mt-3 rounded-md overflow-hidden border border-[#e5e7eb] bg-white">
                       <TutorVisualFrame html={msg.visualHtml} />
@@ -891,6 +896,7 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
                 {selectedModule?.title ? ` · ${selectedModule.title}` : ''}
               </p>
               <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 leading-tight mb-6">{selectedLesson.title}</h1>
+              <div className="-mt-4 mb-4"><ReadAloudButton text={() => [selectedLesson.title, selectedModule?.explanation, selectedLesson.content].filter(Boolean).join('. ')} /></div>
 
               {selectedLesson.videoUrl && (
                 <div className="mb-8">
@@ -946,6 +952,7 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId }) => {
                     {selectedLesson.quiz.questions.map((q, qIdx) => (
                       <div key={q.id} className="space-y-2">
                         <p className="text-sm font-bold text-slate-900">{qIdx + 1}. {q.text}</p>
+                        <ReadAloudButton text={[q.text, ...q.options].join('. ')} />
                         <div className="grid grid-cols-1 gap-2">
                           {q.options.map((opt, optIdx) => {
                             const isSelected = quizAnswers[q.id] === optIdx;

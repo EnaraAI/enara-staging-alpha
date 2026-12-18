@@ -13,7 +13,7 @@ import { UsageChip } from './UsageChip';
 
 type Settings = {
   topic: string | null; cefrLevel: string | null; instructions: string | null; durationMinutes: number; prepSeconds: number;
-  maxStudentTurns: number; deliveryPolicy: string; accommodationAllowed: boolean; consentText: string; notAssessed: string[];
+  maxStudentTurns: number; deliveryPolicy: string; accommodationAllowed: boolean; accommodationFromAccessibility?: boolean; consentText: string; notAssessed: string[];
 };
 const MAX_RECORDING_MS = 85_000;
 
@@ -54,7 +54,8 @@ async function play(audio: SpeakingAudio, ctxRef: React.MutableRefObject<AudioCo
 export function SpeakingExam({ assignmentId, attempt, settings, busy, onSubmit }: { assignmentId: string; attempt: any; settings: Settings; busy: boolean; onSubmit: () => void }) {
   const [phase, setPhase] = useState<'intro' | 'exam'>(attempt.speakingStarted ? 'exam' : 'intro');
   const [consent, setConsent] = useState(false);
-  const [useAccommodation, setUseAccommodation] = useState(false);
+  // Accessibility (typeInsteadOfSpeaking, set by the teacher): the typed answer box is the starting choice.
+  const [useAccommodation, setUseAccommodation] = useState(!!settings.accommodationFromAccessibility);
   const [micOk, setMicOk] = useState<'unknown' | 'checking' | 'ok' | 'failed'>('unknown');
   const [level, setLevel] = useState(0);
   const [mode, setMode] = useState<string>('voice_only');
@@ -232,7 +233,14 @@ export function SpeakingExam({ assignmentId, attempt, settings, busy, onSubmit }
         {settings.accommodationAllowed && (
           <label className="flex items-start gap-2 text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg p-3">
             <input type="checkbox" className="mt-1" checked={useAccommodation} onChange={(e) => setUseAccommodation(e.target.checked)} />
-            <span>Use my typed accommodation instead. Typed answers are marked as a written accommodation, not as a speaking score.</span>
+            <span>Use my typed accommodation instead. Typed answers are marked as a written accommodation, not as a speaking score.
+              {settings.accommodationFromAccessibility && (
+                <span className="block mt-1 font-semibold" data-testid="a11y-typed-from-profile">
+                  <span lang="en">Set by your teacher in your accessibility settings.</span>{' '}
+                  <span lang="ar" dir="rtl">ضبطها معلّمك في إعدادات إمكانية الوصول.</span>
+                </span>
+              )}
+            </span>
           </label>
         )}
         {error && <p role="alert" className="text-sm text-rose-800 bg-rose-50 border border-rose-200 rounded-lg p-3">{error}</p>}

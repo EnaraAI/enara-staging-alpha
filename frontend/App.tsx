@@ -35,6 +35,8 @@ export const isLmsStudent = () => isLmsSession() || getSessionUser()?.lmsAccount
 export const usesKidsApp = (role: string | null | undefined, user: Pick<SessionUser, 'role' | 'uiMode'> | null | undefined) =>
   role === 'student' && user?.role === 'student' && user?.uiMode === 'kids';
 import { getSessionUser as sessionUser } from './services/apiService';
+import { fetchAccessibilityOverview, loadMyAccessibility, resetMyAccessibility } from './services/accessibility';
+import { MyAccessibilityNote } from './components/AccessibilityStudent';
 import { examFromAddress, sebHandoffFromAddress } from './services/seb';
 import { ACADEMIC_MANAGER_PAGES, academicManagerPage, lmsActivityOfPage, lmsLandingPage, restoreUiRole, showOldAssessmentsTab, staffLandingPage, staffPageAllowed, UiRole } from './services/roleRouting';
 import { Assessment, Student } from './types';
@@ -44,6 +46,7 @@ import { BookOpen, Building2, CheckCircle2, ChevronRight, ClipboardCheck, Folder
 // (sign-in, layout) and the page it shows; PageSuspense shows while a page's code arrives.
 const People = React.lazy(() => import('./pages/workspace/People').then((m) => ({ default: m.People })));
 const LearnerAgeBands = React.lazy(() => import('./pages/workspace/LearnerAgeBands').then((m) => ({ default: m.LearnerAgeBands })));
+const AccessibilitySettingsPage = React.lazy(() => import('./pages/workspace/AccessibilitySettings').then((m) => ({ default: m.AccessibilitySettings })));
 const StudentDashboard = React.lazy(() => import('./pages/StudentDashboard').then((m) => ({ default: m.StudentDashboard })));
 const CoursePage = React.lazy(() => import('./pages/CoursePage').then((m) => ({ default: m.CoursePage })));
 const AdminDashboard = React.lazy(() => import('./pages/AdminDashboard').then((m) => ({ default: m.AdminDashboard })));
@@ -391,6 +394,16 @@ const App: React.FC = () => {
     apiRequest('GET', '/api/exam-integrity/status').then(() => setIntegrityOn(true)).catch(() => setIntegrityOn(false));
   }, [state.role]);
 
+  // Accessibility week 1 (LMS_ACCESSIBILITY_ENABLED; the API answers 404 while off): a student's settings, set by their teacher or
+  // the director, are applied to the page; staff get the "Accessibility" page (teachers, the director, the academic manager read only).
+  const [a11yStaff, setA11yStaff] = useState(false);
+  useEffect(() => {
+    if (state.role === 'student') void loadMyAccessibility(); else resetMyAccessibility();
+    const backend = getSessionUser()?.role;
+    if ((state.role !== 'admin' && state.role !== 'academic-manager') || !['admin', 'teacher', 'academic_manager'].includes(backend ?? '')) return setA11yStaff(false);
+    fetchAccessibilityOverview().then(() => setA11yStaff(true)).catch(() => setA11yStaff(false));
+  }, [state.role]);
+
   const [isTutorOpen, setIsTutorOpen] = useState(false);
   const [tutorMessage, setTutorMessage] = useState<string | null>(null);
   const [tutorSessionId, setTutorSessionId] = useState<string | null>(null);
@@ -425,7 +438,7 @@ const App: React.FC = () => {
   // school has off) is passed over. Only an attribute on <body>; nothing reads it otherwise.
   const guideMenu = (state.role === 'student'
     ? ['dashboard', 'courses', ...(progressEnabled ? ['progress'] : []), ...(assignmentsEnabled ? ['assignments-student'] : []), ...(studyPlanEnabled ? ['study-plan'] : []), ...(showAssessmentsTab ? ['assessments'] : []), 'results']
-    : state.role === 'admin' ? staffMenuItems({ showLms: lmsEnabled, showParents: parentsAdminEnabled, showBus: busAdmin, showSaudi: saudiOn, showIntegrity: integrityOn }).map((m) => m.id) : []
+    : state.role === 'admin' ? staffMenuItems({ showLms: lmsEnabled, showParents: parentsAdminEnabled, showBus: busAdmin, showSaudi: saudiOn, showIntegrity: integrityOn, showAccessibility: a11yStaff }).map((m) => m.id) : []
   ).join(' ');
   useEffect(() => {
     try { document.body.setAttribute('data-enara-menu', guideMenu); } catch { /* no document */ }
@@ -652,7 +665,7 @@ const App: React.FC = () => {
             if (target?.tabs[0]) navigate(target.tabs[0].page);
           }}
           userName={userName} roleLabel="Student" scope="student" onLogout={handleLogout}
-          banner={<><LmsFrameBar page={state.page} /><LmsPreviewBanner /></>} aside={studentAssistant}>
+          banner={<><LmsFrameBar page={state.page} /><LmsPreviewBanner /><MyAccessibilityNote /></>} aside={studentAssistant}>
           <div className="p-4 sm:p-8">
             {section && <SparkTabs label={section.label} tabs={section.tabs.map((t) => ({ id: t.page, label: t.label }))} active={state.page} onSelect={navigate} />}
             {studentPages}
@@ -665,6 +678,7 @@ const App: React.FC = () => {
       <div className="flex flex-col h-screen overflow-hidden">
         <LmsFrameBar page={state.page} />
         <LmsPreviewBanner />
+        <MyAccessibilityNote />
         <Header 
           role="student" 
           userName={userName} 
@@ -711,6 +725,7 @@ const App: React.FC = () => {
   }
 
   if (state.role === 'academic-manager') {
+    const amPages_ = ACADEMIC_MANAGER_PAGES.filter((p) => p.page !== 'accessibility' || a11yStaff);
     const page = academicManagerPage(state.page);
     const amPages = (
           <PageSuspense>
@@ -719,11 +734,13 @@ const App: React.FC = () => {
           {page === 'dashboard' && <Outcomes allowClassFilter={false} showTimeline={false} />}
           {/* Option B: read-only for academic managers (the server returns canEdit=false and rejects writes). */}
           {page === 'age-bands' && <LearnerAgeBands />}
+          {/* Accessibility week 1: read only for academic managers (the server rejects their writes). */}
+          {page === 'accessibility' && a11yStaff && <AccessibilitySettingsPage />}
           </PageSuspense>
     );
     if (design === 'spark') {
       return (
-        <SparkShell groups={[{ items: ACADEMIC_MANAGER_PAGES.map(({ page: id, label }) => ({ id, label, icon: id === 'dashboard' ? LayoutDashboard : Users })) }]}
+        <SparkShell groups={[{ items: amPages_.map(({ page: id, label }) => ({ id, label, icon: id === 'dashboard' ? LayoutDashboard : Users })) }]}
           active={page} onNavigate={navigate} userName={userName} roleLabel="Academic manager" scope="school" onLogout={handleLogout}>
           {amPages}
         </SparkShell>
@@ -733,7 +750,7 @@ const App: React.FC = () => {
       <div className="min-h-screen bg-slate-50 flex flex-col">
         <Header role="academic-manager" userName={userName} onLogout={handleLogout} />
         <div className="bg-white border-b border-gray-200 px-4 sm:px-8 py-2 flex gap-6">
-          {ACADEMIC_MANAGER_PAGES.map(({ page: tab, label }) => (
+          {amPages_.map(({ page: tab, label }) => (
             <button
               key={tab}
               onClick={() => navigate(tab)}
@@ -858,6 +875,8 @@ const App: React.FC = () => {
           {state.page === 'people' && (sessionUser()?.role === 'admin' || sessionUser()?.role === 'enara-admin') && <People />}
           {/* Option B: Workspace Admin edits learner age bands; the server enforces it. */}
           {state.page === 'age-bands' && sessionUser()?.role === 'admin' && <LearnerAgeBands />}
+          {/* Accessibility week 1: the director and teachers set students' accessibility (server-enforced; 404 while LMS_ACCESSIBILITY_ENABLED is off). */}
+          {state.page === 'accessibility' && a11yStaff && <AccessibilitySettingsPage />}
           {state.page === 'savings' && sessionUser()?.role === 'admin' && <SavingsCenter />}
           {/* LMS connections (docs/lms): school admins; the server enforces it and is off unless LMS_LTI_ENABLED. */}
           {state.page === 'lms' && lmsEnabled && sessionUser()?.role === 'admin' && <LmsConnections />}
@@ -913,7 +932,7 @@ const App: React.FC = () => {
   if (design === 'spark') {
     const backendRole = sessionUser()?.role;
     const isTeacher = backendRole === 'teacher';
-    const menu = staffMenuItems({ showLms: lmsEnabled, showParents: parentsAdminEnabled, showBus: busAdmin, showSaudi: saudiOn, showIntegrity: integrityOn });
+    const menu = staffMenuItems({ showLms: lmsEnabled, showParents: parentsAdminEnabled, showBus: busAdmin, showSaudi: saudiOn, showIntegrity: integrityOn, showAccessibility: a11yStaff });
     // Redesign steps 4 and 5: seven sections each for teachers and school admins; each section keeps its
     // pages as tabs (components/spark/teacherNav.ts, adminNav.ts).
     const sections: { id: string; label: string; tabs: { page: string; label: string }[] }[] = isTeacher ? teacherSections(menu) : adminSections(menu);
@@ -963,6 +982,7 @@ const App: React.FC = () => {
           showBus={busAdmin}
           showSaudi={saudiOn}
           showIntegrity={integrityOn}
+          showAccessibility={a11yStaff}
         />
         <main className="flex-1 overflow-y-auto" data-tour="guide-content">
           {staffPages}

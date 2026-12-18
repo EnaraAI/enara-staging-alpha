@@ -7,6 +7,7 @@ import { MAX_AUDIO_BYTES } from '../services/speakingExam';
 import { listMyEvents, recordMyEvent } from '../controllers/learningEvents.controller';
 import { answerReviewItem, getNextSteps, listReviews } from '../controllers/meProactive.controller';
 import { getMyTutorFace, setMyTutorFace } from '../controllers/tutorFaces.controller';
+import { getMyAccessibility } from '../controllers/accessibility.controller';
 import { uploadMyPhoto } from '../controllers/studentPhoto.controller';
 import { photoUpload } from '../utils/uploadSecurity';
 import { authMiddleware, requireStudent } from '../middleware/auth.middleware';
@@ -104,6 +105,8 @@ router.post('/exam-integrity/events', recordIntegrityEvents);
 
 router.get('/', getMe);
 router.put('/ui-language', setMyUiLanguage);
+// Accessibility week 1: the settings a teacher or the director set for this student, read only (LMS_ACCESSIBILITY_ENABLED; 404 while off).
+router.get('/accessibility', getMyAccessibility);
 router.post('/photo', photoUpload.single('photo'), uploadMyPhoto);
 router.get('/dashboard', getDashboard);
 router.post('/study-plans', createStudyPlan);

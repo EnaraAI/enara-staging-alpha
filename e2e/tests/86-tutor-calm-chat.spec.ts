@@ -4,7 +4,7 @@ import { moodleSession } from '../lib/moodle';
 import { activityUrl } from '../lib/picker';
 import { readState, shot } from '../lib/state';
 
-// Scenario 85 (Calm tutor chat + tutor reactions, owner picks 18 Dec 2026): the learner opens the AI tutor
+// Scenario 86 (Calm tutor chat + tutor reactions, owner picks 18 Dec 2026): the learner opens the AI tutor
 // activity from scenario 9 inside Moodle and answers. As in scenario 19, the suite has no AI provider, so the
 // browser is given MOCK tutor replies (Playwright routes). What the learner sees: a "Thinking…" spark while the
 // tutor works, the reply, the tutor's 🎉 on their own message, next-step chips (a tap sends the chip's prompt),
@@ -65,7 +65,7 @@ test('learner chat: thinking spark, tutor reaction on the answer, suggestion chi
   await expect(reaction).toHaveAttribute('data-reaction', 'celebrate');
   await expect(reaction).toHaveAttribute('aria-label', 'Tutor reacted: correct');
   await expect(reaction).toHaveText('🎉');
-  await shot(page, '85-tutor-calm-reaction');
+  await shot(page, '86-tutor-calm-reaction');
 
   // Next-step chips under the reply: a tap sends the chip's prompt as the learner's message.
   const chips = f.getByTestId('tutor-suggestions');
@@ -81,6 +81,6 @@ test('learner chat: thinking spark, tutor reaction on the answer, suggestion chi
   const animations = await f.evaluate(() => [...document.querySelectorAll('.tm-enter, .tm-rx, .tm-chip')].map((el) => getComputedStyle(el).animationName));
   expect(animations.length).toBeGreaterThan(0);
   expect(animations.every((name) => name === 'none')).toBe(true);
-  await shot(page, '85-tutor-calm-reduce-motion');
+  await shot(page, '86-tutor-calm-reduce-motion');
   await context.close();
 });

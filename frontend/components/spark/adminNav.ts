@@ -2,7 +2,7 @@
 // instead of ~30 menu items. Each section keeps the existing pages as its tabs, so every page id still works.
 //
 //   Overview           dashboard
-//   People             Accounts · Students · Parents · Bus · Age bands
+//   People             Accounts · Students · Parents · Bus · Age bands · Accessibility
 //   Classes & courses  Classes (teaching) · Curriculum · Lesson plans · Documents
 //   Assessments        Create · Review · Assign · Grading · Question bank · Exam integrity
 //   Insights           School · Classes · Courses · Outcomes · Objectives · Governance · Research · Learning events
@@ -19,7 +19,7 @@ const SPEC: SectionSpec<Exclude<AdminSectionId, 'more'>>[] = [
   { id: 'overview', label: 'Overview', tabs: [{ page: 'dashboard', label: 'Overview' }] },
   {
     id: 'people', label: 'People',
-    tabs: [{ page: 'people', label: 'Accounts' }, { page: 'students', label: 'Students' }, { page: 'parents-admin', label: 'Parents' }, { page: 'bus-admin', label: 'Bus' }, { page: 'age-bands', label: 'Age bands' }],
+    tabs: [{ page: 'people', label: 'Accounts' }, { page: 'students', label: 'Students' }, { page: 'parents-admin', label: 'Parents' }, { page: 'bus-admin', label: 'Bus' }, { page: 'age-bands', label: 'Age bands' }, { page: 'accessibility', label: 'Accessibility' }],
   },
   {
     id: 'classes', label: 'Classes & courses',
