@@ -172,10 +172,10 @@ Rollback at any step: switch off the named switch. Teaching and the bandit go ba
 
 ## What is built (Dec 18, 2026, branch `claude/tutor-lms-prediction`, switch `prediction`, lms-test only)
 
-Option (a): KT aggregated directly, with the item chance from the Eedi blend (below). No training, no AI calls, no spending.
+Option (a): KT aggregated directly, with the item chance from the boosted trees or the Eedi blend (below). No training here, no AI calls, no spending.
 The tutor and what students see do not change. Switch off = every route answers 409 and nothing is frozen.
 
-**Item chance = the Eedi blend (model `pred-blend-v2`, replaces section 2's q_i).** Mohamed's condition: prediction goes live only if
+**Fallback item chance = the Eedi blend (model `pred-blend-v2`, replaces section 2's q_i; used when the trees cannot be, see below).** Mohamed's condition: prediction goes live only if
 it beats each learner's running accuracy. The offline Eedi check (`docs/tutor/EEDI_SIM_REPORT.md`) found this blend wins
 (AUC 0.784 vs 0.718, quiz MAE 21.2 vs 22.1 points, 80% range coverage 84%), so the live prediction now uses the same formula:
 - logit(q_i) = -0.72 + 0.44 logit(P_KT) + 0.93 logit(qa_i) + 0.71 logit(run), every p clipped to [0.01, 0.99] first.
@@ -191,6 +191,35 @@ it beats each learner's running accuracy. The offline Eedi check (`docs/tutor/EE
   Eedi weights were fitted with Eedi-fitted KT settings, while live KT uses ENARA's settings. The calibration report shows whether
   the blend beats the running-accuracy baseline on real released results.
 
+**Score model = boosted trees (model `pred-gbdt-v1`), the blend as fallback (Dec 18, Mohamed's go; draft, free, no AI).** The
+trees were trained offline on Eedi (`backend/src/scripts/eediSim.ts` on the Eedi branch: AUC 0.798, quiz MAE 20.5 points on Eedi
+test students) and copied to `backend/src/services/prediction/eedi_gbdt_v1.json` (150 trees, depth 5, 15 features).
+Inference is `gbdt.ts` (pure): P(right) = sigmoid(base + sum of the leaves reached); features are rounded to float32 before each
+comparison, as in training. Unit tests reproduce the offline code's scores for fixed feature vectors.
+- **When:** every scored unit has a linked skill and the model file loads. Otherwise the blend predicts, and the row and the
+  teacher view say why (`fallbackReason`: `unit_without_skill`, `model_unavailable`). Live KT settings are not changed.
+- **Features**, frozen at the attempt's start (the teacher view: at the assessment's opening), from the learner's last 50 released
+  attempts (one capped read, shared with the blend's running term) and g0 = 0.643 (Eedi's prior, from the JSON):
+  KT P(right) for the unit's skills (live ENARA KT, decayed; mean over skills); the unit's right rate over other learners' earlier
+  released attempts on this assessment in the school, (r + 5 g0)/(n + 5), and ln(1 + n) (the learner's own answers left out);
+  the learner's running rate (r + 2 g0)/(n + 2) and ln(1 + n); the same on the unit's skill and on its topic; last 5/10/20
+  (r + g0)/(m + 1); ln(1 + hours) since the last answer on the skill and on anything (-1 if none); answer streak (+-20).
+  Partial credit counts its share of points (right in the streak at 0.5 or more). An answer's time is its attempt's submit time.
+- **Mapping:** skill = the question's (or rubric criterion's) `objectiveIds`; the skills of earlier answers come from their
+  attempt's assessment version (at most 200 versions read). Topic = the objective's outcome codes in the outcome map when it has
+  active links, else its curriculum subject (`subjectId`, else curriculum key + `subjectKey`, else the curriculum). A unit with
+  several skills counts earlier answers on any of them.
+- **Point and range:** the median of 2,000 seeded draws (mean kept). In each draw one shared shift u ~ Normal(0, sigma^2) is
+  added to every unit's logit, then each unit's points are drawn. sigma = the JSON's `rangeShift` (a number, `{sigma}`, or a
+  table `byHistory`/`buckets` of `{minAnswers, maxAnswers, sigma}` by the learner's earlier answers); until that field exists,
+  the named default 0.5 (`DEFAULT_RANGE_SHIFT_SIGMA`), a placeholder that must be replaced by the fitted value.
+- **Calibration rows** store the model, mean and median, sigma, the blend's prediction on the same attempt (`alt`), each unit's
+  tree q, blend q and its 15 feature values, and the learner-level values. The report adds `byModel` (MAE, bias, coverage per
+  model) and `paired` (both models and the running-accuracy baseline on the same rows, and per-answer AUC of each).
+- **Not checked on ENARA data:** the KT input was trained on Eedi-fitted KT settings, so with ENARA's live settings it is shifted;
+  on synthetic inputs it barely moves the trees' answer, while the question's right rate dominates. Counts on ENARA start small
+  (Eedi's question counts covered all training students). The report shows whether the trees beat the blend and running accuracy.
+
 | Step | Status |
 |---|---|
 | 1. Mapping report per school | Not built |
@@ -200,7 +229,7 @@ it beats each learner's running accuracy. The offline Eedi check (`docs/tutor/EE
 | 5. Outcome layer | Read only: outcome levels use the outcome map's `objective_outcome_links` (separate PR), read by collection name; missing or empty = no roll-up. Weights = the link's weight, normalised per outcome. No teacher screen here |
 | 6. Option (b) per school | Not built (needs data and fitting) |
 | 7. Teacher early-warning view | **Built** (read-only): `GET /api/learning/classes/:classId/predictions` (class-insights guard and school switches) and a "Predicted scores" panel on the Class insights page. No notifications. Tutor focus on weak outcomes: not built |
-| 8. Bandit uses the shared p_hat | Not built (`blendP` in predictMath.ts is the function to share) |
+| 8. Bandit uses the shared p_hat | Not built (`blendP` in predictMath.ts, or `gbdtProb` in gbdt.ts, is the function to share) |
 | 9. More schools | Not built |
 
 Differences from the plan, kept small on purpose:

@@ -16,6 +16,8 @@
 // Next assessment (plan §2): M seeded draws; each draw takes one p_s per skill (shared by all its items), which feeds every item's
 //   KT term, then each item's points (Bernoulli for 1 point, Binomial(round(pts), q) scaled to pts otherwise). Prediction = mean
 //   percent; 80% range = 10th-90th percentile of the draws.
+// pred-gbdt-v1 (gbdt.ts gives each item's logit z): predictScoreShift draws one shared shift u ~ Normal(0, sigma^2) per draw, added to
+//   every item's logit, then each item's points as above. Point = the median of the draws (mean kept).
 // Calibration (plan §5): MAE = mean |actual - predicted|, bias = mean (actual - predicted), coverage = share of actuals inside [low, high].
 
 import { KT_DEFAULTS } from '../kt/params';
@@ -283,8 +285,11 @@ export const runningLevel = (right: number, n: number, g: number = COLD_GLOBAL_A
 export interface ScoreRange {
   /** Expected percent at the point levels (no draws): 100 * sum pts * q / sum pts. */
   expected: number;
-  /** Mean of the simulated percents: the prediction shown. */
+  /** The prediction shown: the mean of the simulated percents (blend), or their median (pred-gbdt-v1). */
   predicted: number;
+  /** Mean and median of the simulated percents. */
+  mean: number;
+  median: number;
   low: number;
   high: number;
   maxPoints: number;
@@ -328,7 +333,7 @@ export function drawSkills(levels: Map<string, SkillLevel>, M: number, rng: Rng)
   return out;
 }
 
-const skillsOfItem = (it: PredItem) => (it.skills.length ? it.skills : [ITEM_RATE]);
+const skillsOfItem = (it: Pick<PredItem, 'skills'>) => (it.skills.length ? it.skills : [ITEM_RATE]);
 
 export interface PredictOpts {
   draws?: number;
@@ -340,9 +345,43 @@ export interface PredictOpts {
   blend?: BlendParams;
 }
 
+/** One item's points in a draw: Bernoulli for 1 point, Binomial(round(pts), q) scaled to pts otherwise. */
+function drawPoints(pts: number, q: number, rng: Rng): number {
+  if (pts <= 1) return rng() < q ? pts : 0;
+  const k = Math.max(1, Math.min(100, Math.round(pts)));
+  let s = 0;
+  for (let j = 0; j < k; j += 1) if (rng() < q) s += 1;
+  return (pts * s) / k;
+}
+
+/** The draws' summary: mean, median, the range and the per-skill sub-scores. point picks what `predicted` reports. */
+function summariseDraws(items: Pick<PredItem, 'pts' | 'skills'>[], totals: Float64Array, perSkill: Map<string, Float64Array>, target: number, tail: number, point: 'mean' | 'median') {
+  const M = totals.length;
+  const sorted = Float64Array.from(totals).sort();
+  const mean = totals.reduce((a, x) => a + x, 0) / M;
+  const median = percentile(sorted, 0.5);
+  const skillMax = new Map<string, number>();
+  for (const it of items) for (const s of skillsOfItem(it)) skillMax.set(s, (skillMax.get(s) ?? 0) + it.pts);
+  const skillScores = [...perSkill.keys()].sort().map((s) => {
+    const max = skillMax.get(s) ?? 0;
+    const arr = Float64Array.from(perSkill.get(s)!, (x) => (max > 0 ? (100 * x) / max : 0)).sort();
+    const pt = point === 'median' ? percentile(arr, 0.5) : arr.reduce((a, x) => a + x, 0) / M;
+    return { skillId: s, maxPoints: max, predicted: round1(pt), low: round1(percentile(arr, tail)), high: round1(percentile(arr, 1 - tail)) };
+  });
+  return {
+    predicted: round1(point === 'median' ? median : mean),
+    mean: round1(mean),
+    median: round1(median),
+    low: round1(percentile(sorted, tail)),
+    high: round1(percentile(sorted, 1 - tail)),
+    shareAtTarget: Math.round((totals.reduce((a, x) => a + (x >= target ? 1 : 0), 0) / M) * 1000) / 1000,
+    skillScores,
+  };
+}
+
 /**
  * The next-assessment score and its range (plan §2, items by the Eedi blend). levels holds the skills the items name (a missing one
- * falls back to a wide prior at 0.5) and, under ITEM_RATE, the learner's running right rate (missing = g).
+ * falls back to a wide prior at 0.5) and, under ITEM_RATE, the learner's running right rate (missing = g). predicted = the mean.
  */
 export function predictScore(items: PredItem[], levels: Map<string, SkillLevel>, opts: PredictOpts = {}): ScoreRange {
   const M = Math.max(1, Math.floor(opts.draws ?? DEFAULT_DRAWS));
@@ -374,12 +413,10 @@ export function predictScore(items: PredItem[], levels: Map<string, SkillLevel>,
     for (const s of ss) expectedLost[s] = (expectedLost[s] ?? 0) + (it.pts * (1 - q)) / ss.length;
   }
   if (!(maxPoints > 0)) {
-    return { expected: 0, predicted: 0, low: 0, high: 0, maxPoints: 0, draws: 0, shareAtTarget: 0, itemQ: qPoint, itemKt: ktPoint, itemQa: qaPoint, running, skillScores: [], expectedLost };
+    return { expected: 0, predicted: 0, mean: 0, median: 0, low: 0, high: 0, maxPoints: 0, draws: 0, shareAtTarget: 0, itemQ: qPoint, itemKt: ktPoint, itemQa: qaPoint, running, skillScores: [], expectedLost };
   }
   const draws = drawSkills(used, M, rng);
   const groupIds = [...new Set(items.flatMap(skillsOfItem))].sort();
-  const skillMax = new Map(groupIds.map((s) => [s, 0]));
-  for (const it of items) for (const s of skillsOfItem(it)) skillMax.set(s, skillMax.get(s)! + it.pts);
   const totals = new Float64Array(M);
   const perSkill = new Map(groupIds.map((s) => [s, new Float64Array(M)]));
   const itemLv = items.map((it) => it.skills.map((s) => used.get(s)!));
@@ -389,43 +426,65 @@ export function predictScore(items: PredItem[], levels: Map<string, SkillLevel>,
     for (let x = 0; x < items.length; x += 1) {
       const it = items[x];
       const pKt = it.skills.length ? itemKt(itemDraws[x].map((d) => d[m]), itemLv[x], it.G) : null;
-      const q = blendP(pKt, qaOf(it), running, bp);
-      let got: number;
-      if (it.pts <= 1) got = rng() < q ? it.pts : 0;
-      else {
-        const k = Math.max(1, Math.min(100, Math.round(it.pts)));
-        let s = 0;
-        for (let j = 0; j < k; j += 1) if (rng() < q) s += 1;
-        got = (it.pts * s) / k;
-      }
+      const got = drawPoints(it.pts, blendP(pKt, qaOf(it), running, bp), rng);
       total += got;
       for (const s of skillsOfItem(it)) perSkill.get(s)![m] += got;
     }
     totals[m] = (100 * total) / maxPoints;
   }
-  const sorted = Float64Array.from(totals).sort();
-  const mean = totals.reduce((a, x) => a + x, 0) / M;
-  const shareAtTarget = totals.reduce((a, x) => a + (x >= target ? 1 : 0), 0) / M;
-  const skillScores = groupIds.map((s) => {
-    const max = skillMax.get(s)!;
-    const arr = Float64Array.from(perSkill.get(s)!, (x) => (max > 0 ? (100 * x) / max : 0)).sort();
-    return { skillId: s, maxPoints: max, predicted: round1(arr.reduce((a, x) => a + x, 0) / M), low: round1(percentile(arr, tail)), high: round1(percentile(arr, 1 - tail)) };
-  });
   return {
     expected: round1((100 * expectedPts) / maxPoints),
-    predicted: round1(mean),
-    low: round1(percentile(sorted, tail)),
-    high: round1(percentile(sorted, 1 - tail)),
+    ...summariseDraws(items, totals, perSkill, target, tail, 'mean'),
     maxPoints,
     draws: M,
-    shareAtTarget: Math.round(shareAtTarget * 1000) / 1000,
     itemQ: qPoint,
     itemKt: ktPoint,
     itemQa: qaPoint,
     running,
-    skillScores,
     expectedLost,
   };
+}
+
+/** An item for the shared-shift simulation: its points, skills (for sub-scores) and its logit z (the model's raw score). */
+export interface ShiftItem { key: string; pts: number; skills: string[]; z: number }
+
+/**
+ * The next-assessment score from per-item logits (model pred-gbdt-v1). Range: each draw adds one shared shift u ~ Normal(0, sigma^2)
+ * to every item's logit (the learner's day: every question moves together), then draws each item's points. predicted = the median
+ * of the draws (the score point the Eedi check reported); mean kept. Seeded: same inputs and seed, same numbers.
+ */
+export function predictScoreShift(items: ShiftItem[], sigma: number, opts: Pick<PredictOpts, 'draws' | 'seed' | 'target' | 'coverage'> = {}): Omit<ScoreRange, 'itemKt' | 'itemQa' | 'running'> {
+  const M = Math.max(1, Math.floor(opts.draws ?? DEFAULT_DRAWS));
+  const target = opts.target ?? DEFAULT_TARGET;
+  const tail = (1 - (opts.coverage ?? 0.8)) / 2;
+  const sd = Number.isFinite(sigma) && sigma > 0 ? sigma : 0;
+  const rng = seededRng(opts.seed ?? 1);
+  const maxPoints = items.reduce((a, it) => a + Math.max(0, it.pts), 0);
+  const itemQ: Record<string, number> = {};
+  const expectedLost: Record<string, number> = {};
+  let expectedPts = 0;
+  for (const it of items) {
+    const q = sigmoid(it.z);
+    itemQ[it.key] = q;
+    expectedPts += it.pts * q;
+    const ss = skillsOfItem(it);
+    for (const s of ss) expectedLost[s] = (expectedLost[s] ?? 0) + (it.pts * (1 - q)) / ss.length;
+  }
+  if (!(maxPoints > 0)) return { expected: 0, predicted: 0, mean: 0, median: 0, low: 0, high: 0, maxPoints: 0, draws: 0, shareAtTarget: 0, itemQ, skillScores: [], expectedLost };
+  const groupIds = [...new Set(items.flatMap(skillsOfItem))].sort();
+  const totals = new Float64Array(M);
+  const perSkill = new Map(groupIds.map((s) => [s, new Float64Array(M)]));
+  for (let m = 0; m < M; m += 1) {
+    const u = sd > 0 ? sd * normal(rng) : 0;
+    let total = 0;
+    for (const it of items) {
+      const got = drawPoints(it.pts, sigmoid(it.z + u), rng);
+      total += got;
+      for (const s of skillsOfItem(it)) perSkill.get(s)![m] += got;
+    }
+    totals[m] = (100 * total) / maxPoints;
+  }
+  return { expected: round1((100 * expectedPts) / maxPoints), ...summariseDraws(items, totals, perSkill, target, tail, 'median'), maxPoints, draws: M, itemQ, expectedLost };
 }
 
 // ------------------------------------------------------------------------------------------------ outcomes

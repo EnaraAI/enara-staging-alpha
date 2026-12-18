@@ -52,7 +52,7 @@ the bandit and more evidence for KT.
 |---|---|
 | `panelContext` (panel gets course and lesson) | Live on lms-test |
 | `methodBandit` shadow (logs only, students see no change) | In review, PR #399 |
-| Score and outcome prediction, early warning (read-only teacher view, calibration log) | Built behind `prediction` (lms-test) |
+| Score and outcome prediction, early warning (read-only teacher view, calibration log); score from boosted trees `pred-gbdt-v1` (trained offline on Eedi), the Eedi blend as fallback | Built behind `prediction` (lms-test), draft PR #403 |
 | `outcomeMap` (objectives to NAFS outcomes, Q-matrix flags; maintenance routes only) | Live on lms-test (switch on) |
 | Knowledge tracing | Live on lms-test: used in teaching in every school since 18 Dec 2026 (owner); was LT-SCHOOL-A and SA-RIYADH-DEMO only |
 | Method picker vs rules page (ENARA admins: Learning data, "Method picker vs rules") | Built; shown while `methodBandit` is on (read-only, `GET /api/method-compare/report`) |

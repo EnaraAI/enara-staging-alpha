@@ -4,7 +4,12 @@
 //   itemsFromQuestions  an assessment's scored units: each question, or each rubric criterion, with points, skills, format guess
 //   questionAccuracy    the Eedi blend's question term: each unit's right rate in this school on this assessment's earlier released
 //                       attempts (capped scan), smoothed toward the school's overall right rate g
-//   itemRates           the blend's running term: each learner's smoothed right rate over their earlier released answers
+//   learnerHistories    each learner's last HISTORY_ATTEMPTS released attempts (one capped read): the blend's running term (newest
+//                       RUNNING_ATTEMPTS) and pred-gbdt-v1's learner features (gbdtHistory adds each answer's skills and topics)
+//   gbdtPredict         pred-gbdt-v1 (gbdt.ts): 15 features per unit -> boosted trees -> logit; range by a shared logit shift.
+//                       Used when every scored unit has a linked skill and the model file loads; else the blend (fallbackReason).
+//                       Mapping: skill = the question's (or rubric criterion's) objectiveIds; topic = the objective's outcome codes
+//                       in the outcome map when linked, else its curriculum subject (topicKeysOf).
 //   outcomeLinksFor     the outcome map's links (collection objective_outcome_links, read by name; missing or empty = no rollup)
 //   freezePredictionSafely  at submit: the prediction from the state before this attempt, stored next to the attempt for calibration
 //   classPrediction     the teacher view: per learner, per-skill and per-outcome level, the next assessment's score and range, warning
@@ -38,7 +43,10 @@ import {
   levelFromKt,
   runningLevel,
   smoothedRate,
+  itemKt,
   levelNoEvidence,
+  predictScoreShift,
+  type ShiftItem,
   outcomeLevel,
   predictScore,
   seedOf,
@@ -49,11 +57,13 @@ import {
   type SkillLevel,
 } from './predictMath';
 import { OUTCOME_FRAMEWORK, candidateKeys, joinLinks, type ObjectiveKeyFields } from './outcomeKeys';
+import { GBDT_MODEL_VERSION, gbdtLogit, itemFeatures, learnerSummary, rangeSigmaFor, shippedGbdt, type GbdtModel, type HistAnswer } from './gbdt';
 
 export const predictionOn = (): boolean => engineV2('prediction');
 
 const r3 = (x: number) => Math.round(x * 1000) / 1000;
 const r1 = (x: number) => Math.round(x * 10) / 10;
+const r4 = (x: number) => Math.round(x * 10000) / 10000;
 
 // ------------------------------------------------------------------------------------------------ items
 
@@ -145,24 +155,57 @@ export const RUNNING_ATTEMPTS = 10;
 export const QACC_SCAN_CAP = 2000;
 /** The overall right rate g reads at most this many of the school's earlier submitted attempts (newest first). */
 export const GLOBAL_SCAN_CAP = 1000;
+/** pred-gbdt-v1's learner features read each learner's last HISTORY_ATTEMPTS released attempts ("all earlier answers" = this window),
+ * from one read of at most HISTORY_SCAN_CAP attempts. The blend's running term uses the newest RUNNING_ATTEMPTS of the same rows. */
+export const HISTORY_ATTEMPTS = 50;
+export const HISTORY_SCAN_CAP = 5000;
+/** At most this many distinct assessment versions are read to find the skills of the learners' earlier answers. */
+export const HISTORY_VERSIONS_CAP = 200;
+/** At most this many objectives are read to find the topics of those skills. */
+export const TOPIC_OBJECTIVES_CAP = 1000;
 
-/** The running right rate per learner (the blend's running term): their answers on their last RUNNING_ATTEMPTS released attempts
- * before `before`, smoothed toward g with prior weight 2 (no answers = g). Stored under ITEM_RATE. */
-async function itemRates(studentIds: string[], before: Date | undefined, g: number): Promise<Map<string, SkillLevel>> {
+type HistAttempt = { id?: string; studentId: string; assessmentId?: string; assessmentVersion?: number; submittedAt?: Date; answers?: AnswerLean[] };
+
+/** Each learner's released attempts submitted before `before` (all, when undefined), newest first, at most HISTORY_ATTEMPTS each.
+ * One capped read; shared by the blend's running term and pred-gbdt-v1's learner features. */
+async function learnerHistories(studentIds: string[], before: Date | undefined): Promise<Map<string, HistAttempt[]>> {
+  const out = new Map<string, HistAttempt[]>(studentIds.map((s) => [s, []]));
+  if (!studentIds.length) return out;
   const rows = await AssessmentAttempt.find({ studentId: { $in: studentIds }, status: 'submitted', ...(before ? { submittedAt: { $lt: before } } : {}) })
-    .sort({ submittedAt: -1 }).limit(Math.min(5000, studentIds.length * RUNNING_ATTEMPTS))
-    .select('studentId status gradingStatus score anonymised answers.isCorrect answers.points answers.maxPoints').lean();
-  const tally = new Map(studentIds.map((s) => [s, { right: 0, n: 0, attempts: 0 }]));
-  for (const r of rows) {
-    const t = tally.get(r.studentId);
-    if (!t || t.attempts >= RUNNING_ATTEMPTS || !isReleased(r as never)) continue;
-    t.attempts += 1;
-    for (const a of r.answers ?? []) { t.n += 1; t.right += answerFrac(a); }
+    .sort({ submittedAt: -1 }).limit(Math.min(HISTORY_SCAN_CAP, studentIds.length * HISTORY_ATTEMPTS))
+    .select('id studentId assessmentId assessmentVersion submittedAt status gradingStatus score anonymised answers.questionId answers.isCorrect answers.points answers.maxPoints').lean();
+  for (const r of rows as unknown as (HistAttempt & { status?: string })[]) {
+    const list = out.get(r.studentId);
+    if (!list || list.length >= HISTORY_ATTEMPTS || !isReleased(r as never)) continue;
+    list.push(r);
   }
-  return new Map([...tally.entries()].map(([s, t]) => [s, runningLevel(t.right, t.n, g)]));
+  return out;
+}
+
+/** The blend's running term per learner: their answers on their newest RUNNING_ATTEMPTS released attempts, smoothed toward g with
+ * prior weight 2 (no answers = g). Stored under ITEM_RATE. */
+function runningFrom(hist: Map<string, HistAttempt[]>, g: number): Map<string, SkillLevel> {
+  return new Map([...hist.entries()].map(([s, list]) => {
+    let right = 0;
+    let n = 0;
+    for (const r of list.slice(0, RUNNING_ATTEMPTS)) for (const a of r.answers ?? []) { n += 1; right += answerFrac(a); }
+    return [s, runningLevel(right, n, g)];
+  }));
 }
 
 type AnswerLean = { questionId: string; points?: number | null; maxPoints?: number; isCorrect?: boolean; criterionScores?: { criterionId: string; points: number }[] };
+type Tally = { right: number; n: number };
+
+export interface QuestionAccuracy {
+  g: number;
+  answers: number;
+  /** The blend's qa per unit: smoothed toward g with prior weight 5. */
+  qa: Map<string, number>;
+  /** Raw tallies per unit over the scanned attempts (right = sum of shares), and each learner's own part of them (pred-gbdt-v1
+   * leaves the learner's own earlier answers out, as Eedi did). */
+  tally: Map<string, Tally>;
+  own: Map<string, Map<string, Tally>>;
+}
 
 /**
  * The blend's question term (EEDI_SIM_REPORT.md). g = the school's overall right rate on its last GLOBAL_SCAN_CAP released attempts
@@ -170,7 +213,7 @@ type AnswerLean = { questionId: string; points?: number | null; maxPoints?: numb
  * rate on this assessment's last QACC_SCAN_CAP released attempts in the school before `before` (a rubric criterion: its criterion
  * points over its maxPoints, else the question's), smoothed toward g with prior weight 5. No history = g. Two capped, indexed reads.
  */
-export async function questionAccuracy(institutionId: string | undefined, assessmentId: string | undefined, items: PredItem[], before: Date): Promise<{ g: number; answers: number; qa: Map<string, number> }> {
+export async function questionAccuracy(institutionId: string | undefined, assessmentId: string | undefined, items: PredItem[], before: Date): Promise<QuestionAccuracy> {
   const sel = 'status gradingStatus score anonymised answers.questionId answers.isCorrect answers.points answers.maxPoints';
   const [school, own] = await Promise.all([
     institutionId
@@ -178,38 +221,164 @@ export async function questionAccuracy(institutionId: string | undefined, assess
       : Promise.resolve([]),
     assessmentId && items.length
       ? AssessmentAttempt.find({ assessmentId, ...(institutionId ? { institutionId } : {}), status: 'submitted', submittedAt: { $lt: before } })
-        .sort({ submittedAt: -1 }).limit(QACC_SCAN_CAP).select(`${sel} answers.criterionScores`).lean()
+        .sort({ submittedAt: -1 }).limit(QACC_SCAN_CAP).select(`studentId ${sel} answers.criterionScores`).lean()
       : Promise.resolve([]),
   ]);
-  const released = (rows: unknown[]) => (rows as { answers?: AnswerLean[] }[]).filter((r) => isReleased(r as never));
+  const released = (rows: unknown[]) => (rows as { studentId?: string; answers?: AnswerLean[] }[]).filter((r) => isReleased(r as never));
   // Without a school, the assessment's own answers give g.
   let right = 0;
   let n = 0;
   for (const r of released(institutionId ? school : own)) for (const a of r.answers ?? []) { n += 1; right += answerFrac(a); }
   const g = smoothedRate(right, n, COLD_GLOBAL_ACCURACY, GLOBAL_PRIOR_WEIGHT);
-  const byQ = new Map<string, { right: number; n: number }>();
+  const byQ = new Map<string, Tally>();
   const byC = new Map<string, { pts: number; n: number }>();
+  const ownQ = new Map<string, Map<string, Tally>>();
+  const ownC = new Map<string, Map<string, { pts: number; n: number }>>();
+  const bump = (m: Map<string, Tally>, k: string, f: number) => { const t = m.get(k) ?? { right: 0, n: 0 }; t.n += 1; t.right += f; m.set(k, t); };
+  const bumpC = (m: Map<string, { pts: number; n: number }>, k: string, pts: number) => { const t = m.get(k) ?? { pts: 0, n: 0 }; t.n += 1; t.pts += pts; m.set(k, t); };
   for (const r of released(own)) {
+    const sq = r.studentId ? ownQ.get(r.studentId) ?? new Map<string, Tally>() : null;
+    const sc = r.studentId ? ownC.get(r.studentId) ?? new Map<string, { pts: number; n: number }>() : null;
     for (const a of r.answers ?? []) {
-      const t = byQ.get(a.questionId) ?? { right: 0, n: 0 };
-      t.n += 1; t.right += answerFrac(a);
-      byQ.set(a.questionId, t);
+      const f = answerFrac(a);
+      bump(byQ, a.questionId, f);
+      if (sq) bump(sq, a.questionId, f);
       for (const c of a.criterionScores ?? []) {
         if (typeof c.points !== 'number') continue;
         const k = `${a.questionId}#${c.criterionId}`;
-        const tc = byC.get(k) ?? { pts: 0, n: 0 };
-        tc.n += 1; tc.pts += c.points;
-        byC.set(k, tc);
+        bumpC(byC, k, c.points);
+        if (sc) bumpC(sc, k, c.points);
       }
     }
+    if (r.studentId && sq && sc) { ownQ.set(r.studentId, sq); ownC.set(r.studentId, sc); }
   }
+  const unitTally = (it: PredItem, q: Map<string, Tally> | undefined, c: Map<string, { pts: number; n: number }> | undefined): Tally | undefined => {
+    const cc = it.criterionId ? c?.get(it.key) : undefined;
+    return cc && it.pts > 0 ? { right: Math.min(cc.n, Math.max(0, cc.pts / it.pts)), n: cc.n } : q?.get(it.questionId);
+  };
   const qa = new Map<string, number>();
+  const tally = new Map<string, Tally>();
   for (const it of items) {
-    const c = it.criterionId ? byC.get(it.key) : undefined;
-    const t = c && it.pts > 0 ? { right: Math.min(c.n, Math.max(0, c.pts / it.pts)), n: c.n } : byQ.get(it.questionId);
+    const t = unitTally(it, byQ, byC);
     qa.set(it.key, smoothedRate(t?.right ?? 0, t?.n ?? 0, g, BLEND.qPrior));
+    tally.set(it.key, { right: t?.right ?? 0, n: t?.n ?? 0 });
   }
-  return { g, answers: n, qa };
+  const ownOut = new Map<string, Map<string, Tally>>();
+  for (const [sid, q] of ownQ) {
+    const m = new Map<string, Tally>();
+    for (const it of items) { const t = unitTally(it, q, ownC.get(sid)); if (t) m.set(it.key, t); }
+    ownOut.set(sid, m);
+  }
+  return { g, answers: n, qa, tally, own: ownOut };
+}
+
+// ------------------------------------------------------------------------------------------------ pred-gbdt-v1 inputs
+
+/** Why pred-gbdt-v1 was not used (the blend predicts instead), or null when it is. It needs the shipped model and a linked skill on
+ * every scored unit (its KT, skill and topic features have no meaning without one; the trees never saw a question without a skill). */
+export function gbdtFallbackReason(items: PredItem[], model: GbdtModel | null = shippedGbdt()): string | null {
+  if (!model) return 'model_unavailable';
+  if (!items.length) return 'no_items';
+  if (items.some((i) => !i.skills.length)) return 'unit_without_skill';
+  return null;
+}
+
+type TopicFields = ObjectiveKeyFields & { subjectId?: string; curriculumId?: string };
+
+/**
+ * An objective's topics (pred-gbdt-v1's "topic", Eedi's top-level topic): the outcome codes the outcome map links it to, when it has
+ * active links; else its curriculum subject (subjectId, else curriculumKey + subjectKey, else the curriculum). [] when unknown.
+ */
+export function topicKeysOf(o: TopicFields | undefined, outcomesOf: Map<string, string[]>): string[] {
+  if (!o) return [];
+  const linked = outcomesOf.get(o.id);
+  if (linked?.length) return linked.map((c) => `outcome:${c}`);
+  if (o.subjectId) return [`subject:${o.subjectId}`];
+  if (o.subjectKey) return [`subject:${o.curriculumKey ?? o.curriculumId ?? ''}:${o.subjectKey}`];
+  return o.curriculumId ? [`curriculum:${o.curriculumId}`] : [];
+}
+
+/** The skills of each question of an assessment version: its objectiveIds plus its rubric criteria's. */
+function skillsByQuestion(questions: { id: string; objectiveIds?: string[]; rubric?: { criteria?: { objectiveIds?: string[] }[] } }[]): Map<string, string[]> {
+  return new Map((questions ?? []).map((q) => [q.id, [...new Set([...(q.objectiveIds ?? []), ...(q.rubric?.criteria ?? []).flatMap((c) => c.objectiveIds ?? [])].filter(Boolean))]]));
+}
+
+/**
+ * pred-gbdt-v1's history: each learner's earlier answers, oldest first, with their skills (the question's objectives on the attempt's
+ * assessment version) and topics, and the topics of every item skill. Three capped reads: the versions, the objectives, the links.
+ * An attempt's answers all carry the attempt's submit time (ENARA keeps no time per answer).
+ */
+async function gbdtHistory(hist: Map<string, HistAttempt[]>, itemSkills: string[]): Promise<{ answers: Map<string, HistAnswer[]>; topicsOf: (skill: string) => string[] }> {
+  const attempts = [...hist.values()].flat();
+  const pairs = new Map<string, { assessmentId: string; version?: number }>();
+  for (const a of attempts) if (a.assessmentId) pairs.set(`${a.assessmentId}@${a.assessmentVersion ?? ''}`, { assessmentId: a.assessmentId, version: a.assessmentVersion });
+  const picked = [...pairs.values()].slice(0, HISTORY_VERSIONS_CAP);
+  const withV = picked.filter((p) => typeof p.version === 'number');
+  const noV = [...new Set(picked.filter((p) => typeof p.version !== 'number').map((p) => p.assessmentId))];
+  const or = [...withV.map((p) => ({ assessmentId: p.assessmentId, version: p.version })), ...(noV.length ? [{ assessmentId: { $in: noV } }] : [])];
+  const versions = or.length
+    ? await AssessmentVersion.find({ $or: or }).select('assessmentId version questions.id questions.objectiveIds questions.rubric.criteria.objectiveIds').limit(HISTORY_VERSIONS_CAP + 50).lean() as unknown as { assessmentId: string; version: number; questions: never[] }[]
+    : [];
+  const byVersion = new Map<string, Map<string, string[]>>();
+  const latest = new Map<string, { version: number; skills: Map<string, string[]> }>();
+  for (const v of versions) {
+    const sk = skillsByQuestion(v.questions ?? []);
+    byVersion.set(`${v.assessmentId}@${v.version}`, sk);
+    const l = latest.get(v.assessmentId);
+    if (!l || v.version > l.version) latest.set(v.assessmentId, { version: v.version, skills: sk });
+  }
+  const skillsOf = (a: HistAttempt) => (a.assessmentId ? byVersion.get(`${a.assessmentId}@${a.assessmentVersion}`) ?? latest.get(a.assessmentId)?.skills : undefined);
+  const allSkills = [...new Set([...itemSkills, ...versions.flatMap((v) => [...skillsByQuestion(v.questions ?? []).values()].flat())])].slice(0, TOPIC_OBJECTIVES_CAP);
+  const objectives = allSkills.length
+    ? await LearningObjective.find({ id: { $in: allSkills } }).select('id code title description language translations curriculumKey curriculumId level subjectKey subjectId').limit(TOPIC_OBJECTIVES_CAP).lean() as unknown as TopicFields[]
+    : [];
+  const links = await outcomeLinksFor(objectives);
+  const outcomesOf = new Map<string, string[]>();
+  for (const [code, ws] of links.byOutcome) for (const w of ws) outcomesOf.set(w.skillId, [...(outcomesOf.get(w.skillId) ?? []), code]);
+  const objById = new Map(objectives.map((o) => [o.id, o]));
+  const topicCache = new Map<string, string[]>();
+  const topicsOf = (skill: string) => {
+    let t = topicCache.get(skill);
+    if (!t) { t = topicKeysOf(objById.get(skill), outcomesOf); topicCache.set(skill, t); }
+    return t;
+  };
+  const answers = new Map<string, HistAnswer[]>();
+  for (const [sid, list] of hist) {
+    const out: HistAnswer[] = [];
+    for (const a of [...list].reverse()) { // oldest first
+      const at = a.submittedAt ? +new Date(a.submittedAt) : NaN;
+      const qs = skillsOf(a);
+      for (const x of a.answers ?? []) {
+        const skills = qs?.get(x.questionId) ?? [];
+        out.push({ frac: answerFrac(x), at, skills, topics: [...new Set(skills.flatMap(topicsOf))] });
+      }
+    }
+    answers.set(sid, out);
+  }
+  return { answers, topicsOf };
+}
+
+/** pred-gbdt-v1 for one learner: each unit's 15 features and logit, then the shared-shift simulation. */
+function gbdtPredict(model: GbdtModel, items: PredItem[], levels: Map<string, SkillLevel>, acc: QuestionAccuracy, studentId: string, history: HistAnswer[], topicsOf: (s: string) => string[], t: Date, opts: { seed: number; target?: number }) {
+  const tm = +t;
+  const summary = learnerSummary(history, tm, model.g0);
+  const own = acc.own.get(studentId);
+  const xs = new Map<string, number[]>();
+  const shift: ShiftItem[] = items.map((it) => {
+    const lv = it.skills.map((s) => levels.get(s) ?? { p: 0.5, m: 2, n: 0, source: 'prior' as const });
+    const tot = acc.tally.get(it.key) ?? { right: 0, n: 0 };
+    const mine = own?.get(it.key) ?? { right: 0, n: 0 };
+    const x = itemFeatures(summary, {
+      pKt: itemKt(lv.map((l) => l.p), lv, it.G),
+      qRight: tot.right - mine.right, qN: tot.n - mine.n,
+      skills: it.skills, topics: [...new Set(it.skills.flatMap(topicsOf))],
+    }, tm, model.g0, model.logitClip);
+    xs.set(it.key, x);
+    return { key: it.key, pts: it.pts, skills: it.skills, z: gbdtLogit(model, x) };
+  });
+  const sigma = rangeSigmaFor(model, summary.seen);
+  const r = predictScoreShift(shift, sigma, { seed: opts.seed, target: opts.target });
+  return { r, xs, sigma, summary };
 }
 
 const withQa = (items: PredItem[], qa: Map<string, number>): PredItem[] => items.map((i) => ({ ...i, qa: qa.get(i.key) }));
@@ -265,12 +434,23 @@ export async function freezePredictionSafely(a: FreezeArgs): Promise<boolean> {
     if (!items.length) return false;
     const t = a.startedAt ? new Date(a.startedAt) : new Date();
     const skillIds = [...new Set(items.flatMap((i) => i.skills))];
-    const [lvAll, acc] = await Promise.all([levelsFor([a.studentId], skillIds, t), questionAccuracy(a.institutionId, a.assessmentId, items, t)]);
+    const model = shippedGbdt();
+    const fallbackReason = gbdtFallbackReason(items, model);
+    const [lvAll, acc, hist] = await Promise.all([levelsFor([a.studentId], skillIds, t), questionAccuracy(a.institutionId, a.assessmentId, items, t), learnerHistories([a.studentId], t)]);
     const levels = lvAll.get(a.studentId) ?? new Map<string, SkillLevel>();
-    levels.set(ITEM_RATE, (await itemRates([a.studentId], t, acc.g)).get(a.studentId)!);
+    levels.set(ITEM_RATE, runningFrom(hist, acc.g).get(a.studentId)!);
     const scored = withQa(items, acc.qa);
-    const r = predictScore(scored, levels, { seed: seedOf(`${a.studentId}|${a.assessmentId}`), globalAcc: acc.g });
+    const seed = seedOf(`${a.studentId}|${a.assessmentId}`);
+    const blend = predictScore(scored, levels, { seed, globalAcc: acc.g });
+    let gb: ReturnType<typeof gbdtPredict> | null = null;
+    if (!fallbackReason && model) {
+      const h = await gbdtHistory(hist, skillIds);
+      gb = gbdtPredict(model, items, levels, acc, a.studentId, h.answers.get(a.studentId) ?? [], h.topicsOf, t, { seed });
+    }
+    const r = gb ? gb.r : blend;
     const sub = new Map(r.skillScores.map((s) => [s.skillId, s]));
+    const summary = (x: { predicted: number; low: number; high: number; mean: number; median: number; expected: number }) =>
+      ({ predicted: x.predicted, low: x.low, high: x.high, mean: x.mean, median: x.median, expected: x.expected });
     await PredictionCalibration.create({
       id: `pred_${randomUUID().replace(/-/g, '')}`,
       institutionId: a.institutionId,
@@ -282,18 +462,27 @@ export async function freezePredictionSafely(a: FreezeArgs): Promise<boolean> {
       classId: a.classId,
       frozenAt: new Date(),
       levelsAt: t,
-      modelVersion: PREDICTION_MODEL_VERSION,
+      modelVersion: gb ? GBDT_MODEL_VERSION : PREDICTION_MODEL_VERSION,
+      ...(fallbackReason ? { fallbackReason } : {}),
       ktMode: ktMode(a.institutionId),
       predicted: r.predicted,
       low: r.low,
       high: r.high,
+      mean: r.mean,
+      median: r.median,
       expected: r.expected,
       maxPoints: r.maxPoints,
-      running: r3(r.running),
+      running: r3(blend.running),
       globalAcc: r3(acc.g),
+      ...(gb && model ? {
+        rangeSigma: gb.sigma,
+        alt: { modelVersion: PREDICTION_MODEL_VERSION, ...summary(blend) },
+        features: gbdtLearnerFeatures(gb.summary, model.g0),
+      } : {}),
       items: scored.map((i) => ({
         key: i.key, questionId: i.questionId, ...(i.criterionId ? { criterionId: i.criterionId } : {}), pts: i.pts, q: r3(r.itemQ[i.key]),
-        qa: r3(r.itemQa[i.key]), ...(r.itemKt[i.key] !== null ? { pKt: r3(r.itemKt[i.key] as number) } : {}), skills: i.skills.length ? i.skills : [ITEM_RATE],
+        qa: r3(blend.itemQa[i.key]), ...(blend.itemKt[i.key] !== null ? { pKt: r3(blend.itemKt[i.key] as number) } : {}), skills: i.skills.length ? i.skills : [ITEM_RATE],
+        ...(gb ? { qBlend: r3(blend.itemQ[i.key]), x: (gb.xs.get(i.key) ?? []).map(r4) } : {}),
       })),
       skills: [...levels.entries()].filter(([id]) => sub.has(id)).map(([id, l]) => {
         const rg = skillRange(l);
@@ -307,6 +496,11 @@ export async function freezePredictionSafely(a: FreezeArgs): Promise<boolean> {
     logger.warn('prediction_freeze_failed', { error: serializeError(error) });
     return false;
   }
+}
+
+/** The learner-level feature values stored with a pred-gbdt-v1 row (the item-level ones are in each item's x). */
+function gbdtLearnerFeatures(s: ReturnType<typeof learnerSummary>, g0: number) {
+  return { g0: r4(g0), answers: s.seen, runAcc: r4(s.runAcc), last5: r4(s.last5), last10: r4(s.last10), last20: r4(s.last20), lnHoursSinceLast: r4(s.hoursSinceLast), streak: s.streak };
 }
 
 // ------------------------------------------------------------------------------------------------ the teacher view
@@ -355,7 +549,12 @@ export async function classPrediction(cls: ClassLike, students: { id: string; na
     outcomeLinksFor(objectives),
     questionAccuracy(cls.institutionId, pick?.a.assessmentId, items, now),
   ]);
-  const rates = items.length ? await itemRates(ids, undefined, acc.g) : new Map<string, SkillLevel>();
+  const model = shippedGbdt();
+  const fallbackReason = items.length ? gbdtFallbackReason(items, model) : null;
+  const hist = items.length ? await learnerHistories(ids, undefined) : new Map<string, HistAttempt[]>();
+  const rates = runningFrom(hist, acc.g);
+  const gh = items.length && !fallbackReason && model ? await gbdtHistory(hist, itemSkills) : null;
+  const modelVersion = gh ? GBDT_MODEL_VERSION : PREDICTION_MODEL_VERSION;
   const scored = withQa(items, acc.qa);
   const rows = students.map((s) => {
     const lv = new Map(levels.get(s.id) ?? []);
@@ -372,8 +571,10 @@ export async function classPrediction(cls: ClassLike, students: { id: string; na
     let weakSkills: { objectiveId: string; code: string; pointsLost: number }[] = [];
     let weakOutcomes: { code: string; pointsLost: number }[] = [];
     if (items.length && (!eligible || eligible.has(s.id))) {
-      const r = predictScore(scored, lv, { seed, target, globalAcc: acc.g });
-      prediction = { predicted: r.predicted, low: r.low, high: r.high, expected: r.expected, maxPoints: r.maxPoints, warning: earlyWarning(r, target) };
+      const r = gh && model
+        ? gbdtPredict(model, items, lv, acc, s.id, gh.answers.get(s.id) ?? [], gh.topicsOf, t, { seed, target }).r
+        : predictScore(scored, lv, { seed, target, globalAcc: acc.g });
+      prediction = { predicted: r.predicted, low: r.low, high: r.high, mean: r.mean, median: r.median, expected: r.expected, maxPoints: r.maxPoints, warning: earlyWarning(r, target) };
       weakSkills = Object.entries(r.expectedLost).filter(([k]) => k !== ITEM_RATE).sort((a, b) => b[1] - a[1]).slice(0, 3)
         .map(([k, v]) => ({ objectiveId: k, code: codeOf.get(k) ?? k, pointsLost: r1(v) }));
       weakOutcomes = [...links.byOutcome.entries()]
@@ -386,7 +587,8 @@ export async function classPrediction(cls: ClassLike, students: { id: string; na
   const count = (w: string) => predicted.filter((p) => p.warning === w).length;
   return {
     switch: 'prediction',
-    modelVersion: PREDICTION_MODEL_VERSION,
+    modelVersion,
+    ...(fallbackReason ? { fallbackReason } : {}),
     target,
     levelsAt: t,
     assessment: pick && version ? {
@@ -475,6 +677,14 @@ export async function calibrationReport(opts: { institutionId?: string; limit?: 
   const perAssessment = new Map<string, CalibrationPair[]>();
   const perSkill = new Map<string, CalibrationPair[]>();
   const versions = new Map<string, number>();
+  // Model comparison on the same rows: every model's prediction a row carries (its own, and alt), and the running-accuracy baseline.
+  const byModel = new Map<string, CalibrationPair[]>();
+  const byModelMean = new Map<string, number[]>();
+  const paired = { n: 0, err: new Map<string, number[]>(), run: [] as number[] };
+  const ansGb: number[] = [];
+  const ansBl: number[] = [];
+  const ansPairY: number[] = [];
+  const ansPairRun: number[] = [];
   let pending = 0;
   for (const r of rows) {
     versions.set(r.modelVersion, (versions.get(r.modelVersion) ?? 0) + 1);
@@ -498,6 +708,16 @@ export async function calibrationReport(opts: { institutionId?: string; limit?: 
     for (const h of earlier.slice(-RUNNING_ATTEMPTS)) for (const x of h.answers ?? []) { n += 1; right += answerFrac(x); }
     const run = smoothedRate(right, n, g, BLEND.runPrior);
     runBase.push({ err: Math.abs(act.percent - 100 * run), signed: act.percent - 100 * run });
+    const preds = [{ modelVersion: r.modelVersion, predicted: r.predicted, low: r.low, high: r.high, mean: r.mean }, ...(r.alt ? [r.alt] : [])];
+    for (const x of preds) {
+      byModel.set(x.modelVersion, [...(byModel.get(x.modelVersion) ?? []), { predicted: x.predicted, low: x.low, high: x.high, actual: act.percent }]);
+      if (typeof x.mean === 'number') byModelMean.set(x.modelVersion, [...(byModelMean.get(x.modelVersion) ?? []), Math.abs(act.percent - x.mean)]);
+    }
+    if (preds.length > 1) {
+      paired.n += 1;
+      for (const x of preds) paired.err.set(x.modelVersion, [...(paired.err.get(x.modelVersion) ?? []), Math.abs(act.percent - x.predicted)]);
+      paired.run.push(Math.abs(act.percent - 100 * run));
+    }
     const byQ = new Map((a.answers ?? []).map((x) => [x.questionId, x]));
     for (const it of r.items) {
       const x = byQ.get(it.questionId);
@@ -505,13 +725,22 @@ export async function calibrationReport(opts: { institutionId?: string; limit?: 
       const f = answerFrac(x);
       if (f !== 0 && f !== 1) continue;
       ansModel.push(it.q); ansRun.push(run); ansY.push(f);
+      if (r.modelVersion === GBDT_MODEL_VERSION && typeof it.qBlend === 'number') { ansGb.push(it.q); ansBl.push(it.qBlend); ansPairRun.push(run); ansPairY.push(f); }
     }
   }
   const mean = (xs: number[]) => (xs.length ? r3(xs.reduce((x, v) => x + v, 0) / xs.length) : null);
   return {
     institutionId: opts.institutionId ?? null,
-    modelVersion: PREDICTION_MODEL_VERSION,
+    modelVersion: shippedGbdt() ? GBDT_MODEL_VERSION : PREDICTION_MODEL_VERSION,
+    fallbackModelVersion: PREDICTION_MODEL_VERSION,
     rowsByModelVersion: Object.fromEntries(versions),
+    byModel: Object.fromEntries([...byModel.entries()].map(([v, p]) => [v, { ...calibrationStats(p), maeOfMean: mean(byModelMean.get(v) ?? []) }])),
+    paired: {
+      n: paired.n,
+      mae: Object.fromEntries([...paired.err.entries()].map(([v, e]) => [v, mean(e)])),
+      runningAccuracyBaselineMae: mean(paired.run),
+      answers: { n: ansPairY.length, auc: { [GBDT_MODEL_VERSION]: auc(ansGb, ansPairY), [PREDICTION_MODEL_VERSION]: auc(ansBl, ansPairY), runningAccuracy: auc(ansPairRun, ansPairY) } },
+    },
     rows: rows.length,
     scored: overall.length,
     pending,

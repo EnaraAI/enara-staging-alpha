@@ -9,6 +9,7 @@ const db = vi.hoisted(() => ({
   mastery: [] as Record<string, unknown>[],
   assignment: null as Record<string, unknown> | null,
   version: null as Record<string, unknown> | null,
+  versions: [] as Record<string, unknown>[],
   attempts: [] as Record<string, unknown>[],
   calib: [] as Record<string, unknown>[],
   links: null as Record<string, unknown>[] | null,
@@ -26,7 +27,7 @@ vi.mock('../src/models/KtLedger', () => ({ KtMasteryState: { find: () => chain((
 vi.mock('../src/models/LearningObjective', () => ({ LearningObjective: { find: () => chain(() => db.objectives) } }));
 vi.mock('../src/models/StudentObjectiveMastery', () => ({ StudentObjectiveMastery: { find: () => chain(() => db.mastery) } }));
 vi.mock('../src/models/Assignment', () => ({ Assignment: { findOne: () => chain(() => db.assignment) } }));
-vi.mock('../src/models/Assessment', () => ({ AssessmentVersion: { findOne: () => chain(() => db.version) }, Assessment: {} }));
+vi.mock('../src/models/Assessment', () => ({ AssessmentVersion: { findOne: () => chain(() => db.version), find: () => chain(() => db.versions) }, Assessment: {} }));
 vi.mock('../src/models/AssessmentAttempt', () => ({ AssessmentAttempt: { find: () => chain(() => db.attempts) } }));
 vi.mock('../src/models/PredictionCalibration', () => ({
   PredictionCalibration: {
@@ -74,6 +75,7 @@ beforeEach(() => {
   ];
   db.version = { assessmentId: 'as1', version: 1, questions };
   db.assignment = { id: 'asg1', assessmentId: 'as1', assessmentVersion: 1, title: 'Unit test', classId: 'c1', opensAt: day(-1), dueAt: day(3), state: 'published' };
+  db.versions = [];
   db.attempts = [];
   db.calib = [];
   db.links = null;
@@ -99,10 +101,13 @@ describe('teacher view', () => {
     const [s1, s2] = r.students;
     const p1 = s1.prediction as { predicted: number; low: number; high: number; warning: string };
     const p2 = s2.prediction as { predicted: number; low: number; high: number; warning: string };
-    expect(p1.predicted).toBeGreaterThan(85);
-    // A at 0.35 on 6 of 14 points; B (no evidence) takes the class mean, which here is s1's 0.95, on the other 8.
-    expect(p2.predicted).toBeLessThan(80);
-    expect(p2.predicted).toBeLessThan(p1.predicted - 15);
+    // Every unit has a skill: the boosted trees (pred-gbdt-v1) predict; the point is the median of the draws.
+    expect(r.modelVersion).toBe('pred-gbdt-v1');
+    expect(r).not.toHaveProperty('fallbackReason');
+    expect(p1.predicted).toBeGreaterThan(70);
+    expect(p2.predicted).toBeLessThan(50);
+    expect(p2.predicted).toBeLessThan(p1.predicted - 25);
+    expect((p1 as unknown as { median: number }).median).toBe(p1.predicted);
     expect(p2.warning).not.toBe('on_track');
     for (const p of [p1, p2]) { expect(p.low).toBeLessThanOrEqual(p.predicted); expect(p.high).toBeGreaterThanOrEqual(p.predicted); }
     // s2's B level is the class mean with the widest range
@@ -110,10 +115,25 @@ describe('teacher view', () => {
     expect(b2.source).toBe('class_mean');
     const b1 = s1.skills.find((k) => k.objectiveId === 'B')!;
     expect(b2.high - b2.low).toBeGreaterThan(1.5 * (b1.high - b1.low));
-    expect(s2.weakSkills[0].code).toBe('M6.1');
+    // points expected to be lost, largest first (B carries 8 of the 14 points)
+    expect(s2.weakSkills.map((w) => w.code).sort()).toEqual(['M6.1', 'M6.2']);
+    expect(s2.weakSkills[0].pointsLost).toBeGreaterThanOrEqual(s2.weakSkills[1].pointsLost);
     expect(r.outcomeLinks).toBe('none');
     expect(s1.outcomes).toEqual([]);
     expect(r.summary).toMatchObject({ learners: 2, predicted: 2, onTrack: p1.warning === 'on_track' ? 1 : 0 });
+  });
+
+  it('falls back to the blend when a scored unit has no linked skill (predicted = the mean of the draws)', async () => {
+    db.attempts = history();
+    (db.version as { questions: Record<string, unknown>[] }).questions.push({ id: 'free', type: 'true-false' });
+    const r = await classPrediction(cls, students, { now: NOW });
+    expect(r.modelVersion).toBe('pred-blend-v2');
+    expect(r.fallbackReason).toBe('unit_without_skill');
+    const [s1, s2] = r.students;
+    const p1 = s1.prediction as { predicted: number; mean: number };
+    expect(p1.predicted).toBe(p1.mean);
+    expect(p1.predicted).toBeGreaterThan(85); // the blend reads s1's KT levels (0.97, 0.95) and 19 of 20 right
+    expect((s2.prediction as { predicted: number }).predicted).toBeLessThan(p1.predicted - 15);
   });
 
   it("question accuracy: a question most of the school missed is predicted lower for the same learner", async () => {
@@ -132,6 +152,52 @@ describe('teacher view', () => {
     expect(it('qa0').pKt).toBeCloseTo(it('qa1').pKt!, 6); // same skill: same KT term
     expect(it('qa2').qa).toBeCloseTo(row.globalAcc, 3); // no history: g
     expect(row.running).toBeGreaterThan(0.85); // s1: 19 of 20 right, prior 2 toward g
+  });
+
+  it('pred-gbdt-v1 row: features as defined, the learner\'s own earlier answers left out, skills and topics from history', async () => {
+    const g0 = 0.6429568023864521;
+    const L = (p: number) => Math.log(p / (1 - p));
+    // s1's earlier attempt on another assessment (version 2): old0-old9 test skill A, old10-old19 skill B (subject math, so both
+    // share the topic). s1 also sat as1 before (qa0 right); 4 other learners got qa0 wrong.
+    db.versions = [{ assessmentId: 'old', version: 2, questions: Array.from({ length: 20 }, (_, i) => ({ id: `old${i}`, objectiveIds: [i < 10 ? 'A' : 'B'] })) }];
+    db.objectives = db.objectives.map((o) => ({ ...o, curriculumId: 'cur' }));
+    db.attempts = [
+      { ...history()[0], assessmentId: 'old', assessmentVersion: 2, institutionId: 'sch' },
+      { id: 'own', studentId: 's1', status: 'submitted', gradingStatus: 'released', score: 100, submittedAt: day(-3), assessmentId: 'as1', answers: [{ questionId: 'qa0', isCorrect: true }] },
+      ...Array.from({ length: 4 }, (_, i) => ({ id: `o${i}`, studentId: `x${i}`, status: 'submitted', gradingStatus: 'released', score: 0, submittedAt: day(-2), answers: [{ questionId: 'qa0', isCorrect: false }] })),
+    ];
+    const questions = (db.version as { questions: never[] }).questions;
+    expect(await freezePredictionSafely({ attemptId: 'fg', studentId: 's1', institutionId: 'sch', assessmentId: 'as1', questions, startedAt: NOW })).toBe(true);
+    const row = db.calib[0] as {
+      modelVersion: string; predicted: number; median: number; mean: number; rangeSigma: number; fallbackReason?: string;
+      alt: { modelVersion: string; predicted: number }; features: { answers: number; streak: number; g0: number };
+      items: { key: string; q: number; qBlend: number; x: number[] }[];
+    };
+    expect(row.modelVersion).toBe('pred-gbdt-v1');
+    expect(row.fallbackReason).toBeUndefined();
+    expect(row.predicted).toBe(row.median);
+    expect(typeof row.mean).toBe('number');
+    expect(row.rangeSigma).toBe(0.5); // the shipped file has no rangeShift yet: the named default
+    expect(row.alt.modelVersion).toBe('pred-blend-v2');
+    // mock reads return every row for any filter, so the history holds all six attempts; s1's own: 'h1' (20 answers) and 'own' (1)
+    expect(row.features.g0).toBeCloseTo(g0, 4);
+    const x = row.items.find((i) => i.key === 'qa0')!.x;
+    expect(x).toHaveLength(15);
+    // question accuracy over OTHER learners: 4 wrong (s1's own right answer left out)
+    expect(x[1]).toBeCloseTo(L((0 + 5 * g0) / (4 + 5)), 3);
+    expect(x[2]).toBeCloseTo(Math.log1p(4), 3);
+    // skill A from the old version's question map: 10 answers, old0 wrong (qa0 on as1 has no version row here: skills unknown)
+    expect(x[6]).toBeCloseTo(Math.log1p(10), 3);
+    expect(x[5]).toBeCloseTo(L((9 + 2 * g0) / 12), 3);
+    // topic = the curriculum subject (sa-moe math): A and B answers, 19 of 20
+    expect(x[8]).toBeCloseTo(Math.log1p(20), 3);
+    expect(x[7]).toBeCloseTo(L((19 + 2 * g0) / 22), 3);
+    // live KT: P(L) 0.97 decayed 1 day toward L0 0.2 (half-life 30 days), slip 0.1, guess 1/4 (four options)
+    const pL = 0.2 + 0.77 * 2 ** (-1 / 30);
+    expect(x[0]).toBeCloseTo(L(pL * 0.9 + (1 - pL) * 0.25), 3);
+    const qb = row.items.find((i) => i.key === 'qb0')!.x;
+    expect(qb[6]).toBeCloseTo(Math.log1p(10), 3); // skill B
+    expect(qb[2]).toBe(0); // nobody answered qb0
   });
 
   it('rolls skills up to outcomes when the outcome map has active links (flagged ones ignored)', async () => {
@@ -182,7 +248,14 @@ describe('calibration', () => {
     const g = (10 + 20 * 0.64) / (10 + 20);
     expect(rep.overall.runningAccuracyBaselineN).toBe(1);
     expect(rep.overall.runningAccuracyBaselineMae).toBeCloseTo(100 - 100 * g, 2);
-    expect(rep.rowsByModelVersion).toEqual({ 'pred-blend-v2': 1 });
+    expect(rep.rowsByModelVersion).toEqual({ 'pred-gbdt-v1': 1 });
+    expect(rep.modelVersion).toBe('pred-gbdt-v1');
+    // both models on the same row, and the running-accuracy baseline beside them
+    expect(Object.keys(rep.byModel).sort()).toEqual(['pred-blend-v2', 'pred-gbdt-v1']);
+    expect(rep.byModel['pred-gbdt-v1'].mae).toBeCloseTo(100 - row.predicted, 3);
+    expect(rep.paired.n).toBe(1);
+    expect(rep.paired.runningAccuracyBaselineMae).toBeCloseTo(100 - 100 * g, 2);
+    expect(rep.paired.answers.n).toBe(6);
     expect(rep.answers.n).toBe(6); // the six 1-point multiple-choice units
     expect(rep.answers.auc).toBeNull(); // all right: one class only
     expect(rep.overall.mae).toBeCloseTo(100 - row.predicted, 3);
