@@ -243,3 +243,15 @@ E2E: scenario 88 (`e2e/tests/88-self-evolve-capture.spec.ts`).
   kept on the criterion (`rawPoints`), and labels learn from the raw level.
 - No school has 50 labels yet, so no table is active and no mark changes today. E2E: scenario 88 (job runs, table stays off).
 - Retraining Mishkat on the labels (GPU, about $2-6 a round) is a separate step and waits for Mohamed's yes with the amount.
+
+## Step 4, repeated mistakes put to work (switch mistakePatterns)
+
+- Results: each question's most chosen wrong option in this school (`commonWrong`), shown under "Question difficulty".
+- Remedial and reinforcement plans (Saudi pack): the draft prompt lists each missed skill's common mistakes (the school's errors to
+  work on) and says when the same mistake is common in other schools too; the template draft opens with an activity on the most
+  common one (`services/selfEvolve/mistakeView.ts`).
+- Practice sets (`services/selfEvolve/practiceSets.ts`, `POST /self-evolve/practice-sets`): for the top repeated mistakes with no
+  set yet, the question generator and judge write about 5 items aimed at the mistake, tagged with it (`error_codes`), waiting for a
+  teacher in the Question bank. Paid: a dry run (list and estimate, about $0.10 an item) unless `capUsd` is given; never nightly.
+  Not run yet: waits for Mohamed's yes with the amount.
+- Still to do: the tutor's errors-to-work-on review does not pick these items yet.

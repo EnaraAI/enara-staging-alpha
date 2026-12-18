@@ -629,7 +629,7 @@ export interface AssessmentAttemptsReport {
       explanation: string;
     }>;
   }>;
-  questions: Array<{ questionId: string; text: string; topic?: string; answered: number; correct: number; correctRate: number | null; difficulty?: QuestionDifficulty }>;
+  questions: Array<{ questionId: string; text: string; topic?: string; answered: number; correct: number; correctRate: number | null; difficulty?: QuestionDifficulty; commonWrong?: { option: string; learners: number; share: number | null } }>;
 }
 
 /** Measured difficulty of a question (self-evolving loop 2, switch itemCalibration): from this school's answers, or every school's for a shared question. */

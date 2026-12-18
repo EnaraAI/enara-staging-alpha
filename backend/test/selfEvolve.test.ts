@@ -5,6 +5,9 @@ import { calibrate, difficultyView, discriminations, fitRasch, itemFlags, MEASUR
 import { buildLabel, modelGraded } from '../src/services/selfEvolve/mishkatLabels';
 import { groupPatterns, MIN_LEARNERS, MIN_SCHOOLS, type Hit } from '../src/services/selfEvolve/mistakePatterns';
 import { sessionEvents, type Msg } from '../src/services/selfEvolve/explainEvents';
+import { mistakeLines, mistakeText } from '../src/services/selfEvolve/mistakeView';
+import { domainOf } from '../src/services/selfEvolve/practiceSets';
+import { templatePlan } from '../src/saudi/analysis/plans';
 import { applyTables, CALIB_MIN, evaluateTable, fitTable, type Pair } from '../src/services/selfEvolve/mishkatCalibration';
 
 // Self-evolving ENARA, step 1 data capture (docs/tutor/SELF_EVOLVING_PLAN.md): the pure parts.
@@ -257,5 +260,34 @@ describe('Mishkat per-school calibration', () => {
       after: { points: 2 }, stage: 'review', ids: { studentId: 's', attemptId: 'a', assessmentId: 'x', teacherId: 't' }, question: {}, now: new Date(),
     });
     expect(l.model[0].points).toBe(1);
+  });
+});
+
+describe('repeated mistakes put to work', () => {
+  it('plain words for the shared categories; a school label or the code otherwise', () => {
+    expect(mistakeText('procedural_error', 'ar')).toBe('خطأ في خطوات الحل');
+    expect(mistakeText('article_omitted', 'en', 'leaves out "a"/"the"')).toBe('leaves out "a"/"the"');
+    expect(mistakeText('article_omitted', 'en')).toBe('article omitted');
+  });
+  it('the plan prompt names each skill\'s common mistakes, and says when other schools share it', () => {
+    const m = new Map([['o1', [{ code: 'procedural_error', text: 'خطأ في خطوات الحل', learners: 7, open: 5, alsoOtherSchools: true, schools: 4 }]]]);
+    const lines = mistakeLines([{ objectiveId: 'o1', title: 'جمع الكسور' }, { objectiveId: 'o2', title: 'الضرب' }], m);
+    expect(lines[0]).toContain('الأخطاء الشائعة');
+    expect(lines[1]).toBe('- جمع الكسور: خطأ في خطوات الحل (7 طالبًا، وهو خطأ شائع في مدارس أخرى أيضًا)');
+    expect(lines).toHaveLength(3);
+    expect(mistakeLines([{ objectiveId: 'o2', title: 'x' }], m)).toEqual([]);
+  });
+  it('the template remedial plan opens with an activity on the most common mistake; enrichment does not', () => {
+    const common = [{ code: 'calculation_error', text: 'خطأ في الحساب', learners: 6, open: 6, alsoOtherSchools: false }];
+    expect(templatePlan('remedial', 'الرياضيات', [{ title: 'القسمة', mastery: 40 }], common).activities[0].title).toBe('معالجة الخطأ الشائع: خطأ في الحساب');
+    expect(templatePlan('enrichment', 'الرياضيات', [{ title: 'القسمة', mastery: 90 }], common).activities[0].title).not.toContain('الخطأ الشائع');
+    expect(templatePlan('remedial', 'الرياضيات', [{ title: 'القسمة', mastery: 40 }]).activities[0].title).not.toContain('الخطأ الشائع');
+  });
+  it('practice sets: the generator domain from the objective\'s subject, or none', () => {
+    expect(domainOf('math')).toBe('math');
+    expect(domainOf('english', 'cefr')).toBe('language');
+    expect(domainOf('physics')).toBe('science');
+    expect(domainOf(undefined, 'sa-history')).toBe('humanities');
+    expect(domainOf('art')).toBeNull();
   });
 });

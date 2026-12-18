@@ -5,7 +5,9 @@ import { enaraApi, login, maintenance } from '../lib/enara';
 // A learner answers a three-question multiple-choice quiz (one wrong). After the nightly job (run now through the maintenance route):
 //   - the assessment's results give each question its measured difficulty: with one answer it is "not measured yet" (30 needed),
 //     no level and no flags;
-//   - the wrong option is counted as a mistake pattern for this school (by its place, never its text).
+//   - the wrong option is counted as a mistake pattern for this school (by its place, never its text), and the results show it
+//     as the question's most common wrong answer;
+//   - practice sets for repeated mistakes are a dry run without a cost cap.
 const STUDENT = 'LT-S-A12';
 const CLASS = 'LT-C-ENG-7B';
 const RUN = Date.now() % 100000;
@@ -47,11 +49,21 @@ test.describe.serial('89 · question difficulty: measured per question after the
     }
     expect(report.questions.find((q: { questionId: string }) => q.questionId === 'q2').difficulty.pValue).toBe(0);
     expect(report.questions.find((q: { questionId: string }) => q.questionId === 'q1').difficulty.pValue).toBe(1);
+    // The most chosen wrong option (this school), with its own text: only for the question answered wrong.
+    expect(report.questions.find((q: { questionId: string }) => q.questionId === 'q2').commonWrong).toEqual({ option: '13', learners: 1, share: 1 });
+    expect(report.questions.find((q: { questionId: string }) => q.questionId === 'q1').commonWrong).toBeUndefined();
   });
 
   test('the wrong option is counted for this school (counts only)', async () => {
     const r = await maintenance('GET', '/self-evolve/report?institutionId=LT-SCHOOL-A');
     expect(r.mistakePatterns.schoolRows).toBeGreaterThanOrEqual(1);
     expect(JSON.stringify(r)).not.toContain(STUDENT);
+  });
+
+  test('practice sets: without a cost cap it is a dry run (a list and an estimate; no model is called)', async () => {
+    const r = await maintenance('POST', '/self-evolve/practice-sets', {});
+    expect(r).toMatchObject({ dryRun: true, made: [], stoppedAtCap: false });
+    expect(Array.isArray(r.planned)).toBe(true);
+    await expect(maintenance('POST', '/self-evolve/practice-sets', { capUsd: 500 })).rejects.toThrow(/400/);
   });
 });

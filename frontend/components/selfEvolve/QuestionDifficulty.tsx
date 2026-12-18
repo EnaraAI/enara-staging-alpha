@@ -1,8 +1,9 @@
 import React from 'react';
 import type { QuestionDifficulty } from '../../services/apiService';
 
-// Self-evolving loop 2 (switch itemCalibration; docs/tutor/SELF_EVOLVING_PLAN.md §2): how hard each question turned out to be, measured
-// from answers (this school's, or every school's for a shared question), with plain notes for the ones worth a second look.
+// Self-evolving loops 2 and 4 (switches itemCalibration, mistakePatterns; docs/tutor/SELF_EVOLVING_PLAN.md): how hard each question turned
+// out to be, measured from answers (this school's, or every school's for a shared question), plain notes for the ones worth a second look,
+// and the wrong answer students chose most.
 
 const LEVEL: Record<string, string> = { easy: 'Easy', medium: 'Medium', hard: 'Hard' };
 const TAG: Record<string, string> = { easier: 'easier than tagged', harder: 'harder than tagged', as_tagged: 'as tagged' };
@@ -23,8 +24,9 @@ export const DifficultyLine: React.FC<{ d: QuestionDifficulty }> = ({ d }) => (
 );
 
 /** The "Question difficulty" section of an assessment's results. Renders nothing when no question has a measured value or count. */
-export const QuestionDifficultyList: React.FC<{ questions: { questionId: string; text: string; difficulty?: QuestionDifficulty }[] }> = ({ questions }) => {
-  const rows = questions.filter((q) => q.difficulty);
+type CommonWrong = { option: string; learners: number; share: number | null };
+export const QuestionDifficultyList: React.FC<{ questions: { questionId: string; text: string; difficulty?: QuestionDifficulty; commonWrong?: CommonWrong }[] }> = ({ questions }) => {
+  const rows = questions.filter((q) => q.difficulty || q.commonWrong);
   if (!rows.length) return null;
   return (
     <div className="space-y-3 mt-8" data-testid="question-difficulty">
@@ -34,7 +36,12 @@ export const QuestionDifficultyList: React.FC<{ questions: { questionId: string;
         {rows.map((q, i) => (
           <li key={q.questionId} className="px-4 py-3 text-sm" data-testid="question-difficulty-row" data-question={q.questionId}>
             <p className="font-medium text-slate-900 line-clamp-2" dir="auto">{i + 1}. {q.text}</p>
-            <p className="text-xs text-slate-600 mt-1"><DifficultyLine d={q.difficulty!} /></p>
+            {q.difficulty && <p className="text-xs text-slate-600 mt-1"><DifficultyLine d={q.difficulty} /></p>}
+            {q.commonWrong && (
+              <p className="text-xs text-slate-600 mt-1" data-testid="common-wrong">
+                Most common wrong answer: <bdi className="font-semibold">{q.commonWrong.option}</bdi> ({q.commonWrong.learners} student{q.commonWrong.learners === 1 ? '' : 's'}{q.commonWrong.share !== null ? `, ${Math.round(q.commonWrong.share * 100)}% of those who answered` : ''})
+              </p>
+            )}
           </li>
         ))}
       </ul>
