@@ -26,8 +26,12 @@ export interface IPredictionCalibration {
   high: number;
   expected: number;
   maxPoints: number;
-  /** Each scored unit (question or rubric criterion): its points, q at the point levels and its skills. */
-  items: { key: string; questionId: string; criterionId?: string; pts: number; q: number; skills: string[] }[];
+  /** The learner's running right rate and the school's overall right rate g used by the blend (pred-blend-v2 on; older rows lack them). */
+  running?: number;
+  globalAcc?: number;
+  /** Each scored unit (question or rubric criterion): its points, q at the point levels, its skills, and (pred-blend-v2 on) the
+   * question right rate qa and P_KT (none for a unit with no skill) that went into q. */
+  items: { key: string; questionId: string; criterionId?: string; pts: number; q: number; qa?: number; pKt?: number; skills: string[] }[];
   /** Each skill's level used, and its items' predicted sub-score (percent) with the 80% range. */
   skills: { skillId: string; p: number; low: number; high: number; n: number; source: string; maxPoints: number; predicted: number; subLow: number; subHigh: number }[];
 }
@@ -51,7 +55,9 @@ const schema = new Schema<IPredictionCalibration>(
     high: { type: Number, required: true },
     expected: { type: Number, required: true },
     maxPoints: { type: Number, required: true },
-    items: { type: [{ key: String, questionId: String, criterionId: String, pts: Number, q: Number, skills: [String], _id: false }], default: [] },
+    running: Number,
+    globalAcc: Number,
+    items: { type: [{ key: String, questionId: String, criterionId: String, pts: Number, q: Number, qa: Number, pKt: Number, skills: [String], _id: false }], default: [] },
     skills: { type: [{ skillId: String, p: Number, low: Number, high: Number, n: Number, source: String, maxPoints: Number, predicted: Number, subLow: Number, subHigh: Number, _id: false }], default: [] },
   },
   { collection: 'prediction_calibration', versionKey: false, timestamps: { createdAt: true, updatedAt: false } },

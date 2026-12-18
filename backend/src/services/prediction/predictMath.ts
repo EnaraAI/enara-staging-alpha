@@ -5,16 +5,22 @@
 //   p_s(t) = l0 + (p - l0) * 2^(-(t - last)/H)                         KT's own forget step (kt/engine.ts forget)
 //   range:  p_s(t) ~ Beta(p * m, (1 - p) * m),  m = 2 + min(n, 20)      n = evidence count; 80% range = 10th-90th percentile
 // Outcome level (plan §1): M_O = sum_s w_Os * p_s(t), weights normalised to 1; range from the same skill draws.
-// Item (plan §2, option a: alpha = 0, beta = 1):
-//   theta_i = mean over the item's skills of logit(p_s)
-//   q_i     = G_i + (1 - G_i) * sigmoid(beta * theta_i + alpha - b_i),  b_i = 0.75 * (d_i - 3)   (d_i = author difficulty 1-5, default 3)
-//   No slip term: with b_i = 0 a skill at P = 0.99 gives q = 0.99, so a strong learner can be predicted at 99 (no ceiling).
-// Next assessment (plan §2): M seeded draws; each draw takes one p_s per skill (shared by all its items), then each item's points
-//   (Bernoulli for 1 point, Binomial(round(pts), q) scaled to pts otherwise). Prediction = mean percent; 80% range = 10th-90th
-//   percentile of the draws.
+// Item: the Eedi blend (docs/tutor/EEDI_SIM_REPORT.md, "KT fitted + difficulty": AUC 0.784 and quiz MAE 21.2 points against the
+//   running-accuracy baseline's 0.718 and 22.1), the model the owner's condition was checked on:
+//   P_KT_i  = mean over the item's skills of  P(L)(1 - S) + (1 - P(L)) G      (G = the skill's G, else the format's guess; G <= 1 - S)
+//   qa_i    = the question's right rate in this school on this assessment's earlier released attempts, (right + 5 g) / (n + 5)
+//   run     = the learner's right rate over their earlier answers, (right + 2 g) / (n + 2)     (g = the overall right rate)
+//   q_i     = sigmoid(w0 + wKt logit(P_KT_i) + wQ logit(qa_i) + wRun logit(run)),  every p clipped to [0.01, 0.99] before logit
+//   An item with no linked skill drops the KT term (wKt = 0, same w0, wQ, wRun). The old author-difficulty term b_i is gone: the
+//   question's right rate replaces it.
+// Next assessment (plan §2): M seeded draws; each draw takes one p_s per skill (shared by all its items), which feeds every item's
+//   KT term, then each item's points (Bernoulli for 1 point, Binomial(round(pts), q) scaled to pts otherwise). Prediction = mean
+//   percent; 80% range = 10th-90th percentile of the draws.
 // Calibration (plan §5): MAE = mean |actual - predicted|, bias = mean (actual - predicted), coverage = share of actuals inside [low, high].
 
-export const PREDICTION_MODEL_VERSION = 'pred-a-v1';
+import { KT_DEFAULTS } from '../kt/params';
+
+export const PREDICTION_MODEL_VERSION = 'pred-blend-v2';
 export const DEFAULT_DRAWS = 2000;
 export const DEFAULT_TARGET = 90;
 /** Evidence count at which a skill's Beta stops getting narrower (plan §1: m = 2 + min(n, 20)). */
@@ -25,6 +31,56 @@ const P_MAX = 0.999;
 const clamp = (v: number, lo: number, hi: number) => (v < lo ? lo : v > hi ? hi : v);
 export const logit = (p: number) => { const x = clamp(p, P_MIN, P_MAX); return Math.log(x / (1 - x)); };
 export const sigmoid = (x: number) => 1 / (1 + Math.exp(-x));
+
+// ------------------------------------------------------------------------------------------------ the Eedi blend
+
+/** The blend's weights, priors and clip. Values from docs/tutor/EEDI_SIM_REPORT.md (logistic regression on 3,000,026 Eedi training
+ * answers; question accuracy smoothed with prior weight 5, running accuracy with prior weight 2). Tests may pass their own. */
+export interface BlendParams {
+  w0: number;
+  wKt: number;
+  wQ: number;
+  wRun: number;
+  /** Prior weight of the question's right rate (toward the overall right rate g). */
+  qPrior: number;
+  /** Prior weight of the learner's running right rate (toward g). */
+  runPrior: number;
+  pMin: number;
+  pMax: number;
+}
+export const BLEND: Readonly<BlendParams> = Object.freeze({ w0: -0.72, wKt: 0.44, wQ: 0.93, wRun: 0.71, qPrior: 5, runPrior: 2, pMin: 0.01, pMax: 0.99 });
+/** The overall right rate g when a school has no released answers yet: Eedi's share right (64%, EEDI_SIM_REPORT.md), so a cold
+ * start sits where the blend was fitted. */
+export const COLD_GLOBAL_ACCURACY = 0.64;
+/** A school's overall right rate is pulled toward COLD_GLOBAL_ACCURACY with this weight (in answers). Not from Eedi: it only steadies
+ * a school with a handful of answers. */
+export const GLOBAL_PRIOR_WEIGHT = 20;
+
+/** logit after clipping p to [pMin, pMax] (0.01-0.99 for the blend). */
+export const clipLogit = (p: number, b: Pick<BlendParams, 'pMin' | 'pMax'> = BLEND) => {
+  const x = clamp(Number.isFinite(p) ? p : 0.5, b.pMin, b.pMax);
+  return Math.log(x / (1 - x));
+};
+
+/** A right rate smoothed toward a prior: (right + weight * prior) / (n + weight). n = 0 gives the prior. */
+export const smoothedRate = (right: number, n: number, prior: number, weight: number) => {
+  const nn = Math.max(0, n || 0);
+  return nn + weight > 0 ? (Math.max(0, right || 0) + weight * prior) / (nn + weight) : prior;
+};
+
+/** KT's answer model: P(right) = P(L)(1 - S) + (1 - P(L)) G, with G capped at 1 - S (as ktService does). */
+export function ktCorrect(pL: number, G: number, S: number = KT_DEFAULTS.S): number {
+  const s = clamp(Number.isFinite(S) ? S : KT_DEFAULTS.S, 0, 0.99);
+  const g = Math.min(clamp(Number.isFinite(G) ? G : 0, 0, 0.99), 1 - s);
+  const p = clamp(pL, 0, 1);
+  return p * (1 - s) + (1 - p) * g;
+}
+
+/** The blended P(right): sigmoid(w0 + wKt logit(pKt) + wQ logit(qa) + wRun logit(run)). pKt null (no linked skill) drops that term. */
+export function blendP(pKt: number | null, qa: number, run: number, b: BlendParams = BLEND): number {
+  const kt = pKt === null ? 0 : b.wKt * clipLogit(pKt, b);
+  return sigmoid(b.w0 + kt + b.wQ * clipLogit(qa, b) + b.wRun * clipLogit(run, b));
+}
 
 // ------------------------------------------------------------------------------------------------ random numbers (seeded)
 
@@ -150,6 +206,10 @@ export interface SkillLevel {
   m: number;
   n: number;
   source: SkillSource;
+  /** The skill's own KT slip (LearningObjective.kt.S, bounded); missing = KT_DEFAULTS.S. */
+  S?: number;
+  /** The skill's own KT guess, which overrides the item format's guess (as ktService does); missing = the format's. */
+  G?: number;
 }
 
 export interface SkillRange extends SkillLevel {
@@ -191,19 +251,12 @@ export const levelNoEvidence = (p: number, source: 'class_mean' | 'prior'): Skil
 
 // ------------------------------------------------------------------------------------------------ items and the score
 
-/** b_i from the author's difficulty (1 easy .. 5 hard): 0.75 * (d - 3); missing = 3 (b = 0). */
-export const difficultyB = (d?: number | null) => (typeof d === 'number' && d >= 1 && d <= 5 ? 0.75 * (d - 3) : 0);
-
-/** P(right) for one item: q = G + (1 - G) * sigmoid(beta * theta + alpha - b). */
-export function itemQ(theta: number, G: number, b: number, alpha = 0, beta = 1): number {
-  const g = clamp(G, 0, 0.99);
-  return g + (1 - g) * sigmoid(beta * theta + alpha - b);
-}
-
-/** theta for an item: the mean logit of its skills' levels. */
-export function thetaOf(ps: number[]): number {
-  if (!ps.length) return 0;
-  return ps.reduce((a, p) => a + logit(p), 0) / ps.length;
+/** P_KT for an item: the mean over its skills of KT's answer model at each skill's level p (the point level or one draw). */
+export function itemKt(ps: number[], levels: (SkillLevel | undefined)[], formatG: number): number {
+  if (!ps.length) return NaN;
+  let sum = 0;
+  for (let i = 0; i < ps.length; i += 1) sum += ktCorrect(ps[i], levels[i]?.G ?? formatG, levels[i]?.S ?? KT_DEFAULTS.S);
+  return sum / ps.length;
 }
 
 /** One scored unit: a question, or one rubric criterion of a question (its own points and skills). */
@@ -212,17 +265,20 @@ export interface PredItem {
   questionId: string;
   criterionId?: string;
   pts: number;
-  /** Skill ids; empty = no linked skill (uses the learner's item rate, skill id ITEM_RATE). */
+  /** Skill ids; empty = no linked skill (no KT term; grouped under the pseudo-skill ITEM_RATE). */
   skills: string[];
+  /** The item format's guess (KT's guessFor). */
   G: number;
-  b: number;
+  /** The question's smoothed right rate in this school (qa_i); missing = the overall right rate g given to predictScore. */
+  qa?: number;
 }
 
-/** The pseudo-skill that stands for "no linked skill": the learner's smoothed right rate on past released items. */
+/** The pseudo-skill that stands for "no linked skill", and the key of the learner's running right rate in a levels map. */
 export const ITEM_RATE = '__item_rate__';
 
-/** Smoothed right rate: (right + 1) / (n + 2), as a level with m = 2 + min(n, 20). */
-export const itemRateLevel = (right: number, n: number): SkillLevel => ({ p: (right + 1) / (n + 2), m: strengthOf(n), n, source: 'item_rate' });
+/** The learner's running right rate, (right + runPrior g) / (n + runPrior), as a level (m = 2 + min(n, 20), for the record only). */
+export const runningLevel = (right: number, n: number, g: number = COLD_GLOBAL_ACCURACY, b: Pick<BlendParams, 'runPrior'> = BLEND): SkillLevel =>
+  ({ p: smoothedRate(right, n, g, b.runPrior), m: strengthOf(n), n, source: 'item_rate' });
 
 export interface ScoreRange {
   /** Expected percent at the point levels (no draws): 100 * sum pts * q / sum pts. */
@@ -237,6 +293,11 @@ export interface ScoreRange {
   shareAtTarget: number;
   /** Each item's q at the point levels. */
   itemQ: Record<string, number>;
+  /** Each item's P_KT at the point levels (null: no linked skill, no KT term). */
+  itemKt: Record<string, number | null>;
+  /** The question right rate used for each item, and the learner's running right rate. */
+  itemQa: Record<string, number>;
+  running: number;
   /** Per skill: its items' sub-score (percent of their points), point estimate and 80% range. */
   skillScores: { skillId: string; maxPoints: number; predicted: number; low: number; high: number }[];
   /** Points expected to be lost per skill, sum over its items of pts * (1 - q) (split evenly over an item's skills). */
@@ -269,42 +330,66 @@ export function drawSkills(levels: Map<string, SkillLevel>, M: number, rng: Rng)
 
 const skillsOfItem = (it: PredItem) => (it.skills.length ? it.skills : [ITEM_RATE]);
 
+export interface PredictOpts {
+  draws?: number;
+  seed?: number;
+  target?: number;
+  coverage?: number;
+  /** The overall right rate g: an item's qa when it has none, and the running rate when levels has no ITEM_RATE. */
+  globalAcc?: number;
+  blend?: BlendParams;
+}
+
 /**
- * The next-assessment score and its range (plan §2). levels must hold every skill the items name (and ITEM_RATE when an item has
- * none); a missing skill falls back to a wide prior at 0.5.
+ * The next-assessment score and its range (plan §2, items by the Eedi blend). levels holds the skills the items name (a missing one
+ * falls back to a wide prior at 0.5) and, under ITEM_RATE, the learner's running right rate (missing = g).
  */
-export function predictScore(items: PredItem[], levels: Map<string, SkillLevel>, opts: { draws?: number; seed?: number; target?: number; coverage?: number } = {}): ScoreRange {
+export function predictScore(items: PredItem[], levels: Map<string, SkillLevel>, opts: PredictOpts = {}): ScoreRange {
   const M = Math.max(1, Math.floor(opts.draws ?? DEFAULT_DRAWS));
   const target = opts.target ?? DEFAULT_TARGET;
   const tail = (1 - (opts.coverage ?? 0.8)) / 2;
+  const bp = opts.blend ?? BLEND;
+  const g = opts.globalAcc ?? COLD_GLOBAL_ACCURACY;
+  const running = levels.get(ITEM_RATE)?.p ?? g;
   const rng = seededRng(opts.seed ?? 1);
+  // KT skills (drawn); ITEM_RATE only groups the items with no skill and is never drawn.
   const used = new Map<string, SkillLevel>();
-  for (const it of items) for (const s of skillsOfItem(it)) used.set(s, levels.get(s) ?? { p: 0.5, m: 2, n: 0, source: 'prior' });
+  for (const it of items) for (const s of it.skills) used.set(s, levels.get(s) ?? { p: 0.5, m: 2, n: 0, source: 'prior' });
   const maxPoints = items.reduce((a, it) => a + Math.max(0, it.pts), 0);
+  const qaOf = (it: PredItem) => (typeof it.qa === 'number' && Number.isFinite(it.qa) ? it.qa : g);
   const qPoint: Record<string, number> = {};
+  const ktPoint: Record<string, number | null> = {};
+  const qaPoint: Record<string, number> = {};
   const expectedLost: Record<string, number> = {};
   let expectedPts = 0;
   for (const it of items) {
     const ss = skillsOfItem(it);
-    const q = itemQ(thetaOf(ss.map((s) => used.get(s)!.p)), it.G, it.b);
+    const lv = it.skills.map((s) => used.get(s)!);
+    const pKt = it.skills.length ? itemKt(lv.map((l) => l.p), lv, it.G) : null;
+    const q = blendP(pKt, qaOf(it), running, bp);
     qPoint[it.key] = q;
+    ktPoint[it.key] = pKt;
+    qaPoint[it.key] = qaOf(it);
     expectedPts += it.pts * q;
     for (const s of ss) expectedLost[s] = (expectedLost[s] ?? 0) + (it.pts * (1 - q)) / ss.length;
   }
   if (!(maxPoints > 0)) {
-    return { expected: 0, predicted: 0, low: 0, high: 0, maxPoints: 0, draws: 0, shareAtTarget: 0, itemQ: qPoint, skillScores: [], expectedLost };
+    return { expected: 0, predicted: 0, low: 0, high: 0, maxPoints: 0, draws: 0, shareAtTarget: 0, itemQ: qPoint, itemKt: ktPoint, itemQa: qaPoint, running, skillScores: [], expectedLost };
   }
   const draws = drawSkills(used, M, rng);
-  const skillIds = [...used.keys()].sort();
-  const skillMax = new Map(skillIds.map((s) => [s, 0]));
+  const groupIds = [...new Set(items.flatMap(skillsOfItem))].sort();
+  const skillMax = new Map(groupIds.map((s) => [s, 0]));
   for (const it of items) for (const s of skillsOfItem(it)) skillMax.set(s, skillMax.get(s)! + it.pts);
   const totals = new Float64Array(M);
-  const perSkill = new Map(skillIds.map((s) => [s, new Float64Array(M)]));
+  const perSkill = new Map(groupIds.map((s) => [s, new Float64Array(M)]));
+  const itemLv = items.map((it) => it.skills.map((s) => used.get(s)!));
+  const itemDraws = items.map((it) => it.skills.map((s) => draws.get(s)!));
   for (let m = 0; m < M; m += 1) {
     let total = 0;
-    for (const it of items) {
-      const ss = skillsOfItem(it);
-      const q = itemQ(thetaOf(ss.map((s) => draws.get(s)![m])), it.G, it.b);
+    for (let x = 0; x < items.length; x += 1) {
+      const it = items[x];
+      const pKt = it.skills.length ? itemKt(itemDraws[x].map((d) => d[m]), itemLv[x], it.G) : null;
+      const q = blendP(pKt, qaOf(it), running, bp);
       let got: number;
       if (it.pts <= 1) got = rng() < q ? it.pts : 0;
       else {
@@ -314,14 +399,14 @@ export function predictScore(items: PredItem[], levels: Map<string, SkillLevel>,
         got = (it.pts * s) / k;
       }
       total += got;
-      for (const s of ss) perSkill.get(s)![m] += got;
+      for (const s of skillsOfItem(it)) perSkill.get(s)![m] += got;
     }
     totals[m] = (100 * total) / maxPoints;
   }
   const sorted = Float64Array.from(totals).sort();
   const mean = totals.reduce((a, x) => a + x, 0) / M;
   const shareAtTarget = totals.reduce((a, x) => a + (x >= target ? 1 : 0), 0) / M;
-  const skillScores = skillIds.map((s) => {
+  const skillScores = groupIds.map((s) => {
     const max = skillMax.get(s)!;
     const arr = Float64Array.from(perSkill.get(s)!, (x) => (max > 0 ? (100 * x) / max : 0)).sort();
     return { skillId: s, maxPoints: max, predicted: round1(arr.reduce((a, x) => a + x, 0) / M), low: round1(percentile(arr, tail)), high: round1(percentile(arr, 1 - tail)) };
@@ -335,6 +420,9 @@ export function predictScore(items: PredItem[], levels: Map<string, SkillLevel>,
     draws: M,
     shareAtTarget: Math.round(shareAtTarget * 1000) / 1000,
     itemQ: qPoint,
+    itemKt: ktPoint,
+    itemQa: qaPoint,
+    running,
     skillScores,
     expectedLost,
   };
@@ -392,4 +480,21 @@ export function calibrationStats(pairs: CalibrationPair[]): CalibrationStats {
     bias: r3(ok.reduce((a, x) => a + (x.actual - x.predicted), 0) / n),
     coverage: r3(ok.reduce((a, x) => a + (x.actual >= x.low && x.actual <= x.high ? 1 : 0), 0) / n),
   };
+}
+
+/** AUC (rank form, ties counted half) of predictions p against 0/1 outcomes y; null when one class is missing. */
+export function auc(p: number[], y: number[]): number | null {
+  const idx = p.map((_, i) => i).filter((i) => Number.isFinite(p[i]) && (y[i] === 0 || y[i] === 1)).sort((a, b) => p[a] - p[b]);
+  const pos = idx.filter((i) => y[i] === 1).length;
+  const neg = idx.length - pos;
+  if (!pos || !neg) return null;
+  let rankSum = 0;
+  for (let i = 0; i < idx.length;) {
+    let j = i;
+    while (j + 1 < idx.length && p[idx[j + 1]] === p[idx[i]]) j += 1;
+    const avgRank = (i + j) / 2 + 1;
+    for (let k = i; k <= j; k += 1) if (y[idx[k]] === 1) rankSum += avgRank;
+    i = j + 1;
+  }
+  return Math.round(((rankSum - (pos * (pos + 1)) / 2) / (pos * neg)) * 1000) / 1000;
 }

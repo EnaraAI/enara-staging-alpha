@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { engineV2 } from '../src/services/engineV2';
 import {
-  betaCdf, betaQuantile, calibrationStats, decayTo, difficultyB, earlyWarning, ITEM_RATE, itemQ, itemRateLevel, levelFromKt,
-  levelNoEvidence, normaliseWeights, outcomeLevel, percentile, predictScore, sampleBeta, seededRng, skillRange, strengthOf, thetaOf,
-  type PredItem, type SkillLevel,
+  auc, betaCdf, betaQuantile, BLEND, blendP, calibrationStats, clipLogit, COLD_GLOBAL_ACCURACY, decayTo, earlyWarning, ITEM_RATE, itemKt,
+  ktCorrect, levelFromKt, levelNoEvidence, normaliseWeights, outcomeLevel, percentile, predictScore, runningLevel, sampleBeta, seededRng,
+  skillRange, smoothedRate, strengthOf, type PredItem, type SkillLevel,
 } from '../src/services/prediction/predictMath';
 import { candidateKeys, ckKeyOf, joinLinks, normaliseText, textHashOf } from '../src/services/prediction/outcomeKeys';
 import { actualOf, itemsFromQuestions, freezePredictionSafely } from '../src/services/prediction/predictionService';
@@ -14,7 +14,10 @@ const prev = process.env.ENARA_ENGINE_V2;
 afterEach(() => { process.env.ENARA_ENGINE_V2 = prev; });
 
 const lv = (p: number, n: number): SkillLevel => ({ p, m: strengthOf(n), n, source: 'kt' });
-const item = (key: string, skills: string[], pts = 1, G = 0.02, b = 0): PredItem => ({ key, questionId: key, pts, skills, G, b });
+const lv0 = (p: number) => lv(p, 20);
+const item = (key: string, skills: string[], pts = 1, G = 0.02, qa?: number): PredItem => ({ key, questionId: key, pts, skills, G, ...(qa !== undefined ? { qa } : {}) });
+const L = (p: number) => Math.log(p / (1 - p));
+const sig = (x: number) => 1 / (1 + Math.exp(-x));
 
 describe('switch', () => {
   it('prediction is named-only: off by default and never turned on by "all"', () => {
@@ -69,52 +72,85 @@ describe('skill level and range', () => {
   });
 });
 
-describe('P(correct) for an item', () => {
-  it('q = G + (1 - G) sigmoid(theta - b), with b = 0.75 (d - 3)', () => {
-    expect(difficultyB(1)).toBe(-1.5);
-    expect(difficultyB(5)).toBe(1.5);
-    expect(difficultyB(undefined)).toBe(0);
-    // b = 0: q = G + (1 - G) p (KT's answer model without slip)
-    expect(itemQ(thetaOf([0.6]), 0.25, 0)).toBeCloseTo(0.25 + 0.75 * 0.6, 10);
-    // harder item, lower chance; easier, higher
-    expect(itemQ(0, 0.02, difficultyB(5))).toBeLessThan(itemQ(0, 0.02, 0));
-    expect(itemQ(0, 0.02, difficultyB(1))).toBeGreaterThan(itemQ(0, 0.02, 0));
+describe('P(correct) for an item: the Eedi blend', () => {
+  it('uses the weights and priors from EEDI_SIM_REPORT.md', () => {
+    expect(BLEND).toMatchObject({ w0: -0.72, wKt: 0.44, wQ: 0.93, wRun: 0.71, qPrior: 5, runPrior: 2, pMin: 0.01, pMax: 0.99 });
   });
-  it('theta is the mean logit of the item skills', () => {
-    expect(thetaOf([0.5, 0.5])).toBeCloseTo(0, 10);
-    expect(thetaOf([0.8])).toBeCloseTo(Math.log(4), 10);
+  it('P_KT = P(L)(1 - S) + (1 - P(L)) G, G capped at 1 - S, mean over the skills', () => {
+    expect(ktCorrect(0.6, 0.25, 0.1)).toBeCloseTo(0.6 * 0.9 + 0.4 * 0.25, 12);
+    expect(ktCorrect(0, 0.95, 0.1)).toBeCloseTo(0.9, 12); // guess capped at 1 - S
+    expect(ktCorrect(1, 0.25)).toBeCloseTo(0.9, 12); // default slip 0.1
+    const lv: SkillLevel[] = [{ ...lv0(0.8), S: 0.05 }, { ...lv0(0.4), G: 0.3 }];
+    expect(itemKt([0.8, 0.4], lv, 0.25)).toBeCloseTo((0.8 * 0.95 + 0.2 * 0.25 + 0.4 * 0.9 + 0.6 * 0.3) / 2, 12);
   });
-  it('has no ceiling: a strong skill gives q near 1', () => {
-    expect(itemQ(thetaOf([0.99]), 0.02, 0)).toBeGreaterThan(0.98);
+  it('logit(q) = w0 + wKt logit(P_KT) + wQ logit(qa) + wRun logit(run)', () => {
+    expect(blendP(0.8, 0.7, 0.6)).toBeCloseTo(sig(-0.72 + 0.44 * L(0.8) + 0.93 * L(0.7) + 0.71 * L(0.6)), 12);
+    // overridable weights
+    expect(blendP(0.8, 0.7, 0.6, { ...BLEND, w0: 0, wKt: 1, wQ: 0, wRun: 0 })).toBeCloseTo(0.8, 12);
+  });
+  it('clips every probability to [0.01, 0.99] before the logit', () => {
+    expect(clipLogit(0)).toBeCloseTo(L(0.01), 12);
+    expect(clipLogit(1)).toBeCloseTo(L(0.99), 12);
+    expect(clipLogit(0.5)).toBe(0);
+    expect(blendP(1, 1, 1)).toBeCloseTo(sig(-0.72 + (0.44 + 0.93 + 0.71) * L(0.99)), 12);
+    expect(blendP(0, 0, 0)).toBeCloseTo(sig(-0.72 + (0.44 + 0.93 + 0.71) * L(0.01)), 12);
+  });
+  it('an item with no skill drops the KT term and keeps w0, wQ, wRun', () => {
+    expect(blendP(null, 0.7, 0.6)).toBeCloseTo(sig(-0.72 + 0.93 * L(0.7) + 0.71 * L(0.6)), 12);
+  });
+  it('smoothed rates: question prior 5, running prior 2, both toward g; no data gives g', () => {
+    expect(smoothedRate(8, 10, 0.6, 5)).toBeCloseTo((8 + 3) / 15, 12);
+    expect(smoothedRate(0, 0, 0.6, 5)).toBe(0.6);
+    expect(runningLevel(9, 10, 0.6).p).toBeCloseTo((9 + 1.2) / 12, 12);
+    expect(runningLevel(0, 0).p).toBe(COLD_GLOBAL_ACCURACY);
+    expect(runningLevel(9, 10).m).toBe(12);
+  });
+  it('a stronger skill, an easier question or a stronger running record each raise q', () => {
+    expect(blendP(0.9, 0.6, 0.6)).toBeGreaterThan(blendP(0.5, 0.6, 0.6));
+    expect(blendP(0.7, 0.9, 0.6)).toBeGreaterThan(blendP(0.7, 0.4, 0.6));
+    expect(blendP(0.7, 0.6, 0.9)).toBeGreaterThan(blendP(0.7, 0.6, 0.4));
   });
 });
 
 describe('next-assessment score and its 80% range', () => {
-  const items = Array.from({ length: 20 }, (_, i) => item(`q${i}`, [i % 2 ? 'A' : 'B'], 1, 0.25));
-  it('a strong learner is predicted near the top, a weak one far below, no ceiling', () => {
-    const strong = predictScore(items, new Map([['A', lv(0.98, 20)], ['B', lv(0.97, 20)]]), { seed: 1 });
-    const weak = predictScore(items, new Map([['A', lv(0.3, 20)], ['B', lv(0.35, 20)]]), { seed: 1 });
-    expect(strong.predicted).toBeGreaterThan(93);
-    expect(strong.high).toBeGreaterThanOrEqual(99);
-    expect(weak.predicted).toBeLessThan(65);
-    expect(weak.predicted).toBeGreaterThan(40);
+  const items = Array.from({ length: 20 }, (_, i) => item(`q${i}`, [i % 2 ? 'A' : 'B'], 1, 0.25, 0.7));
+  const run = (p: number) => runningLevel(Math.round(p * 50), 50, p);
+  it('a strong learner is predicted near the top, a weak one far below', () => {
+    const strong = predictScore(items, new Map([['A', lv(0.98, 20)], ['B', lv(0.97, 20)], [ITEM_RATE, run(0.95)]]), { seed: 1 });
+    const weak = predictScore(items, new Map([['A', lv(0.3, 20)], ['B', lv(0.35, 20)], [ITEM_RATE, run(0.35)]]), { seed: 1 });
+    expect(strong.predicted).toBeGreaterThan(90);
+    expect(strong.high).toBeGreaterThanOrEqual(95);
+    expect(weak.predicted).toBeLessThan(60);
+    expect(weak.predicted).toBeGreaterThan(25);
     for (const r of [strong, weak]) { expect(r.low).toBeLessThanOrEqual(r.predicted); expect(r.high).toBeGreaterThanOrEqual(r.predicted); }
   });
-  it('the simulated mean agrees with the expected score at the point levels', () => {
-    const r = predictScore(items, new Map([['A', lv(0.7, 20)], ['B', lv(0.6, 20)]]), { seed: 3, draws: 4000 });
-    expect(Math.abs(r.predicted - r.expected)).toBeLessThan(3);
-    // expected = 100 * mean(q)
-    const qA = 0.25 + 0.75 * 0.7;
-    const qB = 0.25 + 0.75 * 0.6;
+  it('the expected score is 100 * mean of the blended q at the point levels; the simulated mean agrees', () => {
+    const r = predictScore(items, new Map([['A', lv(0.7, 20)], ['B', lv(0.6, 20)], [ITEM_RATE, run(0.65)]]), { seed: 3, draws: 4000 });
+    const runP = run(0.65).p;
+    const qA = blendP(ktCorrect(0.7, 0.25), 0.7, runP);
+    const qB = blendP(ktCorrect(0.6, 0.25), 0.7, runP);
+    expect(r.itemQ.q1).toBeCloseTo(qA, 12);
+    expect(r.itemQ.q0).toBeCloseTo(qB, 12);
+    expect(r.itemKt.q1).toBeCloseTo(ktCorrect(0.7, 0.25), 12);
+    expect(r.itemQa.q1).toBe(0.7);
+    expect(r.running).toBeCloseTo(runP, 12);
     expect(r.expected).toBeCloseTo(100 * (qA + qB) / 2, 0);
+    expect(Math.abs(r.predicted - r.expected)).toBeLessThan(3);
   });
-  it('less evidence gives a wider range', () => {
-    const few = predictScore(items, new Map([['A', lv(0.7, 0)], ['B', lv(0.7, 0)]]), { seed: 2 });
-    const many = predictScore(items, new Map([['A', lv(0.7, 20)], ['B', lv(0.7, 20)]]), { seed: 2 });
+  it('an item without qa uses g; levels without ITEM_RATE use g as the running rate', () => {
+    const r = predictScore([item('x', ['A'], 1, 0.25)], new Map([['A', lv(0.7, 20)]]), { seed: 1, globalAcc: 0.55 });
+    expect(r.running).toBe(0.55);
+    expect(r.itemQa.x).toBe(0.55);
+    expect(r.itemQ.x).toBeCloseTo(blendP(ktCorrect(0.7, 0.25), 0.55, 0.55), 12);
+    expect(predictScore([item('x', ['A'])], new Map([['A', lv(0.7, 20)]])).running).toBe(COLD_GLOBAL_ACCURACY);
+  });
+  it('the skill draws feed the KT term: less evidence gives a wider range', () => {
+    const few = predictScore(items, new Map([['A', lv(0.7, 0)], ['B', lv(0.7, 0)], [ITEM_RATE, run(0.65)]]), { seed: 2 });
+    const many = predictScore(items, new Map([['A', lv(0.7, 20)], ['B', lv(0.7, 20)], [ITEM_RATE, run(0.65)]]), { seed: 2 });
     expect(few.high - few.low).toBeGreaterThan(many.high - many.low);
   });
   it('is deterministic for a seed', () => {
-    const levels = new Map([['A', lv(0.7, 5)], ['B', lv(0.6, 5)]]);
+    const levels = new Map([['A', lv(0.7, 5)], ['B', lv(0.6, 5)], [ITEM_RATE, run(0.6)]]);
     expect(predictScore(items, levels, { seed: 9 })).toEqual(predictScore(items, levels, { seed: 9 }));
   });
   it('weights multi-point items, gives per-skill sub-scores and points expected lost', () => {
@@ -126,10 +162,17 @@ describe('next-assessment score and its 80% range', () => {
     expect(r.expectedLost.A).toBeCloseTo(4 * (1 - r.itemQ.a), 10);
     expect(r.expectedLost.B).toBeCloseTo(1 - r.itemQ.b, 10);
   });
-  it('items with no skill use the learner item rate', () => {
-    const r = predictScore([item('x', [])], new Map([[ITEM_RATE, itemRateLevel(9, 10)]]), { seed: 5 });
-    expect(r.itemQ.x).toBeCloseTo(0.02 + 0.98 * (10 / 12), 6);
+  it('items with no skill: no KT term, grouped under ITEM_RATE, range from the answers alone', () => {
+    const r = predictScore([item('x', [], 1, 0.02, 0.6)], new Map([[ITEM_RATE, runningLevel(9, 10, 0.6)]]), { seed: 5 });
+    expect(r.itemKt.x).toBeNull();
+    expect(r.itemQ.x).toBeCloseTo(blendP(null, 0.6, (9 + 1.2) / 12), 12);
     expect(r.skillScores.map((s) => s.skillId)).toEqual([ITEM_RATE]);
+    // 10 such items, no skill draws: the 80% range is the binomial spread around 10 q
+    const ten = Array.from({ length: 10 }, (_, i) => item(`n${i}`, [], 1, 0.02, 0.6));
+    const t = predictScore(ten, new Map([[ITEM_RATE, runningLevel(9, 10, 0.6)]]), { seed: 6, draws: 4000 });
+    expect(t.predicted).toBeCloseTo(100 * r.itemQ.x, -1);
+    expect(t.low).toBeLessThan(t.predicted);
+    expect(t.high).toBeGreaterThan(t.predicted);
   });
   it('the early-warning flag reads the range against the target', () => {
     expect(earlyWarning({ predicted: 95, high: 99 })).toBe('on_track');
@@ -164,6 +207,13 @@ describe('calibration bookkeeping', () => {
     expect(s.coverage).toBeCloseTo(3 / 4, 6);
     expect(calibrationStats([])).toEqual({ n: 0, mae: null, bias: null, coverage: null });
   });
+  it('AUC by ranks, ties half, null with one class', () => {
+    expect(auc([0.1, 0.2, 0.8, 0.9], [0, 0, 1, 1])).toBe(1);
+    expect(auc([0.9, 0.8, 0.2, 0.1], [0, 0, 1, 1])).toBe(0);
+    expect(auc([0.5, 0.5], [0, 1])).toBe(0.5);
+    expect(auc([0.1, 0.4, 0.35, 0.8], [0, 0, 1, 1])).toBe(0.75);
+    expect(auc([0.1, 0.2], [1, 1])).toBeNull();
+  });
   it('percentile interpolates', () => {
     expect(percentile([0, 10, 20, 30, 40], 0.1)).toBeCloseTo(4, 10);
     expect(percentile([0, 10, 20, 30, 40], 0.9)).toBeCloseTo(36, 10);
@@ -196,7 +246,8 @@ describe('items from an assessment', () => {
       { id: 'z', type: 'open-response', objectiveIds: ['B'] },
     ] as never);
     expect(items.map((i) => i.key)).toEqual(['m', 't', 'o#c1', 'o#c2']);
-    expect(items[0]).toMatchObject({ pts: 1, G: 0.25, b: 0.75, skills: ['A'] });
+    expect(items[0]).toMatchObject({ pts: 1, G: 0.25, skills: ['A'] });
+    expect(items[0]).not.toHaveProperty('b'); // the difficulty term is gone: the question's right rate replaces it
     expect(items[1]).toMatchObject({ pts: 2, G: 0.5, skills: [] });
     expect(items[2]).toMatchObject({ pts: 3, G: 0.02, skills: ['C'] });
     expect(items[3]).toMatchObject({ pts: 2, skills: ['B'] });

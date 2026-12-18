@@ -172,19 +172,35 @@ Rollback at any step: switch off the named switch. Teaching and the bandit go ba
 
 ## What is built (Dec 18, 2026, branch `claude/tutor-lms-prediction`, switch `prediction`, lms-test only)
 
-Option (a) only: KT aggregated directly, alpha = 0, beta = 1, b_i from author difficulty. No training, no AI calls, no spending.
+Option (a): KT aggregated directly, with the item chance from the Eedi blend (below). No training, no AI calls, no spending.
 The tutor and what students see do not change. Switch off = every route answers 409 and nothing is frozen.
+
+**Item chance = the Eedi blend (model `pred-blend-v2`, replaces section 2's q_i).** Mohamed's condition: prediction goes live only if
+it beats each learner's running accuracy. The offline Eedi check (`docs/tutor/EEDI_SIM_REPORT.md`) found this blend wins
+(AUC 0.784 vs 0.718, quiz MAE 21.2 vs 22.1 points, 80% range coverage 84%), so the live prediction now uses the same formula:
+- logit(q_i) = -0.72 + 0.44 logit(P_KT) + 0.93 logit(qa_i) + 0.71 logit(run), every p clipped to [0.01, 0.99] first.
+- P_KT = mean over the item's skills of P(L)(1 - S) + (1 - P(L)) G: P(L) decayed as before, S the skill's slip (default 0.1), G the
+  skill's guess if set, else the format's (capped at 1 - S). An item with no skill drops this term (same other weights).
+- qa_i = the question's (or rubric criterion's) right rate on this assessment's earlier released attempts in the same school,
+  (right + 5 g) / (n + 5). One read of at most 2,000 attempts, newest first; no history = g.
+- run = the learner's right rate on their last 10 released attempts, (right + 2 g) / (n + 2); no answers = g.
+- g = the school's right rate on its last 1,000 released attempts, pulled toward 0.64 (Eedi's share right) with weight 20.
+- The author-difficulty term b_i is removed: the question's right rate replaces it.
+- 80% range: the same 2,000 seeded draws; each draw's per-skill level feeds every item's KT term, then each item's points.
+- Weights and priors are named constants in `predictMath.ts` (`BLEND`), overridable in tests. Not yet checked on ENARA data: the
+  Eedi weights were fitted with Eedi-fitted KT settings, while live KT uses ENARA's settings. The calibration report shows whether
+  the blend beats the running-accuracy baseline on real released results.
 
 | Step | Status |
 |---|---|
 | 1. Mapping report per school | Not built |
-| 2. Pure predictor module | **Built**: `backend/src/services/prediction/predictMath.ts` (skill range, item q_i, 2,000-draw score and 80% range, outcome roll-up, early warning, MAE/coverage), unit tests in `backend/test/prediction.test.ts` |
-| 3. Shadow logging | **Built**, frozen at submit instead of at release: after the attempt is claimed and before its answers become KT evidence (both submit paths), the levels decayed to the attempt's start; one append-only row per attempt in `prediction_calibration`, erased with the learner |
-| 4. Evaluation report | **Built**: maintenance `GET /prediction/report?institutionId=`: MAE, bias, 80%-range coverage overall, per assessment and per skill (each skill's items as a sub-score), and the last-3-scores baseline. The actual score is read from the released attempt when the report runs. Per-outcome calibration bins: not built |
+| 2. Pure predictor module | **Built**: `backend/src/services/prediction/predictMath.ts` (skill range, item q_i by the Eedi blend, 2,000-draw score and 80% range, outcome roll-up, early warning, MAE/coverage/AUC), unit tests in `backend/test/prediction.test.ts` |
+| 3. Shadow logging | **Built**, frozen at submit instead of at release: after the attempt is claimed and before its answers become KT evidence (both submit paths), the levels decayed to the attempt's start; one append-only row per attempt in `prediction_calibration` (each unit's q, qa and P_KT, the learner's running rate and the school's g), erased with the learner |
+| 4. Evaluation report | **Built**: maintenance `GET /prediction/report?institutionId=&modelVersion=`: MAE, bias, 80%-range coverage overall, per assessment and per skill (each skill's items as a sub-score), and two baselines on the same rows: the last-3-scores MAE and the running-accuracy MAE and bias (the Eedi check's best baseline). Per answer (1-point right/wrong units): AUC of the frozen q against the running rate. Row counts per model version. The actual score is read from the released attempt when the report runs. Per-outcome calibration bins: not built |
 | 5. Outcome layer | Read only: outcome levels use the outcome map's `objective_outcome_links` (separate PR), read by collection name; missing or empty = no roll-up. Weights = the link's weight, normalised per outcome. No teacher screen here |
 | 6. Option (b) per school | Not built (needs data and fitting) |
 | 7. Teacher early-warning view | **Built** (read-only): `GET /api/learning/classes/:classId/predictions` (class-insights guard and school switches) and a "Predicted scores" panel on the Class insights page. No notifications. Tutor focus on weak outcomes: not built |
-| 8. Bandit uses the shared p_hat | Not built (`itemQ` in predictMath.ts is the function to share) |
+| 8. Bandit uses the shared p_hat | Not built (`blendP` in predictMath.ts is the function to share) |
 | 9. More schools | Not built |
 
 Differences from the plan, kept small on purpose:

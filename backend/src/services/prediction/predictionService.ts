@@ -1,7 +1,10 @@
 // Prediction, database side (docs/tutor/PREDICTION_PLAN.md option (a), switch `prediction`, lms-test only). Reads only, except the
 // append-only calibration rows. No AI, no model training, no notifications: nothing here changes the tutor or what students see.
 //   levelsFor           skill levels per learner: KT state (decayed), else the mastery record, else the class mean / L0 (wide)
-//   itemsFromQuestions  an assessment's scored units: each question, or each rubric criterion, with points, skills, guess, difficulty
+//   itemsFromQuestions  an assessment's scored units: each question, or each rubric criterion, with points, skills, format guess
+//   questionAccuracy    the Eedi blend's question term: each unit's right rate in this school on this assessment's earlier released
+//                       attempts (capped scan), smoothed toward the school's overall right rate g
+//   itemRates           the blend's running term: each learner's smoothed right rate over their earlier released answers
 //   outcomeLinksFor     the outcome map's links (collection objective_outcome_links, read by name; missing or empty = no rollup)
 //   freezePredictionSafely  at submit: the prediction from the state before this attempt, stored next to the attempt for calibration
 //   classPrediction     the teacher view: per learner, per-skill and per-outcome level, the next assessment's score and range, warning
@@ -18,19 +21,23 @@ import { LearningObjective } from '../../models/LearningObjective';
 import { StudentObjectiveMastery } from '../../models/StudentObjectiveMastery';
 import { PredictionCalibration } from '../../models/PredictionCalibration';
 import { ITEM_FORMAT_SEED } from '../../data/kt/itemFormats';
-import { guessFor, KT_DEFAULTS } from '../kt/params';
+import { guessFor, KT_DEFAULTS, resolveParams } from '../kt/params';
 import { formatOfQuestion } from '../kt/evidenceInputs';
 import { ktMode } from '../kt/ktService';
 import { questionPoints } from '../assessmentVersions';
 import {
+  BLEND,
+  COLD_GLOBAL_ACCURACY,
   DEFAULT_TARGET,
+  GLOBAL_PRIOR_WEIGHT,
   ITEM_RATE,
   PREDICTION_MODEL_VERSION,
+  auc,
   calibrationStats,
-  difficultyB,
   earlyWarning,
-  itemRateLevel,
   levelFromKt,
+  runningLevel,
+  smoothedRate,
   levelNoEvidence,
   outcomeLevel,
   predictScore,
@@ -54,12 +61,11 @@ const FORMATS = new Map(ITEM_FORMAT_SEED.map((f) => [f.id, f]));
 
 /** An assessment's scored units. A rubric question gives one unit per criterion (its points and its own objectiveIds, else the
  * question's); any other question one unit worth questionPoints. Units worth 0 points are left out. */
-export function itemsFromQuestions(questions: Pick<IQuestion, 'id' | 'type' | 'options' | 'engine' | 'points' | 'rubric' | 'objectiveIds' | 'difficulty'>[]): PredItem[] {
+export function itemsFromQuestions(questions: Pick<IQuestion, 'id' | 'type' | 'options' | 'engine' | 'points' | 'rubric' | 'objectiveIds'>[]): PredItem[] {
   const out: PredItem[] = [];
   for (const q of questions ?? []) {
     const f = formatOfQuestion(q as never);
     const G = guessFor(FORMATS.get(f.format) ?? FORMATS.get('mcq'), f.options);
-    const b = difficultyB(q.difficulty);
     const qSkills = [...new Set((q.objectiveIds ?? []).filter(Boolean))];
     const criteria = q.rubric?.criteria ?? [];
     if ((q.type === 'open-response' || (q.type === 'engine' && criteria.length)) && criteria.length) {
@@ -67,12 +73,12 @@ export function itemsFromQuestions(questions: Pick<IQuestion, 'id' | 'type' | 'o
         const pts = Number(c.maxPoints) || 0;
         if (pts <= 0) continue;
         const cs = [...new Set((c.objectiveIds ?? []).filter(Boolean))];
-        out.push({ key: `${q.id}#${c.id}`, questionId: q.id, criterionId: c.id, pts, skills: cs.length ? cs : qSkills, G: FORMATS.get('free_response')!.defaultGuess, b });
+        out.push({ key: `${q.id}#${c.id}`, questionId: q.id, criterionId: c.id, pts, skills: cs.length ? cs : qSkills, G: FORMATS.get('free_response')!.defaultGuess });
       }
       continue;
     }
     const pts = questionPoints(q as never);
-    if (pts > 0) out.push({ key: q.id, questionId: q.id, pts, skills: qSkills, G, b });
+    if (pts > 0) out.push({ key: q.id, questionId: q.id, pts, skills: qSkills, G });
   }
   return out;
 }
@@ -108,12 +114,19 @@ export async function levelsFor(studentIds: string[], skillIds: string[], t: Dat
     }
   }
   const l0Of = new Map(objectives.map((o) => [o.id, typeof o.kt?.L0 === 'number' ? o.kt.L0 : KT_DEFAULTS.L0]));
+  // The skill's own slip, and its guess when set (it overrides the format's, as ktService does): the blend's KT term.
+  const ktOf = new Map(objectives.map((o) => {
+    const r = resolveParams(o.kt as never, { youngest: o.kt?.youngest === true });
+    return [o.id, { S: r.S, ...(typeof r.G === 'number' ? { G: r.G } : {}) }];
+  }));
   for (const k of skills) {
     const known = studentIds.map((s) => out.get(s)!.get(k)).filter((x): x is SkillLevel => Boolean(x));
     const mean = opts.classMean && known.length ? known.reduce((a, x) => a + x.p, 0) / known.length : null;
     for (const s of studentIds) {
       const m = out.get(s)!;
       if (!m.has(k)) m.set(k, mean !== null ? levelNoEvidence(mean, 'class_mean') : levelNoEvidence(l0Of.get(k) ?? KT_DEFAULTS.L0, 'prior'));
+      const kp = ktOf.get(k);
+      if (kp) m.set(k, { ...m.get(k)!, ...kp });
     }
   }
   return out;
@@ -122,19 +135,84 @@ export async function levelsFor(studentIds: string[], skillIds: string[], t: Dat
 const isReleased = (a: { status?: string; gradingStatus?: string; score?: number | null; anonymised?: boolean }) =>
   a.status === 'submitted' && !a.anonymised && (a.gradingStatus === 'released' || (!a.gradingStatus && typeof a.score === 'number'));
 
-/** The "no linked skill" level per learner: their smoothed right rate over the answers of their last 10 released attempts. */
-async function itemRates(studentIds: string[], before?: Date): Promise<Map<string, SkillLevel>> {
+/** An answer's share of its points: points / maxPoints when graded with points, else 1 for right and 0 for wrong. */
+export const answerFrac = (a: { points?: number | null; maxPoints?: number; isCorrect?: boolean }) =>
+  typeof a.points === 'number' && a.maxPoints ? Math.min(1, Math.max(0, a.points / a.maxPoints)) : a.isCorrect ? 1 : 0;
+
+/** Earlier released attempts read per learner for the running rate (each learner's last N). */
+export const RUNNING_ATTEMPTS = 10;
+/** The question-accuracy scan reads at most this many of the assessment's earlier submitted attempts in the school (newest first). */
+export const QACC_SCAN_CAP = 2000;
+/** The overall right rate g reads at most this many of the school's earlier submitted attempts (newest first). */
+export const GLOBAL_SCAN_CAP = 1000;
+
+/** The running right rate per learner (the blend's running term): their answers on their last RUNNING_ATTEMPTS released attempts
+ * before `before`, smoothed toward g with prior weight 2 (no answers = g). Stored under ITEM_RATE. */
+async function itemRates(studentIds: string[], before: Date | undefined, g: number): Promise<Map<string, SkillLevel>> {
   const rows = await AssessmentAttempt.find({ studentId: { $in: studentIds }, status: 'submitted', ...(before ? { submittedAt: { $lt: before } } : {}) })
-    .sort({ submittedAt: -1 }).limit(Math.min(5000, studentIds.length * 10)).select('studentId status gradingStatus score anonymised answers.isCorrect').lean();
+    .sort({ submittedAt: -1 }).limit(Math.min(5000, studentIds.length * RUNNING_ATTEMPTS))
+    .select('studentId status gradingStatus score anonymised answers.isCorrect answers.points answers.maxPoints').lean();
   const tally = new Map(studentIds.map((s) => [s, { right: 0, n: 0, attempts: 0 }]));
   for (const r of rows) {
     const t = tally.get(r.studentId);
-    if (!t || t.attempts >= 10 || !isReleased(r as never)) continue;
+    if (!t || t.attempts >= RUNNING_ATTEMPTS || !isReleased(r as never)) continue;
     t.attempts += 1;
-    for (const a of r.answers ?? []) { t.n += 1; if (a.isCorrect) t.right += 1; }
+    for (const a of r.answers ?? []) { t.n += 1; t.right += answerFrac(a); }
   }
-  return new Map([...tally.entries()].map(([s, t]) => [s, itemRateLevel(t.right, t.n)]));
+  return new Map([...tally.entries()].map(([s, t]) => [s, runningLevel(t.right, t.n, g)]));
 }
+
+type AnswerLean = { questionId: string; points?: number | null; maxPoints?: number; isCorrect?: boolean; criterionScores?: { criterionId: string; points: number }[] };
+
+/**
+ * The blend's question term (EEDI_SIM_REPORT.md). g = the school's overall right rate on its last GLOBAL_SCAN_CAP released attempts
+ * before `before` (any assessment), pulled toward COLD_GLOBAL_ACCURACY with weight GLOBAL_PRIOR_WEIGHT. Each unit's qa = its right
+ * rate on this assessment's last QACC_SCAN_CAP released attempts in the school before `before` (a rubric criterion: its criterion
+ * points over its maxPoints, else the question's), smoothed toward g with prior weight 5. No history = g. Two capped, indexed reads.
+ */
+export async function questionAccuracy(institutionId: string | undefined, assessmentId: string | undefined, items: PredItem[], before: Date): Promise<{ g: number; answers: number; qa: Map<string, number> }> {
+  const sel = 'status gradingStatus score anonymised answers.questionId answers.isCorrect answers.points answers.maxPoints';
+  const [school, own] = await Promise.all([
+    institutionId
+      ? AssessmentAttempt.find({ institutionId, status: 'submitted', submittedAt: { $lt: before } }).sort({ submittedAt: -1 }).limit(GLOBAL_SCAN_CAP).select(sel).lean()
+      : Promise.resolve([]),
+    assessmentId && items.length
+      ? AssessmentAttempt.find({ assessmentId, ...(institutionId ? { institutionId } : {}), status: 'submitted', submittedAt: { $lt: before } })
+        .sort({ submittedAt: -1 }).limit(QACC_SCAN_CAP).select(`${sel} answers.criterionScores`).lean()
+      : Promise.resolve([]),
+  ]);
+  const released = (rows: unknown[]) => (rows as { answers?: AnswerLean[] }[]).filter((r) => isReleased(r as never));
+  // Without a school, the assessment's own answers give g.
+  let right = 0;
+  let n = 0;
+  for (const r of released(institutionId ? school : own)) for (const a of r.answers ?? []) { n += 1; right += answerFrac(a); }
+  const g = smoothedRate(right, n, COLD_GLOBAL_ACCURACY, GLOBAL_PRIOR_WEIGHT);
+  const byQ = new Map<string, { right: number; n: number }>();
+  const byC = new Map<string, { pts: number; n: number }>();
+  for (const r of released(own)) {
+    for (const a of r.answers ?? []) {
+      const t = byQ.get(a.questionId) ?? { right: 0, n: 0 };
+      t.n += 1; t.right += answerFrac(a);
+      byQ.set(a.questionId, t);
+      for (const c of a.criterionScores ?? []) {
+        if (typeof c.points !== 'number') continue;
+        const k = `${a.questionId}#${c.criterionId}`;
+        const tc = byC.get(k) ?? { pts: 0, n: 0 };
+        tc.n += 1; tc.pts += c.points;
+        byC.set(k, tc);
+      }
+    }
+  }
+  const qa = new Map<string, number>();
+  for (const it of items) {
+    const c = it.criterionId ? byC.get(it.key) : undefined;
+    const t = c && it.pts > 0 ? { right: Math.min(c.n, Math.max(0, c.pts / it.pts)), n: c.n } : byQ.get(it.questionId);
+    qa.set(it.key, smoothedRate(t?.right ?? 0, t?.n ?? 0, g, BLEND.qPrior));
+  }
+  return { g, answers: n, qa };
+}
+
+const withQa = (items: PredItem[], qa: Map<string, number>): PredItem[] => items.map((i) => ({ ...i, qa: qa.get(i.key) }));
 
 // ------------------------------------------------------------------------------------------------ outcome links
 
@@ -187,9 +265,11 @@ export async function freezePredictionSafely(a: FreezeArgs): Promise<boolean> {
     if (!items.length) return false;
     const t = a.startedAt ? new Date(a.startedAt) : new Date();
     const skillIds = [...new Set(items.flatMap((i) => i.skills))];
-    const levels = (await levelsFor([a.studentId], skillIds, t)).get(a.studentId) ?? new Map<string, SkillLevel>();
-    if (items.some((i) => !i.skills.length)) levels.set(ITEM_RATE, (await itemRates([a.studentId], t)).get(a.studentId)!);
-    const r = predictScore(items, levels, { seed: seedOf(`${a.studentId}|${a.assessmentId}`) });
+    const [lvAll, acc] = await Promise.all([levelsFor([a.studentId], skillIds, t), questionAccuracy(a.institutionId, a.assessmentId, items, t)]);
+    const levels = lvAll.get(a.studentId) ?? new Map<string, SkillLevel>();
+    levels.set(ITEM_RATE, (await itemRates([a.studentId], t, acc.g)).get(a.studentId)!);
+    const scored = withQa(items, acc.qa);
+    const r = predictScore(scored, levels, { seed: seedOf(`${a.studentId}|${a.assessmentId}`), globalAcc: acc.g });
     const sub = new Map(r.skillScores.map((s) => [s.skillId, s]));
     await PredictionCalibration.create({
       id: `pred_${randomUUID().replace(/-/g, '')}`,
@@ -209,7 +289,12 @@ export async function freezePredictionSafely(a: FreezeArgs): Promise<boolean> {
       high: r.high,
       expected: r.expected,
       maxPoints: r.maxPoints,
-      items: items.map((i) => ({ key: i.key, questionId: i.questionId, ...(i.criterionId ? { criterionId: i.criterionId } : {}), pts: i.pts, q: r3(r.itemQ[i.key]), skills: i.skills.length ? i.skills : [ITEM_RATE] })),
+      running: r3(r.running),
+      globalAcc: r3(acc.g),
+      items: scored.map((i) => ({
+        key: i.key, questionId: i.questionId, ...(i.criterionId ? { criterionId: i.criterionId } : {}), pts: i.pts, q: r3(r.itemQ[i.key]),
+        qa: r3(r.itemQa[i.key]), ...(r.itemKt[i.key] !== null ? { pKt: r3(r.itemKt[i.key] as number) } : {}), skills: i.skills.length ? i.skills : [ITEM_RATE],
+      })),
       skills: [...levels.entries()].filter(([id]) => sub.has(id)).map(([id, l]) => {
         const rg = skillRange(l);
         const s = sub.get(id)!;
@@ -265,11 +350,13 @@ export async function classPrediction(cls: ClassLike, students: { id: string; na
   const skillIds = [...new Set([...objectives.map((o) => o.id), ...itemSkills])];
   const ids = students.map((s) => s.id);
   const t = pick && pick.which === 'upcoming' ? new Date(Math.max(+now, +new Date(pick.a.opensAt ?? now))) : now;
-  const [levels, links, rates] = await Promise.all([
+  const [levels, links, acc] = await Promise.all([
     levelsFor(ids, skillIds, t, { classMean: true }),
     outcomeLinksFor(objectives),
-    items.some((i) => !i.skills.length) ? itemRates(ids) : Promise.resolve(new Map<string, SkillLevel>()),
+    questionAccuracy(cls.institutionId, pick?.a.assessmentId, items, now),
   ]);
+  const rates = items.length ? await itemRates(ids, undefined, acc.g) : new Map<string, SkillLevel>();
+  const scored = withQa(items, acc.qa);
   const rows = students.map((s) => {
     const lv = new Map(levels.get(s.id) ?? []);
     if (rates.has(s.id)) lv.set(ITEM_RATE, rates.get(s.id)!);
@@ -285,7 +372,7 @@ export async function classPrediction(cls: ClassLike, students: { id: string; na
     let weakSkills: { objectiveId: string; code: string; pointsLost: number }[] = [];
     let weakOutcomes: { code: string; pointsLost: number }[] = [];
     if (items.length && (!eligible || eligible.has(s.id))) {
-      const r = predictScore(items, lv, { seed, target });
+      const r = predictScore(scored, lv, { seed, target, globalAcc: acc.g });
       prediction = { predicted: r.predicted, low: r.low, high: r.high, expected: r.expected, maxPoints: r.maxPoints, warning: earlyWarning(r, target) };
       weakSkills = Object.entries(r.expectedLost).filter(([k]) => k !== ITEM_RATE).sort((a, b) => b[1] - a[1]).slice(0, 3)
         .map(([k, v]) => ({ objectiveId: k, code: codeOf.get(k) ?? k, pointsLost: r1(v) }));
@@ -305,6 +392,7 @@ export async function classPrediction(cls: ClassLike, students: { id: string; na
     assessment: pick && version ? {
       assignmentId: pick.a.id, assessmentId: pick.a.assessmentId, title: pick.a.title, dueAt: pick.a.dueAt, which: pick.which,
       items: items.length, itemsWithoutSkill: items.filter((i) => !i.skills.length).length, maxPoints: items.reduce((a, i) => a + i.pts, 0),
+      schoolRightRate: r3(acc.g), schoolAnswers: acc.answers,
     } : null,
     outcomeLinks: links.available && links.byOutcome.size ? 'available' : 'none',
     summary: {
@@ -350,11 +438,15 @@ export function actualOf(items: { key: string; questionId: string; criterionId?:
   return { percent: max > 0 ? (100 * got) / max : null, perSkill };
 }
 
-/** MAE, bias and coverage overall, per assessment and per skill, plus the baseline (mean of the learner's last 3 released scores).
- * Counts and rates only: no learner ids. Rows whose attempt is not released yet are counted as pending. */
-export async function calibrationReport(opts: { institutionId?: string; limit?: number } = {}) {
+/** MAE, bias and coverage overall, per assessment and per skill, against two baselines on the same rows: the mean of the learner's
+ * last 3 released scores, and the learner's running right rate (the Eedi check's best baseline, EEDI_SIM_REPORT.md: the learner's
+ * answers on their last RUNNING_ATTEMPTS released attempts before this one, smoothed toward g with prior weight 2; predicted score =
+ * 100 * rate). Per answer on 1-point right/wrong units: AUC of the frozen q against the running rate. Counts and rates only: no
+ * learner ids. Rows whose attempt is not released yet are counted as pending. modelVersion picks one model's rows (default all). */
+export async function calibrationReport(opts: { institutionId?: string; limit?: number; modelVersion?: string } = {}) {
   const limit = Math.min(20000, Math.max(1, opts.limit ?? 5000));
-  const rows = await PredictionCalibration.find(opts.institutionId ? { institutionId: opts.institutionId } : {}).sort({ frozenAt: -1 }).limit(limit).lean();
+  const filter = { ...(opts.institutionId ? { institutionId: opts.institutionId } : {}), ...(opts.modelVersion ? { modelVersion: opts.modelVersion } : {}) };
+  const rows = await PredictionCalibration.find(filter).sort({ frozenAt: -1 }).limit(limit).lean();
   const attempts = rows.length
     ? await AssessmentAttempt.find({ id: { $in: rows.map((r) => r.attemptId) } })
       .select('id studentId status gradingStatus score anonymised submittedAt answers.questionId answers.points answers.maxPoints answers.isCorrect answers.criterionScores').lean() as unknown as AttemptLean[]
@@ -362,16 +454,30 @@ export async function calibrationReport(opts: { institutionId?: string; limit?: 
   const byId = new Map(attempts.map((a) => [a.id, a]));
   const students = [...new Set(rows.map((r) => r.studentId))];
   const history = students.length
-    ? await AssessmentAttempt.find({ studentId: { $in: students }, status: 'submitted' }).select('id studentId status gradingStatus score anonymised submittedAt').sort({ submittedAt: 1 }).limit(50000).lean() as unknown as AttemptLean[]
+    ? await AssessmentAttempt.find({ studentId: { $in: students }, status: 'submitted' })
+      .select('id studentId status gradingStatus score anonymised submittedAt answers.isCorrect answers.points answers.maxPoints').sort({ submittedAt: 1 }).limit(50000).lean() as unknown as AttemptLean[]
     : [];
   const histOf = new Map<string, AttemptLean[]>();
-  for (const h of history) if (isReleased(h as never)) histOf.set(h.studentId, [...(histOf.get(h.studentId) ?? []), h]);
+  let hRight = 0;
+  let hN = 0;
+  for (const h of history) {
+    if (!isReleased(h as never)) continue;
+    histOf.set(h.studentId, [...(histOf.get(h.studentId) ?? []), h]);
+    for (const x of h.answers ?? []) { hN += 1; hRight += answerFrac(x); }
+  }
+  const g = smoothedRate(hRight, hN, COLD_GLOBAL_ACCURACY, GLOBAL_PRIOR_WEIGHT);
   const overall: CalibrationPair[] = [];
   const baseline: { err: number }[] = [];
+  const runBase: { err: number; signed: number }[] = [];
+  const ansModel: number[] = [];
+  const ansRun: number[] = [];
+  const ansY: number[] = [];
   const perAssessment = new Map<string, CalibrationPair[]>();
   const perSkill = new Map<string, CalibrationPair[]>();
+  const versions = new Map<string, number>();
   let pending = 0;
   for (const r of rows) {
+    versions.set(r.modelVersion, (versions.get(r.modelVersion) ?? 0) + 1);
     const a = byId.get(r.attemptId);
     if (!a || !isReleased(a as never)) { pending += 1; continue; }
     const act = actualOf(r.items, a);
@@ -384,16 +490,37 @@ export async function calibrationReport(opts: { institutionId?: string; limit?: 
       if (!got || !(got.max > 0)) continue;
       perSkill.set(s.skillId, [...(perSkill.get(s.skillId) ?? []), { predicted: s.predicted, low: s.subLow, high: s.subHigh, actual: (100 * got.got) / got.max }]);
     }
-    const prev = (histOf.get(r.studentId) ?? []).filter((h) => h.id !== a.id && h.submittedAt && a.submittedAt && +new Date(h.submittedAt) < +new Date(a.submittedAt) && typeof h.score === 'number').slice(-3);
+    const earlier = (histOf.get(r.studentId) ?? []).filter((h) => h.id !== a.id && h.submittedAt && a.submittedAt && +new Date(h.submittedAt) < +new Date(a.submittedAt));
+    const prev = earlier.filter((h) => typeof h.score === 'number').slice(-3);
     if (prev.length) baseline.push({ err: Math.abs(act.percent - prev.reduce((x, h) => x + (h.score as number), 0) / prev.length) });
+    let right = 0;
+    let n = 0;
+    for (const h of earlier.slice(-RUNNING_ATTEMPTS)) for (const x of h.answers ?? []) { n += 1; right += answerFrac(x); }
+    const run = smoothedRate(right, n, g, BLEND.runPrior);
+    runBase.push({ err: Math.abs(act.percent - 100 * run), signed: act.percent - 100 * run });
+    const byQ = new Map((a.answers ?? []).map((x) => [x.questionId, x]));
+    for (const it of r.items) {
+      const x = byQ.get(it.questionId);
+      if (!x || it.criterionId || it.pts !== 1 || typeof it.q !== 'number') continue;
+      const f = answerFrac(x);
+      if (f !== 0 && f !== 1) continue;
+      ansModel.push(it.q); ansRun.push(run); ansY.push(f);
+    }
   }
+  const mean = (xs: number[]) => (xs.length ? r3(xs.reduce((x, v) => x + v, 0) / xs.length) : null);
   return {
     institutionId: opts.institutionId ?? null,
     modelVersion: PREDICTION_MODEL_VERSION,
+    rowsByModelVersion: Object.fromEntries(versions),
     rows: rows.length,
     scored: overall.length,
     pending,
-    overall: { ...calibrationStats(overall), baselineMae: baseline.length ? r3(baseline.reduce((x, b) => x + b.err, 0) / baseline.length) : null, baselineN: baseline.length },
+    overall: {
+      ...calibrationStats(overall),
+      baselineMae: mean(baseline.map((b) => b.err)), baselineN: baseline.length,
+      runningAccuracyBaselineMae: mean(runBase.map((b) => b.err)), runningAccuracyBaselineBias: mean(runBase.map((b) => b.signed)), runningAccuracyBaselineN: runBase.length,
+    },
+    answers: { n: ansY.length, auc: auc(ansModel, ansY), runningAccuracyBaselineAuc: auc(ansRun, ansY) },
     byAssessment: [...perAssessment.entries()].map(([assessmentId, p]) => ({ assessmentId, ...calibrationStats(p) })).sort((x, y) => y.n - x.n),
     bySkill: [...perSkill.entries()].map(([skillId, p]) => ({ skillId, ...calibrationStats(p) })).sort((x, y) => y.n - x.n),
   };

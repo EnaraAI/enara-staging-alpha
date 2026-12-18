@@ -83,9 +83,18 @@ afterEach(() => { process.env.ENARA_ENGINE_V2 = prev; });
 const cls = { id: 'c1', institutionId: 'sch', curriculumId: 'cur' };
 const students = [{ id: 's1', name: 'One' }, { id: 's2', name: 'Two' }];
 
+// Earlier released attempts on another assessment: s1 got 19 of 20 right, s2 6 of 20 (the blend's running term; also the school's g).
+const history = () => [
+  { id: 'h1', studentId: 's1', status: 'submitted', gradingStatus: 'released', score: 95, submittedAt: day(-5), answers: Array.from({ length: 20 }, (_, i) => ({ questionId: `old${i}`, isCorrect: i > 0 })) },
+  { id: 'h2', studentId: 's2', status: 'submitted', gradingStatus: 'released', score: 30, submittedAt: day(-5), answers: Array.from({ length: 20 }, (_, i) => ({ questionId: `old${i}`, isCorrect: i < 6 })) },
+];
+
 describe('teacher view', () => {
   it('predicts each learner from their skills: strong near the top, weak far below, with ranges and the warning', async () => {
+    db.attempts = history();
     const r = await classPrediction(cls, students, { now: NOW });
+    // g = (25 + 20 * 0.64) / (40 + 20): the school's right rate pulled toward the cold start
+    expect((r.assessment as { schoolRightRate: number }).schoolRightRate).toBeCloseTo((25 + 20 * 0.64) / 60, 3);
     expect(r.assessment).toMatchObject({ assignmentId: 'asg1', which: 'upcoming', items: 10, maxPoints: 14 });
     const [s1, s2] = r.students;
     const p1 = s1.prediction as { predicted: number; low: number; high: number; warning: string };
@@ -105,6 +114,24 @@ describe('teacher view', () => {
     expect(r.outcomeLinks).toBe('none');
     expect(s1.outcomes).toEqual([]);
     expect(r.summary).toMatchObject({ learners: 2, predicted: 2, onTrack: p1.warning === 'on_track' ? 1 : 0 });
+  });
+
+  it("question accuracy: a question most of the school missed is predicted lower for the same learner", async () => {
+    // qa0 (skill A): 10 earlier released attempts in the school, all wrong; qa1 (same skill, same format): all right.
+    db.attempts = [...history(), ...Array.from({ length: 10 }, (_, i) => ({
+      id: `p${i}`, studentId: `x${i}`, status: 'submitted', gradingStatus: 'released', score: 50, submittedAt: day(-2),
+      answers: [{ questionId: 'qa0', isCorrect: false }, { questionId: 'qa1', isCorrect: true }],
+    }))];
+    const questions = (db.version as { questions: never[] }).questions;
+    expect(await freezePredictionSafely({ attemptId: 'fq', studentId: 's1', institutionId: 'sch', assessmentId: 'as1', questions, startedAt: NOW })).toBe(true);
+    const row = db.calib[0] as { running: number; globalAcc: number; items: { key: string; q: number; qa: number; pKt?: number }[] };
+    const it = (k: string) => row.items.find((x) => x.key === k)!;
+    expect(it('qa0').qa).toBeLessThan(row.globalAcc);
+    expect(it('qa1').qa).toBeGreaterThan(row.globalAcc);
+    expect(it('qa0').q).toBeLessThan(it('qa1').q);
+    expect(it('qa0').pKt).toBeCloseTo(it('qa1').pKt!, 6); // same skill: same KT term
+    expect(it('qa2').qa).toBeCloseTo(row.globalAcc, 3); // no history: g
+    expect(row.running).toBeGreaterThan(0.85); // s1: 19 of 20 right, prior 2 toward g
   });
 
   it('rolls skills up to outcomes when the outcome map has active links (flagged ones ignored)', async () => {
@@ -151,6 +178,13 @@ describe('calibration', () => {
     }];
     const rep = await calibrationReport({ institutionId: 'sch' });
     expect(rep.scored).toBe(1);
+    // running-accuracy baseline: no earlier answers -> g = the cold start pulled by this attempt's 10 right answers
+    const g = (10 + 20 * 0.64) / (10 + 20);
+    expect(rep.overall.runningAccuracyBaselineN).toBe(1);
+    expect(rep.overall.runningAccuracyBaselineMae).toBeCloseTo(100 - 100 * g, 2);
+    expect(rep.rowsByModelVersion).toEqual({ 'pred-blend-v2': 1 });
+    expect(rep.answers.n).toBe(6); // the six 1-point multiple-choice units
+    expect(rep.answers.auc).toBeNull(); // all right: one class only
     expect(rep.overall.mae).toBeCloseTo(100 - row.predicted, 3);
     expect(rep.overall.coverage).toBe(row.high >= 100 ? 1 : 0);
     expect(rep.byAssessment[0]).toMatchObject({ assessmentId: 'as1', n: 1 });

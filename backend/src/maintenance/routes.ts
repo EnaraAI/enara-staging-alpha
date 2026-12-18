@@ -746,7 +746,8 @@ router.get('/method-bandit/report', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 // prediction (owner approved 18 Dec 2026; docs/tutor/PREDICTION_PLAN.md §5): calibration of the frozen predictions against released
-// results, for one school or all: MAE, bias, 80%-range coverage per assessment and per skill, and the last-3-scores baseline. Reads
+// results, for one school or all: MAE, bias, 80%-range coverage per assessment and per skill, the last-3-scores and running-accuracy
+// baselines (?modelVersion= picks one model's rows). Reads
 // only; counts and rates, no learner ids. 409 while the switch is off.
 router.get('/prediction/report', async (req, res, next) => {
   try {
@@ -755,7 +756,10 @@ router.get('/prediction/report', async (req, res, next) => {
     const q = req.query.institutionId;
     const institutionId = typeof q === 'string' && /^[A-Za-z0-9_.:@-]{1,128}$/.test(q) ? q : undefined;
     if (typeof q === 'string' && !institutionId) { res.status(400).json({ error: 'institutionId: letters, digits and _.:@- only' }); return; }
-    res.json(await calibrationReport({ institutionId }));
+    const mv = req.query.modelVersion;
+    const modelVersion = typeof mv === 'string' && /^[A-Za-z0-9_.-]{1,40}$/.test(mv) ? mv : undefined;
+    if (typeof mv === 'string' && !modelVersion) { res.status(400).json({ error: 'modelVersion: letters, digits and _.- only' }); return; }
+    res.json(await calibrationReport({ institutionId, modelVersion }));
   } catch (e) { next(e); }
 });
 // outcomeMap (owner approved 18 Dec 2026; docs/tutor/OUTCOME_MAP_PLAN.md): link learning objectives to NAFS 2026 outcomes (embeddings

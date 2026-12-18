@@ -18,7 +18,7 @@ The diagram's source is [algorithms-diagram.svg](algorithms-diagram.svg).
 5. **Reward** from the learner's next graded answers, now and at the next spaced review.
 6. **Update** the method's counts for this learner and their cluster; back to step 3 next time.
 
-**Prediction (switch `prediction`, built on lms-test, option (a) only):** knowledge tracing (KT) per skill and outcome gives each learner a predicted
+**Prediction (switch `prediction`, built on lms-test, option (a) with the Eedi blend):** knowledge tracing (KT) per skill and outcome gives each learner a predicted
 score with a range for the next assessment. It drives an **early warning** to the teacher (who is
 heading below their target, and on which outcomes), and its expected chance of a right answer is the
 bandit's **p_hat**.
@@ -42,7 +42,8 @@ the bandit and more evidence for KT.
 - skill level at date t: p_s(t) = l0 + (p_s - l0) * 2^(-(t - last)/H), range from
   Beta(p * m_s, (1 - p) * m_s), m_s = 2 + min(evidence, 20)
 - outcome level: M_O = sum of w_Os * p_s(t) over the outcome's skills
-- item: q_i = G_i + (1 - G_i) * sigmoid(beta * theta_i + alpha - b_i), theta_i = logit of the item's skill level
+- item (the Eedi blend, `EEDI_SIM_REPORT.md`): logit(q_i) = -0.72 + 0.44 logit(P_KT) + 0.93 logit(question right rate in
+  the school) + 0.71 logit(learner's running right rate), P_KT = P(L)(1 - S) + (1 - P(L)) G; no skill = no KT term
 - next assessment: expected score = sum of pts_i * q_i; 80% range = 10th-90th percentile of 2,000 simulated sittings
 
 ## What is live and what is planned
