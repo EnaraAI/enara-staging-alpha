@@ -7,6 +7,7 @@ import { groupPatterns, MIN_LEARNERS, MIN_SCHOOLS, type Hit } from '../src/servi
 import { sessionEvents, type Msg } from '../src/services/selfEvolve/explainEvents';
 import { mistakeLines, mistakeText } from '../src/services/selfEvolve/mistakeView';
 import { domainOf } from '../src/services/selfEvolve/practiceSets';
+import { candidateGroups, MIN_EVENTS, pickArm } from '../src/services/selfEvolve/explainCards';
 import { templatePlan } from '../src/saudi/analysis/plans';
 import { applyTables, CALIB_MIN, evaluateTable, fitTable, type Pair } from '../src/services/selfEvolve/mishkatCalibration';
 
@@ -20,9 +21,9 @@ const rng = (seed: number) => () => { seed = (seed * 1664525 + 1013904223) % 429
 describe('switches', () => {
   it('selfEvolve turns on the four capture switches; "all" does not', () => {
     process.env.ENARA_ENGINE_V2 = 'selfEvolve';
-    for (const f of ['mishkatLabels', 'itemCalibration', 'mistakePatterns', 'explainCards', 'mishkatCalib'] as const) expect(engineV2(f)).toBe(true);
+    for (const f of ['mishkatLabels', 'itemCalibration', 'mistakePatterns', 'explainCards', 'mishkatCalib', 'explainReuse'] as const) expect(engineV2(f)).toBe(true);
     process.env.ENARA_ENGINE_V2 = 'all';
-    for (const f of ['mishkatLabels', 'itemCalibration', 'mistakePatterns', 'explainCards', 'mishkatCalib', 'selfEvolve'] as const) expect(engineV2(f)).toBe(false);
+    for (const f of ['mishkatLabels', 'itemCalibration', 'mistakePatterns', 'explainCards', 'mishkatCalib', 'explainReuse', 'selfEvolve'] as const) expect(engineV2(f)).toBe(false);
     process.env.ENARA_ENGINE_V2 = 'itemCalibration';
     expect(engineV2('itemCalibration')).toBe(true);
     expect(engineV2('mishkatLabels')).toBe(false);
@@ -289,5 +290,28 @@ describe('repeated mistakes put to work', () => {
     expect(domainOf('physics')).toBe('science');
     expect(domainOf(undefined, 'sa-history')).toBe('humanities');
     expect(domainOf('art')).toBeNull();
+  });
+});
+
+describe('explanation cards', () => {
+  const ev = (y: 0 | 1, pHat: number, i: number, over: Record<string, unknown> = {}) => ({ objectiveKey: 'ck:a', errorCode: 'procedural_error', y, pHat, messageId: `m${i}`, objectiveId: 'o1', ...over });
+  it('a candidate needs MIN_EVENTS events and a lift over the expected rate; unknown mistakes never', () => {
+    const good = [...Array(MIN_EVENTS)].map((_, i) => ev(i % 4 === 0 ? 0 : 1, 0.5, i));
+    const g = candidateGroups(good as never);
+    expect(g).toHaveLength(1);
+    expect(g[0]).toMatchObject({ objectiveKey: 'ck:a', errorCode: 'procedural_error', n: MIN_EVENTS, worked: 6 });
+    expect(g[0].lift).toBeCloseTo(0.25, 3);
+    expect(g[0].best).toHaveLength(3);
+    expect(candidateGroups(good.slice(1) as never)).toEqual([]);
+    expect(candidateGroups(good.map((e) => ({ ...e, pHat: 0.8 })) as never)).toEqual([]); // no better than expected
+    expect(candidateGroups(good.map((e) => ({ ...e, errorCode: 'unknown' })) as never)).toEqual([]);
+  });
+  it('Thompson sampling prefers the arm with the better record; pick chances sum to 1', () => {
+    const stats = new Map([['fresh', { S: 5, F: 45 }], ['ec_1', { S: 40, F: 10 }]]);
+    const r = pickArm(['fresh', 'ec_1'], stats, () => 0.5);
+    expect(r.probs.ec_1).toBeGreaterThan(0.9);
+    expect(Math.abs(r.probs.ec_1 + r.probs.fresh - 1)).toBeLessThan(1e-9);
+    const none = pickArm(['fresh', 'ec_1'], new Map());
+    expect(['fresh', 'ec_1']).toContain(none.arm);
   });
 });

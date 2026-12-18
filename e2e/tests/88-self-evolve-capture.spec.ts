@@ -22,7 +22,7 @@ test.describe.serial('88 · self-evolving capture: Mishkat labels from teacher d
 
   test('the switches are on and the report answers with counts only', async () => {
     const r = await maintenance('GET', '/self-evolve/report');
-    expect(r.switches).toEqual({ mishkatLabels: true, itemCalibration: true, mistakePatterns: true, explainCards: true, mishkatCalib: true });
+    expect(r.switches).toEqual({ mishkatLabels: true, itemCalibration: true, mistakePatterns: true, explainCards: true, mishkatCalib: true, explainReuse: true });
     st.before = { total: r.mishkatLabels.total, changed: r.mishkatLabels.changed, correction: r.mishkatLabels.byStage.correction ?? 0, tooStrict: r.mishkatLabels.byReason.too_strict ?? 0 };
   });
 

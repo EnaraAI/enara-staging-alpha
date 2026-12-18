@@ -270,3 +270,79 @@ const runSchema = new Schema<ISelfEvolveRun>(
   { collection: 'self_evolve_runs', versionKey: false },
 );
 export const SelfEvolveRun: Model<ISelfEvolveRun> = (models.SelfEvolveRun as Model<ISelfEvolveRun>) || model<ISelfEvolveRun>('SelfEvolveRun', runSchema);
+
+// ------------------------------------------------------------------------------------------------ loop 3: explanation cards
+// explanation_cards   A general explanation for one objective (shared key) and one mistake, rewritten from tutor replies that worked
+//                     (no learner words, names or session details), checked by a judge, and used in a school only after a teacher
+//                     there approved it (approvedSchools). Retired when it stops beating a fresh explanation, or by a teacher.
+// explain_offers      Which arm a session got for one objective (a card, or 'fresh'), so the next explanation outcome credits it.
+//                     Erased with the student.
+// explain_arm_stats   Summed rewards per objective key and arm (card id or 'fresh'): S += r, F += 1 - r, r = (1 + y - pHat) / 2.
+export const CARD_STATUSES = ['suggested', 'retired'] as const;
+export interface IExplanationCard {
+  id: string;
+  objectiveKey: string;
+  objectiveCode?: string;
+  objectiveTitle?: string;
+  errorCode: string;
+  language: string;
+  text: string;
+  /** How many replies that worked the card was written from, and their success rate against the expected rate. */
+  sourceEvents: number;
+  sourceLift: number;
+  judge: { pass: boolean; notes?: string };
+  status: (typeof CARD_STATUSES)[number];
+  approvedSchools: string[];
+  approvals: { institutionId: string; by: string; at: Date }[];
+  retiredReason?: string;
+  retiredAt?: Date;
+  model?: string;
+  createdAt: Date;
+  cardVersion: string;
+}
+const cardSchema = new Schema<IExplanationCard>(
+  {
+    id: { type: String, required: true, unique: true },
+    objectiveKey: { type: String, required: true },
+    objectiveCode: String,
+    objectiveTitle: String,
+    errorCode: { type: String, required: true },
+    language: { type: String, required: true },
+    text: { type: String, required: true, maxlength: 1500 },
+    sourceEvents: { type: Number, required: true },
+    sourceLift: { type: Number, required: true },
+    judge: { type: new Schema({ pass: Boolean, notes: String }, { _id: false }), required: true },
+    status: { type: String, enum: CARD_STATUSES, default: 'suggested' },
+    approvedSchools: { type: [String], default: [] },
+    approvals: { type: [{ institutionId: String, by: String, at: Date, _id: false }], default: [] },
+    retiredReason: String,
+    retiredAt: Date,
+    model: String,
+    createdAt: { type: Date, required: true },
+    cardVersion: { type: String, required: true },
+  },
+  { collection: 'explanation_cards', versionKey: false },
+);
+cardSchema.index({ objectiveKey: 1, errorCode: 1, status: 1 });
+cardSchema.index({ approvedSchools: 1, status: 1 });
+export const ExplanationCard: Model<IExplanationCard> = (models.ExplanationCard as Model<IExplanationCard>) || model<IExplanationCard>('ExplanationCard', cardSchema);
+
+export interface IExplainOffer { sessionId: string; objectiveId: string; institutionId?: string; studentId: string; objectiveKey: string; arm: string; probs?: Record<string, number>; at: Date; settled?: boolean }
+const offerSchema = new Schema<IExplainOffer>(
+  {
+    sessionId: { type: String, required: true }, objectiveId: { type: String, required: true }, institutionId: String, studentId: { type: String, required: true },
+    objectiveKey: { type: String, required: true }, arm: { type: String, required: true }, probs: Schema.Types.Mixed, at: { type: Date, required: true }, settled: { type: Boolean, default: false },
+  },
+  { collection: 'explain_offers', versionKey: false },
+);
+offerSchema.index({ sessionId: 1, objectiveId: 1 }, { unique: true });
+offerSchema.index({ studentId: 1 });
+export const ExplainOffer: Model<IExplainOffer> = (models.ExplainOffer as Model<IExplainOffer>) || model<IExplainOffer>('ExplainOffer', offerSchema);
+
+export interface IExplainArmStat { objectiveKey: string; arm: string; S: number; F: number; n: number }
+const armSchema = new Schema<IExplainArmStat>(
+  { objectiveKey: { type: String, required: true }, arm: { type: String, required: true }, S: { type: Number, default: 0 }, F: { type: Number, default: 0 }, n: { type: Number, default: 0 } },
+  { collection: 'explain_arm_stats', versionKey: false },
+);
+armSchema.index({ objectiveKey: 1, arm: 1 }, { unique: true });
+export const ExplainArmStat: Model<IExplainArmStat> = (models.ExplainArmStat as Model<IExplainArmStat>) || model<IExplainArmStat>('ExplainArmStat', armSchema);

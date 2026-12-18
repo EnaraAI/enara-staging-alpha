@@ -2049,6 +2049,11 @@ export const reviewBankItem = (id: string, body: { decision: 'approve' | 'edit' 
 export const bankItemQuestion = (id: string) => request<{ question: any }>('GET', `/api/item-bank/${encodeURIComponent(id)}/question`);
 export const fetchBankStats = () => request<any>('GET', '/api/item-bank/stats');
 
+// Self-evolving loop 3 (switch explainCards): explanation cards that worked elsewhere, for this school's objectives. 404 while off.
+export interface ExplanationCardView { id: string; objectiveCode: string | null; objectiveTitle: string | null; mistake: string; language: string; text: string; approved: boolean; uses: number; sourceEvents: number }
+export const fetchExplanationCards = () => request<{ cards: ExplanationCardView[] }>('GET', '/api/self-evolve/cards');
+export const setExplanationCard = (id: string, approve: boolean) => request<{ id: string; approved: boolean }>('POST', `/api/self-evolve/cards/${encodeURIComponent(id)}/${approve ? 'approve' : 'remove'}`, {});
+
 // Method picker (shadow) vs rules (ENARA admins; 404 while the methodBandit engine switch is off). Counts and rates only.
 export interface MethodCompareRewardCell { n: number; mean: number | null; enough: boolean }
 export interface MethodCompareReport {

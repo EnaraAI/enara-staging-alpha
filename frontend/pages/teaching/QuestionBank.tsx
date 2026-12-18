@@ -3,6 +3,7 @@ import { CheckCircle2, Gauge, Library, Loader2, Send, Sparkles } from 'lucide-re
 import { KpiCard, SparkBadge, SparkCard, SparkChips, SparkPageHeader } from '../../components/spark/Cards';
 import { useUiDesign } from '../../services/useUiDesign';
 import { DifficultyLine } from '../../components/selfEvolve/QuestionDifficulty';
+import { ExplanationCards } from '../../components/selfEvolve/ExplanationCards';
 import { bankItemQuestion, fetchAssessments, fetchBankItems, fetchBankStats, generateBankItems, reviewBankItem, updateAssessment } from '../../services/apiService';
 import { toast } from '../../services/toastService';
 
@@ -94,6 +95,7 @@ export const QuestionBank: React.FC = () => {
         help="Generated questions are checked by code and by a reviewer model before you see them. Approve the ones you want and add them to a draft assessment."
         actions={<button type="button" className="sp-btn primary" aria-expanded={showGen} onClick={() => setShowGen(!showGen)}><Sparkles size={16} /> Generate questions</button>} />
       <BankCard spark />
+      <ExplanationCards spark />
       {showGen && (
         <SparkCard title="Generate questions">
           <div className="sp-fields">
@@ -152,6 +154,7 @@ export const QuestionBank: React.FC = () => {
         <p className="text-sm text-slate-600 max-w-2xl">Generated questions are checked by code and by a reviewer model before you see them. Approve the ones you want, reject the rest with a reason, and add approved questions to a draft assessment.</p>
       </div>
       <BankCard />
+      <ExplanationCards />
       <section className="border border-slate-200 rounded-xl p-4 space-y-3 bg-white">
         <h2 className="font-semibold text-slate-900 flex items-center gap-2"><Sparkles className="w-4 h-4" /> Generate</h2>
         <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
