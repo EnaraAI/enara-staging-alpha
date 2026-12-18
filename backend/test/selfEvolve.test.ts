@@ -1,0 +1,199 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { engineV2 } from '../src/services/engineV2';
+import { answerRight, chosenOption, objectiveKeyOf, poolKeyOf, schoolItemKey } from '../src/services/selfEvolve/keys';
+import { calibrate, discriminations, fitRasch, itemFlags, MEASURED_MIN, tagMean, type Obs } from '../src/services/selfEvolve/itemCalibration';
+import { buildLabel, modelGraded } from '../src/services/selfEvolve/mishkatLabels';
+import { groupPatterns, MIN_LEARNERS, MIN_SCHOOLS, type Hit } from '../src/services/selfEvolve/mistakePatterns';
+import { sessionEvents, type Msg } from '../src/services/selfEvolve/explainEvents';
+
+// Self-evolving ENARA, step 1 data capture (docs/tutor/SELF_EVOLVING_PLAN.md): the pure parts.
+const prev = process.env.ENARA_ENGINE_V2;
+afterEach(() => { process.env.ENARA_ENGINE_V2 = prev; });
+
+// A small seeded random source so the simulated answers are the same on every run.
+const rng = (seed: number) => () => { seed = (seed * 1664525 + 1013904223) % 4294967296; return seed / 4294967296; };
+
+describe('switches', () => {
+  it('selfEvolve turns on the four capture switches; "all" does not', () => {
+    process.env.ENARA_ENGINE_V2 = 'selfEvolve';
+    for (const f of ['mishkatLabels', 'itemCalibration', 'mistakePatterns', 'explainCards'] as const) expect(engineV2(f)).toBe(true);
+    process.env.ENARA_ENGINE_V2 = 'all';
+    for (const f of ['mishkatLabels', 'itemCalibration', 'mistakePatterns', 'explainCards', 'selfEvolve'] as const) expect(engineV2(f)).toBe(false);
+    process.env.ENARA_ENGINE_V2 = 'itemCalibration';
+    expect(engineV2('itemCalibration')).toBe(true);
+    expect(engineV2('mishkatLabels')).toBe(false);
+  });
+});
+
+describe('keys', () => {
+  it('the same question typed into two schools shares a pooled key; a bank copy uses its bank item', () => {
+    const a = { id: 'q1', type: 'multiple-choice', text: 'What is 2 + 2?', options: ['3', '4', '5'], correctAnswer: '4' };
+    const b = { id: 'q7', type: 'multiple-choice', text: '  what is 2 + 2? ', options: ['3', '4', '5'], correctAnswer: '4' };
+    expect(poolKeyOf(a)).toBe(poolKeyOf(b));
+    expect(poolKeyOf({ ...b, correctAnswer: '5' })).not.toBe(poolKeyOf(a));
+    expect(poolKeyOf({ ...a, itemId: 'bi_123', itemVersion: 2 })).toBe('bank:bi_123:v2');
+    expect(poolKeyOf({ id: 'x', text: '' })).toBeNull();
+    expect(schoolItemKey('as1', 'q1')).toBe('aq:as1:q1');
+  });
+  it('Arabic text normalises (hamza forms, diacritics) before hashing', () => {
+    expect(poolKeyOf({ id: 'a', text: 'أين تقع القاهرة؟' })).toBe(poolKeyOf({ id: 'b', text: 'اين تقع القاهرة؟' }));
+  });
+  it('objective key: the curriculum code when complete, else the text', () => {
+    expect(objectiveKeyOf({ id: 'o1', curriculumKey: 'eg-nat', level: 'g5', subjectKey: 'math', code: 'M5.2' })).toBe('ck:eg-nat:g5:math:M5.2');
+    const t1 = objectiveKeyOf({ id: 'o1', title: 'Add fractions', language: 'en' });
+    expect(t1).toBe(objectiveKeyOf({ id: 'o2', title: 'add  fractions', language: 'en' }));
+    expect(objectiveKeyOf({ id: 'o3' })).toBe('id:o3');
+  });
+  it('right = half the points or more, else isCorrect; nothing graded = null', () => {
+    expect(answerRight({ points: 2, maxPoints: 4 })).toBe(true);
+    expect(answerRight({ points: 1, maxPoints: 4 })).toBe(false);
+    expect(answerRight({ isCorrect: false })).toBe(false);
+    expect(answerRight({})).toBeNull();
+  });
+  it('chosen option: by text, by index, by letter; never for open answers', () => {
+    const q = { id: 'q', options: ['Cairo', 'Giza', '3'] };
+    expect(chosenOption(q, 'giza')).toBe(1);
+    expect(chosenOption(q, 0)).toBe(0);
+    expect(chosenOption(q, 3)).toBe(2); // the option whose text is "3"
+    expect(chosenOption(q, 'b')).toBe(1);
+    expect(chosenOption(q, 'Alexandria')).toBeNull();
+    expect(chosenOption({ id: 'o' }, 'anything')).toBeNull();
+  });
+});
+
+describe('item calibration (Rasch)', () => {
+  it('tag prior: 1-5 and Easy/Medium/Hard map to the logit scale; no tag = 0', () => {
+    expect(tagMean(3)).toBe(0);
+    expect(tagMean(5)).toBeGreaterThan(tagMean(4));
+    expect(tagMean('Easy')).toBeLessThan(0);
+    expect(tagMean(null)).toBe(0);
+  });
+  it('recovers the order of item difficulty from simulated answers', () => {
+    const r = rng(7);
+    const trueB = [-1.5, -0.5, 0.5, 1.5];
+    const obs: Obs[] = [];
+    const nL = 400;
+    for (let l = 0; l < nL; l++) {
+      const theta = (r() - 0.5) * 4;
+      for (let i = 0; i < trueB.length; i++) obs.push({ l, i, y: r() < 1 / (1 + Math.exp(-(theta - trueB[i]))) ? 1 : 0 });
+    }
+    const fit = fitRasch(obs, nL, [0, 0, 0, 0]);
+    for (let i = 1; i < trueB.length; i++) expect(fit.b[i]).toBeGreaterThan(fit.b[i - 1]);
+    expect(Math.abs(fit.b[3] - fit.b[0] - 3)).toBeLessThan(0.8);
+    expect(fit.bSe.every((s) => s > 0 && s < 0.3)).toBe(true);
+  });
+  it('with few answers an item stays near its tag (shrinkage)', () => {
+    const fit = fitRasch([{ l: 0, i: 0, y: 1 }, { l: 1, i: 0, y: 1 }], 2, [1.6]);
+    expect(fit.b[0]).toBeGreaterThan(0.5); // two right answers do not make a "hard" item easy
+  });
+  it('a stronger school does not make the same question look easier: ability is fitted with difficulty', () => {
+    const r = rng(11);
+    const obs: Obs[] = [];
+    // Items 0-3 shared anchors; school A (learners 0-199) strong, school B (200-399) weak; item 4 only in A, item 5 only in B, same true b.
+    for (let l = 0; l < 400; l++) {
+      const theta = l < 200 ? 1 + (r() - 0.5) : -1 + (r() - 0.5);
+      for (const [i, b] of [[0, -1], [1, 0], [2, 0.5], [3, 1], [l < 200 ? 4 : 5, 0]] as [number, number][]) obs.push({ l, i, y: r() < 1 / (1 + Math.exp(-(theta - b))) ? 1 : 0 });
+    }
+    const fit = fitRasch(obs, 400, [0, 0, 0, 0, 0, 0], { groups: Array.from({ length: 400 }, (_, l) => (l < 200 ? 0 : 1)) });
+    expect(Math.abs(fit.b[4] - fit.b[5])).toBeLessThan(0.5);
+  });
+  it('discrimination is negative for an item strong learners get wrong; flags only from MEASURED_MIN answers', () => {
+    const obs: Obs[] = [];
+    for (let l = 0; l < 40; l++) {
+      const strong = l < 20;
+      for (let i = 0; i < 4; i++) obs.push({ l, i, y: strong ? 1 : (i === 0 && l % 2 ? 1 : 0) });
+      obs.push({ l, i: 4, y: strong ? 0 : 1 }); // the broken item
+    }
+    const d = discriminations(obs, 40, 5);
+    expect(d[4]!).toBeLessThan(0);
+    expect(d[1]!).toBeGreaterThan(0);
+    expect(itemFlags(MEASURED_MIN, 0.5, -0.2)).toEqual(['negative_discrimination']);
+    expect(itemFlags(MEASURED_MIN - 1, 0.99, -0.2)).toEqual([]);
+    expect(itemFlags(50, 0.97, 0.3)).toEqual(['too_easy']);
+    expect(itemFlags(50, 0.05, 0.3)).toEqual(['too_hard']);
+  });
+  it('calibrate: rows carry counts, rates and fitted numbers only', () => {
+    const item = { key: 'aq:a:q', prior: 0, tag: 3, meta: { assessmentId: 'a', questionId: 'q' }, schools: new Set(['S1']) };
+    const rows = calibrate([{ learner: 'S1|s1', school: 'S1', item, y: 1 }, { learner: 'S1|s2', school: 'S1', item, y: 0 }], 'school', 'S1', new Date(0), false);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ scope: 'school', institutionId: 'S1', itemKey: 'aq:a:q', n: 2, correct: 1, pValue: 0.5, measured: false, flags: [] });
+    expect(JSON.stringify(rows[0])).not.toMatch(/s1|s2/);
+  });
+});
+
+describe('Mishkat labels', () => {
+  const ids = { institutionId: 'S1', studentId: 'st1', attemptId: 'at1', assessmentId: 'as1', teacherId: 't1' };
+  const answer = {
+    questionId: 'q1', grader: 'mishkat:mishkat7b-r3', points: 6, maxPoints: 10, mishkat: { version: 'r3' }, answerText: 'one two three four',
+    criteria: [{ code: 'content', points: 3, max: 5 }, { code: 'language', points: 3, max: 5 }],
+    criterionScores: [{ criterionId: 'content', levelId: 'l3', points: 3 }, { criterionId: 'language', levelId: 'l3', points: 3 }],
+  };
+  const question = { type: 'engine', engine: { type: 'essay', language: 'ar', domain: 'humanities' } };
+  it('only model grades count', () => {
+    expect(modelGraded({ grader: 'mishkat:x' })).toBe(true);
+    expect(modelGraded({ grader: 'model:v3b' })).toBe(true);
+    expect(modelGraded({ grader: 'teacher' })).toBe(false);
+    expect(modelGraded({})).toBe(false);
+  });
+  it('keeping the model levels is a "kept" label', () => {
+    const l = buildLabel({ answer, after: { points: 6, criterionScores: answer.criterionScores }, stage: 'review', ids, question, submittedAt: new Date(0), now: new Date(60_000) });
+    expect(l).toMatchObject({ decision: 'kept', modelTotal: 6, teacherTotal: 6, stage: 'review', mishkatVersion: 'r3', language: 'ar', domain: 'humanities', questionType: 'essay', wordCount: 4, secondsAfterSubmit: 60 });
+    expect(l.reasonCode).toBeUndefined();
+    expect(l.model[0]).toMatchObject({ criterionId: 'content', levelId: 'l3', points: 3, max: 5 });
+    expect(JSON.stringify(l)).not.toContain('one two three');
+  });
+  it('another level with the same total is "changed", with the reason code', () => {
+    const after = { points: 6, criterionScores: [{ criterionId: 'content', levelId: 'l4', points: 4 }, { criterionId: 'language', levelId: 'l2', points: 2 }] };
+    const l = buildLabel({ answer, after, stage: 'review', reasonCode: 'wrong_criterion', ids, question, now: new Date() });
+    expect(l).toMatchObject({ decision: 'changed', reasonCode: 'wrong_criterion' });
+    expect(l.teacher).toEqual([{ criterionId: 'content', levelId: 'l4', points: 4, max: 5 }, { criterionId: 'language', levelId: 'l2', points: 2, max: 5 }]);
+  });
+  it('a correction by points only compares the totals', () => {
+    const l = buildLabel({ answer, after: { points: 8 }, stage: 'correction', reasonCode: 'too_strict', ids, question, now: new Date() });
+    expect(l).toMatchObject({ decision: 'changed', modelTotal: 6, teacherTotal: 8, stage: 'correction', reasonCode: 'too_strict' });
+  });
+});
+
+describe('mistake patterns', () => {
+  const hit = (school: string, learner: string, over: Partial<Hit> = {}): Hit => ({ school, learner, target: `obj-${school}`, pooledTarget: 'ck:x', code: 'procedural_error', open: true, ...over });
+  it('school rows always; a pooled row only from MIN_SCHOOLS schools and MIN_LEARNERS learners', () => {
+    const few = [hit('A', '1'), hit('B', '1'), hit('C', '1')];
+    const rows = groupPatterns('error_code', few, null, null, new Date(0), false);
+    expect(rows.filter((r) => r.scope === 'school')).toHaveLength(3);
+    expect(rows.filter((r) => r.scope === 'pooled')).toHaveLength(0);
+    const many: Hit[] = [];
+    for (let i = 0; i < MIN_LEARNERS; i++) many.push(hit(['A', 'B', 'C'][i % MIN_SCHOOLS], `s${i}`));
+    const pooled = groupPatterns('error_code', many, null, null, new Date(0), false).filter((r) => r.scope === 'pooled');
+    expect(pooled).toHaveLength(1);
+    expect(pooled[0]).toMatchObject({ target: 'ck:x', schools: 3, learners: MIN_LEARNERS, open: MIN_LEARNERS, actionable: true, institutionId: null });
+    // Two schools only: never pooled, however many learners.
+    const two = many.map((h) => ({ ...h, school: h.school === 'C' ? 'A' : h.school }));
+    expect(groupPatterns('error_code', two, null, null, new Date(0), false).filter((r) => r.scope === 'pooled')).toHaveLength(0);
+  });
+  it('wrong options: the share of answerers, by place only', () => {
+    const hits: Hit[] = [hit('A', '1', { target: 'aq:x:q', pooledTarget: null, code: 'opt:2' }), hit('A', '2', { target: 'aq:x:q', pooledTarget: null, code: 'opt:2' })];
+    const rows = groupPatterns('wrong_option', hits, new Map([['A|aq:x:q', 8]]), null, new Date(0), false);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: 'wrong_option', code: 'opt:2', learners: 2, share: 0.25 });
+    expect(rows[0].open).toBeUndefined();
+  });
+});
+
+describe('explanation events', () => {
+  const m = (id: string, t: number, verdict: string | null, over: Record<string, unknown> = {}): Msg => ({
+    id, sessionId: 'se1', studentId: 'st1', institutionId: 'S1', timestamp: new Date(t),
+    meta: { teaching: { objectiveId: 'o1', primary: 'worked_example', decisionId: 'd1' }, languageTurn: verdict ? { objectiveId: 'o1', answeringCheck: true, assessment: { verdict }, hintLevel: 0, diagnosis: 'article_omitted', ageBand: 'teen', ...over } : undefined },
+  });
+  it('the reply to a wrong answer is the candidate; the next graded answer on the objective is its outcome', () => {
+    const ev = sessionEvents([m('a', 1, 'INCORRECT'), m('b', 2, null), m('c', 3, 'CORRECT')]);
+    expect(ev).toHaveLength(1);
+    expect(ev[0]).toMatchObject({ messageId: 'a', y: 1, errorCode: 'article_omitted', method: 'worked_example', ageBand: 'teen', turnKind: 'language', decisionId: 'd1' });
+  });
+  it('a right answer with a hint does not count as worked; wrong then wrong chains', () => {
+    const ev = sessionEvents([m('a', 1, 'INCORRECT'), m('b', 2, 'INCORRECT'), m('c', 3, 'CORRECT', { hintLevel: 2 })]);
+    expect(ev.map((e) => [e.messageId, e.y])).toEqual([['a', 0], ['b', 0]]);
+  });
+  it('no event without a later graded answer, or for a right answer first', () => {
+    expect(sessionEvents([m('a', 1, 'CORRECT'), m('b', 2, 'INCORRECT')])).toEqual([]);
+  });
+});

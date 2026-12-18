@@ -28,6 +28,7 @@ import { gradeLedgerOn, recordGradeChange } from '../services/gradeLedger';
 import { overrideCheck } from '../services/gradingOverride';
 import { publicMishkatAnswer } from '../assessment/grading-engine/mishkat7b/naming';
 import { isWaitingText } from '../services/waitingText';
+import { recordMishkatLabel } from '../services/selfEvolve/mishkatLabels';
 
 async function loadAttemptForStaff(req: AuthRequest, attemptId: string) {
   const attempt = await AssessmentAttempt.findOne({ id: attemptId, status: 'submitted', assignmentId: { $exists: true } });
@@ -254,6 +255,14 @@ export const scoreAnswer = asyncHandler(async (req: AuthRequest, res: Response) 
   updated.maxPoints = t.maxPoints;
   await AssessmentAttempt.updateOne({ id: updated.id, gradingStatus: { $in: ['needs_review', 'graded_draft', 'grading_exception'] } }, { $set: { gradingStatus: updated.gradingStatus, totalPoints: t.totalPoints, maxPoints: t.maxPoints } });
   await recordGradeChange(attempt.id, action === 'override' ? 'teacher_override' : 'teacher_scored', req.user!.id, { questionId, note: reason });
+  // Self-evolving loop 1 (switch mishkatLabels): the teacher's decision on a model grade becomes a label for Mishkat (never throws).
+  if (modelScored && score.method === 'teacher') {
+    await recordMishkatLabel({
+      answer: answer as never, after: { points: score.points, criterionScores: score.criterionScores }, stage: 'review', reasonCode,
+      ids: { institutionId: attempt.institutionId, studentId: attempt.studentId, attemptId: attempt.id, assessmentId: attempt.assessmentId, assessmentVersion: attempt.assessmentVersion, teacherId: req.user!.id },
+      question: q as never, submittedAt: attempt.submittedAt, now,
+    });
+  }
   logger.info('grading_answer_scored', { attemptId: attempt.id, questionId, action, by: req.user!.id });
   res.json({ gradingStatus: updated.gradingStatus, totalPoints: t.totalPoints, maxPoints: t.maxPoints, answer: publicMishkatAnswer(updated.answers.find((a) => a.questionId === questionId)) });
 });
@@ -372,6 +381,9 @@ export const correctGrade = asyncHandler(async (req: AuthRequest, res: Response)
   const score = await resolveScore(q, answer, { ...body, acceptProposal: false });
   const appealId = getOptionalString(body, 'appealId', { max: 80 });
   if (appealId && !(attempt.appeals ?? []).some((p) => p.id === appealId)) throw new AppError('Request not found', 404);
+  // Optional fixed reason code (the same four as a review override), so a correction of a model grade can teach Mishkat too.
+  const reasonCode = body.reasonCode === undefined ? undefined : String(body.reasonCode);
+  if (reasonCode !== undefined && !(OVERRIDE_REASONS as readonly string[]).includes(reasonCode)) throw new AppError(`reasonCode must be one of ${OVERRIDE_REASONS.join(', ')}`, 400, 'VALIDATION_ERROR');
   const corrections = attempt.history.filter((h) => h.action === 'corrected').length + 1;
   const now = new Date();
   await AssessmentAttempt.updateOne(
@@ -394,6 +406,14 @@ export const correctGrade = asyncHandler(async (req: AuthRequest, res: Response)
   await AssessmentAttempt.updateOne({ id: attempt.id }, { $set: { totalPoints: t.totalPoints, maxPoints: t.maxPoints, score: t.percent } });
   // Grade ledger, then LMS grade passback (both inert unless switched on): the corrected score.
   await recordGradeChange(attempt.id, 'teacher_correction', req.user!.id, { questionId, note: reason });
+  // Self-evolving loop 1 (switch mishkatLabels): a correction of a model-graded open answer is a label too (never throws).
+  if (isOpenEngine(q)) {
+    await recordMishkatLabel({
+      answer: answer as never, after: { points: score.points, criterionScores: score.criterionScores }, stage: 'correction', reasonCode,
+      ids: { institutionId: attempt.institutionId, studentId: attempt.studentId, attemptId: attempt.id, assessmentId: attempt.assessmentId, assessmentVersion: attempt.assessmentVersion, teacherId: req.user!.id },
+      question: q as never, submittedAt: attempt.submittedAt, now,
+    });
+  }
   await lmsResultChanged(attempt.id, 'corrected');
 
   // Evidence: invalidate what the old score produced, record the new one.

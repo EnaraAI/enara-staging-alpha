@@ -7,7 +7,7 @@ export const tutorOpsRouter = Router();
 const router = tutorOpsRouter;
 
 /** The paths this router serves (stagingSeed.ts lets exactly these through to it). */
-export const TUTOR_OPS_PATHS = ['/method-bandit/settle', '/method-bandit/report', '/outcome-map/run', '/outcome-map/report', '/outcome-map/qmatrix'] as const;
+export const TUTOR_OPS_PATHS = ['/method-bandit/settle', '/method-bandit/report', '/outcome-map/run', '/outcome-map/report', '/outcome-map/qmatrix', '/self-evolve/run', '/self-evolve/report'] as const;
 
 // methodBandit (owner approved 18 Dec 2026, shadow only; docs/tutor/METHOD_BANDIT_PLAN.md steps 2-3). settle: fill rewards on one school's
 // open shadow rows from stored turn markers (writes only the bandit's own collections; no AI, $0). report: shadow stats for one school or
@@ -66,5 +66,27 @@ router.post('/outcome-map/qmatrix', async (req, res, next) => {
     if (b.institutionId !== undefined && (typeof b.institutionId !== 'string' || !OM_ID.test(b.institutionId))) { res.status(400).json({ error: 'institutionId: letters, digits and _.:@- only' }); return; }
     const { runQmatrix } = await import('../services/outcomeMap/qmatrix');
     res.json(await runQmatrix({ institutionId: b.institutionId as string | undefined, minAnswers: typeof b.minAnswers === 'number' ? b.minAnswers : undefined, dryRun: typeof b.dryRun === 'boolean' ? b.dryRun : true }));
+  } catch (e) { next(e); }
+});
+// Self-evolving ENARA (owner go, 18 Dec 2026; docs/tutor/SELF_EVOLVING_PLAN.md): run the capture jobs now (the same jobs the daily cron
+// runs) and the report. Code only, no AI, $0; each job runs only when its switch is on. run writes unless dryRun is true.
+// report: counts and rates only (no learner ids).
+router.post('/self-evolve/run', async (req, res, next) => {
+  try {
+    const b = (req.body ?? {}) as { jobs?: unknown; institutionId?: unknown; includeDemo?: unknown; dryRun?: unknown };
+    const { SELF_EVOLVE_JOBS, runSelfEvolve } = await import('../services/selfEvolve/run');
+    if (b.institutionId !== undefined && (typeof b.institutionId !== 'string' || !OM_ID.test(b.institutionId))) { res.status(400).json({ error: 'institutionId: letters, digits and _.:@- only' }); return; }
+    const jobs = Array.isArray(b.jobs) ? b.jobs.filter((j): j is (typeof SELF_EVOLVE_JOBS)[number] => (SELF_EVOLVE_JOBS as readonly unknown[]).includes(j)) : undefined;
+    if (Array.isArray(b.jobs) && jobs!.length !== b.jobs.length) { res.status(400).json({ error: `jobs: only ${SELF_EVOLVE_JOBS.join(', ')}` }); return; }
+    res.json(await runSelfEvolve({ jobs, institutionId: b.institutionId as string | undefined, includeDemo: b.includeDemo === true, dryRun: b.dryRun === true }));
+  } catch (e) { next(e); }
+});
+router.get('/self-evolve/report', async (req, res, next) => {
+  try {
+    const q = req.query.institutionId;
+    const institutionId = typeof q === 'string' && OM_ID.test(q) ? q : undefined;
+    if (typeof q === 'string' && !institutionId) { res.status(400).json({ error: 'institutionId: letters, digits and _.:@- only' }); return; }
+    const { selfEvolveReport } = await import('../services/selfEvolve/run');
+    res.json(await selfEvolveReport({ institutionId }));
   } catch (e) { next(e); }
 });
