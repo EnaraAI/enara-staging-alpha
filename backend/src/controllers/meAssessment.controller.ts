@@ -27,6 +27,7 @@ import { prewarmMishkat7b } from '../assessment/grading-engine/mishkat7b/warm';
 import { integrityFor } from '../examIntegrity/events';
 import { scheduleIntegrityRules } from '../examIntegrity/runRules';
 import { scheduleDeviceChecks } from '../examIntegrity/runDeviceChecks';
+import { freezePredictionSafely } from '../services/prediction/predictionService';
 
 async function getAssignedAssessments(studentId: string) {
   const student = await getStudentOrThrow(studentId);
@@ -305,6 +306,9 @@ export const submitAssessmentAttempt = asyncHandler(async (req: AuthRequest, res
     throw creditReservationError(err);
   }
   const reveal = canRevealAnswers(assessment, used);
+
+  // prediction (switch; nothing while off): freeze the prediction from the state before this attempt's answers become evidence.
+  await freezePredictionSafely({ attemptId: attempt.id, studentId, institutionId: assessment.institutionId, assessmentId: assessment.id, assessmentVersion: open?.assessmentVersion, questions, startedAt: attempt.startedAt });
 
   // Evidence: each answer was checked against the key by the server.
   const at = attempt.submittedAt || new Date();

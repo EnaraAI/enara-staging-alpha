@@ -18,7 +18,7 @@ The diagram's source is [algorithms-diagram.svg](algorithms-diagram.svg).
 5. **Reward** from the learner's next graded answers, now and at the next spaced review.
 6. **Update** the method's counts for this learner and their cluster; back to step 3 next time.
 
-**Prediction (planned):** knowledge tracing (KT) per skill and outcome gives each learner a predicted
+**Prediction (switch `prediction`, built on lms-test, option (a) only):** knowledge tracing (KT) per skill and outcome gives each learner a predicted
 score with a range for the next assessment. It drives an **early warning** to the teacher (who is
 heading below their target, and on which outcomes), and its expected chance of a right answer is the
 bandit's **p_hat**.
@@ -38,7 +38,7 @@ the bandit and more evidence for KT.
 - reward: g = y - p_hat;  r = 0.6 * (1 + g_now)/2 + 0.4 * (1 + g_later)/2
 - update: S += r, F += 1 - r (learner and cluster)
 
-**Prediction** (plan):
+**Prediction** (`services/prediction/predictMath.ts`):
 - skill level at date t: p_s(t) = l0 + (p_s - l0) * 2^(-(t - last)/H), range from
   Beta(p * m_s, (1 - p) * m_s), m_s = 2 + min(evidence, 20)
 - outcome level: M_O = sum of w_Os * p_s(t) over the outcome's skills
@@ -51,15 +51,16 @@ the bandit and more evidence for KT.
 |---|---|
 | `panelContext` (panel gets course and lesson) | Live on lms-test |
 | `methodBandit` shadow (logs only, students see no change) | In review, PR #399 |
-| Score and outcome prediction, early warning | Planned, not built |
+| Score and outcome prediction, early warning (read-only teacher view, calibration log) | Built behind `prediction`, branch `claude/tutor-lms-prediction`; outcome roll-up waits for the outcome map's links |
 | Knowledge tracing | Live on lms-test: used in teaching in LT-SCHOOL-A and SA-RIYADH-DEMO, shadow elsewhere |
 
-Any live share of the bandit, and every prediction step, waits for Mohamed's go.
+Any live share of the bandit waits for Mohamed's go. Prediction steps built so far are listed at the end of PREDICTION_PLAN.md; the rest waits for his go.
 
 ## Detailed docs
 
 - [PREDICTION_PLAN.md](PREDICTION_PLAN.md): level per skill and outcome, next-assessment score and
-  range, early warning, 90/90 tracking, mapping gaps.
+  range, early warning, 90/90 tracking, mapping gaps; what is built is at its end. Routes: teacher
+  `GET /api/learning/classes/:classId/predictions`, maintenance `GET /prediction/report` (409 while the switch is off).
 - [METHOD_BANDIT_PLAN.md](METHOD_BANDIT_PLAN.md): the method picker, its formulas, shadow logging and
   offline report. The tuned values above are in the PR #399 version of this doc.
 - [PANEL_LESSON_PLAN.md](PANEL_LESSON_PLAN.md): giving the floating panel the course and lesson.

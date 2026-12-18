@@ -4,6 +4,7 @@ import { useUiDesign } from '../services/useUiDesign';
 import { CheckCircle2, ClipboardCheck, Timer, Users } from 'lucide-react';
 import { OriginSelector } from '../components/OriginSelector';
 import { TeachingEffectivenessPanel } from '../components/TeachingEffectivenessPanel';
+import { PredictionPanel } from '../components/PredictionPanel';
 import { OriginView } from '../services/roleRouting';
 import { createPortal } from 'react-dom';
 import { Loader2, X } from 'lucide-react';
@@ -306,6 +307,7 @@ export const ClassInsights: React.FC<{ initialClassId?: string }> = ({ initialCl
         </>
       )}
 
+      {classId && <PredictionPanel classId={classId} origin={origin} />}
       {classId && <TeachingEffectivenessPanel classId={classId} origin={origin} />}
       {assigning &&
         createPortal(

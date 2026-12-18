@@ -30,6 +30,7 @@ import { LOCK_ACTOR, LOCK_WHYS, PLATFORM_LOCK_BEAT_MS, PLATFORM_LOCK_LOST_MS, he
 import { Institution } from '../models/Institution';
 import { Student } from '../models/Student';
 import { validZone } from '../schoolApp/schoolTime';
+import { freezePredictionSafely } from '../services/prediction/predictionService';
 
 /** The learner's school clock (Institution.timeZone, e.g. Asia/Riyadh), so the page shows dates in the school's time even when an
  * assignment was saved with UTC; null when the school has none. */
@@ -309,6 +310,8 @@ export async function submitAttempt(a: IAssignment, attempt: AttemptDoc, answers
     if (current?.status === 'submitted') return current;
     throw new AppError('Attempt can no longer be submitted', 409, 'ATTEMPT_CLOSED');
   }
+  // prediction (switch; nothing while off): freeze the prediction before grading can release the answers as evidence.
+  await freezePredictionSafely({ attemptId: claimed.id, studentId: claimed.studentId, institutionId: claimed.institutionId, assessmentId: a.assessmentId, assessmentVersion: claimed.assessmentVersion ?? a.assessmentVersion, assignmentId: a.id, classId: a.classId, questions, startedAt: claimed.startedAt });
   await recordLearningEvent({
     studentId: claimed.studentId,
     institutionId: claimed.institutionId,

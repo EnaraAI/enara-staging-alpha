@@ -1,4 +1,4 @@
-Plan only. Nothing built until Mohamed says go. Dec 18, 2026.
+Dec 18, 2026. Mohamed approved building the code-only parts on lms-test (switch `prediction`). See "What is built" at the end.
 
 # Plan: predict each learner's level per skill and outcome, and their next assessment score
 
@@ -169,3 +169,28 @@ items, difficulty 3), or copy the item mix of the class's last assessment of the
 9. Extend KT and predictions to more schools, one at a time.
 
 Rollback at any step: switch off the named switch. Teaching and the bandit go back to today's behaviour.
+
+## What is built (Dec 18, 2026, branch `claude/tutor-lms-prediction`, switch `prediction`, lms-test only)
+
+Option (a) only: KT aggregated directly, alpha = 0, beta = 1, b_i from author difficulty. No training, no AI calls, no spending.
+The tutor and what students see do not change. Switch off = every route answers 409 and nothing is frozen.
+
+| Step | Status |
+|---|---|
+| 1. Mapping report per school | Not built |
+| 2. Pure predictor module | **Built**: `backend/src/services/prediction/predictMath.ts` (skill range, item q_i, 2,000-draw score and 80% range, outcome roll-up, early warning, MAE/coverage), unit tests in `backend/test/prediction.test.ts` |
+| 3. Shadow logging | **Built**, frozen at submit instead of at release: after the attempt is claimed and before its answers become KT evidence (both submit paths), the levels decayed to the attempt's start; one append-only row per attempt in `prediction_calibration`, erased with the learner |
+| 4. Evaluation report | **Built**: maintenance `GET /prediction/report?institutionId=`: MAE, bias, 80%-range coverage overall, per assessment and per skill (each skill's items as a sub-score), and the last-3-scores baseline. The actual score is read from the released attempt when the report runs. Per-outcome calibration bins: not built |
+| 5. Outcome layer | Read only: outcome levels use the outcome map's `objective_outcome_links` (separate PR), read by collection name; missing or empty = no roll-up. Weights = the link's weight, normalised per outcome. No teacher screen here |
+| 6. Option (b) per school | Not built (needs data and fitting) |
+| 7. Teacher early-warning view | **Built** (read-only): `GET /api/learning/classes/:classId/predictions` (class-insights guard and school switches) and a "Predicted scores" panel on the Class insights page. No notifications. Tutor focus on weak outcomes: not built |
+| 8. Bandit uses the shared p_hat | Not built (`itemQ` in predictMath.ts is the function to share) |
+| 9. More schools | Not built |
+
+Differences from the plan, kept small on purpose:
+- A skill with no evidence uses the class mean (m = 2) in the teacher view; the frozen prediction uses the skill's L0 (m = 2), so a
+  submit reads only the learner's own rows.
+- "Test not written yet" (stand-in from the spec table) is not built: with no released assignment the view shows levels only.
+- The predicted assessment is the class's next published assignment not yet due, else the most recent one (`?assignmentId=` picks one).
+- 90/90 projection (section 8): not built. `shareAtTarget` is computed but never shown.
+- The models DKT/SAKT and anything needing training are out of scope.

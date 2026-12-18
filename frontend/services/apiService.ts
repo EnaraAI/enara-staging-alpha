@@ -1231,6 +1231,8 @@ export const fetchRecommendations = (studentId = 'me') =>
   request<{ mode: string; recommendations: any[] }>('GET', `/api/learning/students/${encodeURIComponent(studentId)}/recommendations`);
 export const fetchClasses = (origin: OriginView = 'live') => request<{ classes: { id: string; courseName: string; curriculumId?: string }[] }>('GET', withOrigin('/api/learning/classes', origin));
 export const fetchClassInsights = (classId: string, origin: OriginView = 'live') => request<any>('GET', withOrigin(`/api/learning/classes/${encodeURIComponent(classId)}/insights`, origin));
+/** Prediction (engine switch `prediction`; 409 PREDICTION_OFF when off): per learner skill levels and the next assessment's score and range. */
+export const fetchClassPredictions = (classId: string, origin: OriginView = 'live') => request<any>('GET', withOrigin(`/api/learning/classes/${encodeURIComponent(classId)}/predictions`, origin));
 export const fetchTtu = (courseId?: string, origin: OriginView = 'live') => request<any>('GET', withOrigin(`/api/learning/analytics/ttu${courseId ? `?courseId=${encodeURIComponent(courseId)}` : ''}`, origin));
 export const fetchStrategies = () => request<{ strategies: { id: string; description: string }[] }>('GET', '/api/learning/strategies');
 export const assignIntervention = (studentId: string, objectiveId: string, strategyId?: string, note?: string) =>

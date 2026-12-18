@@ -745,6 +745,19 @@ router.get('/method-bandit/report', async (req, res, next) => {
     res.json(await shadowStats({ institutionId }));
   } catch (e) { next(e); }
 });
+// prediction (owner approved 18 Dec 2026; docs/tutor/PREDICTION_PLAN.md §5): calibration of the frozen predictions against released
+// results, for one school or all: MAE, bias, 80%-range coverage per assessment and per skill, and the last-3-scores baseline. Reads
+// only; counts and rates, no learner ids. 409 while the switch is off.
+router.get('/prediction/report', async (req, res, next) => {
+  try {
+    const { predictionOn, calibrationReport } = await import('../services/prediction/predictionService');
+    if (!predictionOn()) { res.status(409).json({ error: 'prediction is switched off', code: 'PREDICTION_OFF' }); return; }
+    const q = req.query.institutionId;
+    const institutionId = typeof q === 'string' && /^[A-Za-z0-9_.:@-]{1,128}$/.test(q) ? q : undefined;
+    if (typeof q === 'string' && !institutionId) { res.status(400).json({ error: 'institutionId: letters, digits and _.:@- only' }); return; }
+    res.json(await calibrationReport({ institutionId }));
+  } catch (e) { next(e); }
+});
 // Tutor provider checks (llmCheck.ts): the endpoint's models and timings, and one request through the adapter for the quality check.
 router.get('/llm-check', async (_req, res, next) => {
   try { res.json(await llmCheck()); } catch (e) { next(e); }
