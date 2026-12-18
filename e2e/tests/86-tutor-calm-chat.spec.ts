@@ -27,10 +27,13 @@ test('learner chat: thinking spark, tutor reaction on the answer, suggestion chi
     const text = String((route.request().postDataJSON() as { text?: string; message?: string })?.text ?? (route.request().postDataJSON() as { message?: string })?.message ?? '');
     sent.push(text);
     const first = sent.length === 1;
+    const arabic = /[\u0600-\u06FF]/.test(text);
     await new Promise((r) => setTimeout(r, 1500)); // long enough to see the tutor thinking
     return json(route, {
       userMessage: { role: 'user', text },
-      assistantMessage: first
+      assistantMessage: arabic
+        ? { role: 'assistant', text: 'برافو! **الكلوروفيل** هو اللي بيدّي الورق لونه الأخضر.', timestamp: new Date(Date.now() + 2000).toISOString(), meta: { reaction: 'celebrate' } }
+        : first
         ? { role: 'assistant', text: 'Exactly right! **Chlorophyll** makes leaves green.', timestamp: new Date().toISOString(), meta: { reaction: 'celebrate' } }
         : { role: 'assistant', text: 'Here is a hint: think about which colour of light the leaf does not use.', timestamp: new Date(Date.now() + 1000).toISOString(), meta: {} },
     });
@@ -61,6 +64,8 @@ test('learner chat: thinking spark, tutor reaction on the answer, suggestion chi
 
   // The tutor is working: the spark and its words, then the reply.
   await expect(f.getByTestId('tutor-thinking')).toBeVisible({ timeout: 10_000 });
+  await expect(f.getByTestId('tutor-panel').locator('.tm-sheet-mark')).toHaveAttribute('data-thinking', 'true');
+  await shot(page, '86-tutor-calm-thinking');
   const reply = f.getByTestId('tutor-reply').filter({ hasText: 'Exactly right!' }).last();
   await expect(reply).toBeVisible({ timeout: 30_000 });
   await expect(f.getByTestId('tutor-thinking')).toHaveCount(0);
@@ -92,6 +97,14 @@ test('learner chat: thinking spark, tutor reaction on the answer, suggestion chi
   await tabs.getByRole('tab', { name: 'Chat' }).click();
   await expect(tabs).toHaveAttribute('data-tab', 'chat');
   await expect(f.getByTestId('tutor-input')).toBeVisible();
+
+  // An Arabic question: the thinking words and the reply read right to left.
+  await f.getByTestId('tutor-input').fill('هل هو الكلوروفيل؟');
+  await f.getByTestId('tutor-input').press('Enter');
+  await expect(f.getByTestId('tutor-thinking')).toHaveAttribute('dir', 'rtl', { timeout: 10_000 });
+  await expect(f.getByTestId('tutor-reply').filter({ hasText: 'برافو' }).last()).toBeVisible({ timeout: 30_000 });
+  await expect(f.getByTestId('tutor-reaction')).toHaveCount(2);
+  await shot(page, '86-tutor-calm-arabic');
 
   // Reduce motion (the device setting): nothing on the chat moves.
   await page.emulateMedia({ reducedMotion: 'reduce' });
