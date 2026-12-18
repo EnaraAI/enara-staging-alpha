@@ -115,7 +115,9 @@ test('learner chat: thinking spark, tutor reaction on the answer, suggestion chi
     return Math.round(el.scrollHeight - el.scrollTop - el.clientHeight);
   })).toBeLessThanOrEqual(2);
   await expect(arReply).toBeInViewport();
-  await shot(page, '86-tutor-calm-arabic');
+  // A full-page capture resizes the page for a moment and the framed chat jumps back up the list,
+  // so this one picture is taken of the window as it stands.
+  await shot({ screenshot: (o) => page.screenshot({ ...o, fullPage: false }) }, '86-tutor-calm-arabic');
 
   // Reduce motion (the device setting): nothing on the chat moves.
   await page.emulateMedia({ reducedMotion: 'reduce' });
