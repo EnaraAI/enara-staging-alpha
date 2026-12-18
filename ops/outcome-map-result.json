@@ -1,18 +1,929 @@
 {
-  "at": "2026-12-18T18:18:03.841Z",
+  "at": "2026-12-18T19:01:26.374Z",
   "results": [
     {
       "route": "outcome-map/report",
       "body": null,
-      "status": 404,
-      "ms": 751,
+      "status": 200,
+      "ms": 879,
       "result": {
-        "error": {
-          "code": "NOT_FOUND",
-          "message": "Route not found",
-          "requestId": "04964619-70f6-4e7f-8999-007eff687c4c"
+        "framework": "nafs2026",
+        "links": {
+          "total": 0,
+          "keys": 0,
+          "byMethod": {},
+          "byStatus": {},
+          "bySubject": {},
+          "byGrade": {}
         },
-        "message": "Route not found"
+        "decisions": {
+          "total": 0,
+          "byResult": {},
+          "noLinkReasons": {}
+        },
+        "aiSpentUsd": 0,
+        "aiCapUsd": 1,
+        "coverage": {
+          "outcomes": 149,
+          "covered": 0,
+          "perOutcome": [
+            {
+              "code": "3-2-1-1-1",
+              "subject": "reading",
+              "grade": 3,
+              "links": 0
+            },
+            {
+              "code": "3-2-1-1-2",
+              "subject": "reading",
+              "grade": 3,
+              "links": 0
+            },
+            {
+              "code": "3-2-1-1-3",
+              "subject": "reading",
+              "grade": 3,
+              "links": 0
+            },
+            {
+              "code": "6-2-1-1-1",
+              "subject": "reading",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-2-1-1-2",
+              "subject": "reading",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-2-1-1-3",
+              "subject": "reading",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "9-2-1-1-1",
+              "subject": "reading",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-2-1-1-2",
+              "subject": "reading",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-2-1-1-3",
+              "subject": "reading",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "3-4-1-1-1",
+              "subject": "math",
+              "grade": 3,
+              "links": 0
+            },
+            {
+              "code": "3-4-1-1-2",
+              "subject": "math",
+              "grade": 3,
+              "links": 0
+            },
+            {
+              "code": "3-4-1-2-1",
+              "subject": "math",
+              "grade": 3,
+              "links": 0
+            },
+            {
+              "code": "3-4-1-2-2",
+              "subject": "math",
+              "grade": 3,
+              "links": 0
+            },
+            {
+              "code": "3-4-2-1-1",
+              "subject": "math",
+              "grade": 3,
+              "links": 0
+            },
+            {
+              "code": "3-4-2-2-1",
+              "subject": "math",
+              "grade": 3,
+              "links": 0
+            },
+            {
+              "code": "3-4-2-2-2",
+              "subject": "math",
+              "grade": 3,
+              "links": 0
+            },
+            {
+              "code": "3-4-3-1-1",
+              "subject": "math",
+              "grade": 3,
+              "links": 0
+            },
+            {
+              "code": "3-4-3-2-1",
+              "subject": "math",
+              "grade": 3,
+              "links": 0
+            },
+            {
+              "code": "3-4-3-2-2",
+              "subject": "math",
+              "grade": 3,
+              "links": 0
+            },
+            {
+              "code": "3-4-3-2-3",
+              "subject": "math",
+              "grade": 3,
+              "links": 0
+            },
+            {
+              "code": "3-4-3-2-4",
+              "subject": "math",
+              "grade": 3,
+              "links": 0
+            },
+            {
+              "code": "3-4-4-1-1",
+              "subject": "math",
+              "grade": 3,
+              "links": 0
+            },
+            {
+              "code": "6-4-1-1-1",
+              "subject": "math",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-4-1-1-2",
+              "subject": "math",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-4-1-1-3",
+              "subject": "math",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-4-1-2-1",
+              "subject": "math",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-4-1-2-2",
+              "subject": "math",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-4-1-2-3",
+              "subject": "math",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-4-1-2-4",
+              "subject": "math",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-4-1-2-5",
+              "subject": "math",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-4-1-2-6",
+              "subject": "math",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-4-1-2-7",
+              "subject": "math",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-4-2-1-1",
+              "subject": "math",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-4-2-2-1",
+              "subject": "math",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-4-3-1-1",
+              "subject": "math",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-4-3-1-2",
+              "subject": "math",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-4-3-2-1",
+              "subject": "math",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-4-3-3-1",
+              "subject": "math",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-4-3-3-2",
+              "subject": "math",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-4-3-3-3",
+              "subject": "math",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-4-4-1-1",
+              "subject": "math",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-4-4-2-1",
+              "subject": "math",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-4-4-3-1",
+              "subject": "math",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "9-4-1-1-1",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-1-1-2",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-1-2-1",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-1-2-2",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-1-2-3",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-2-1-1",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-2-1-2",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-2-2-1",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-2-2-2",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-2-2-3",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-2-2-4",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-2-2-5",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-3-1-1",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-3-1-2",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-3-1-3",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-3-1-4",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-3-1-5",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-3-2-1",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-3-2-2",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-3-3-1",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-3-3-2",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-3-3-3",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-4-1-1",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-4-2-1",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-4-4-3-1",
+              "subject": "math",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "6-5-1-1-1",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-1-1-2",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-1-1-3",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-1-1-4",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-1-2-1",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-1-3-1",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-1-3-2",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-1-3-3",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-1-3-4",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-1-3-5",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-1-4-1",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-2-1-1",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-2-1-2",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-2-1-3",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-2-1-4",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-2-2-1",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-2-2-2",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-2-2-3",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-2-3-1",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-2-3-2",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-2-4-1",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-2-4-2",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-2-5-1",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-2-5-2",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-3-1-1",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-3-1-2",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-3-1-3",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-3-1-4",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-3-2-1",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-3-2-2",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-3-2-3",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-3-2-4",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "6-5-3-2-5",
+              "subject": "science",
+              "grade": 6,
+              "links": 0
+            },
+            {
+              "code": "9-5-1-1-1",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-1-1-2",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-1-1-3",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-1-2-1",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-1-3-1",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-1-3-2",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-1-3-3",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-1-3-4",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-1-3-5",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-1-3-6",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-1-4-1",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-1-4-2",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-1-1",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-1-2",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-1-3",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-1-4",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-1-5",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-1-6",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-1-7",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-1-8",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-2-1",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-2-2",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-2-3",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-2-4",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-2-5",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-2-6",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-3-1",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-3-2",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-3-3",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-3-4",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-4-1",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-4-2",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-4-3",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-4-4",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-4-5",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-5-1",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-2-5-2",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-3-1-1",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-3-1-2",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-3-2-1",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-3-2-2",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-3-2-3",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-3-2-4",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-3-2-5",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-3-2-6",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-3-2-7",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-3-3-1",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            },
+            {
+              "code": "9-5-3-3-2",
+              "subject": "science",
+              "grade": 9,
+              "links": 0
+            }
+          ]
+        },
+        "itemFlags": []
       }
     },
     {
@@ -22,15 +933,75 @@
         "useAi": true,
         "gradeBands": true
       },
-      "status": 404,
-      "ms": 785,
+      "status": 200,
+      "ms": 16921,
       "result": {
-        "error": {
-          "code": "NOT_FOUND",
-          "message": "Route not found",
-          "requestId": "70b89ce5-57fa-49ce-8138-3d1671fd9989"
+        "enabled": true,
+        "dryRun": true,
+        "useAi": true,
+        "thresholds": {
+          "hi": 0.88,
+          "margin": 0.03,
+          "twoGap": 0.01,
+          "lo": 0.78
         },
-        "message": "Route not found"
+        "gradeBands": true,
+        "objectivesSeen": 115,
+        "keys": 13,
+        "evaluated": 13,
+        "skipped": {
+          "not_saudi": 54,
+          "grade_not_in_nafs": 9,
+          "no_grade": 12,
+          "subject_not_in_nafs": 24
+        },
+        "appliedByEmbedding": 2,
+        "twoOutcomeLinks": 2,
+        "unclear": 11,
+        "noCloseOutcome": 0,
+        "sentToAi": 0,
+        "appliedByAi": 0,
+        "aiNoLink": {},
+        "notSentBudget": 0,
+        "ai": {
+          "capUsd": 1,
+          "spentBeforeUsd": 0,
+          "wouldSend": 11,
+          "estimatedAllUsd": 0.009998,
+          "estimatedWithinCapUsd": 0.009998,
+          "actualUsd": 0,
+          "status": "dry_run_not_called"
+        },
+        "linksWritten": 0,
+        "distribution": {
+          "n": 13,
+          "top1": {
+            "min": 0.818,
+            "p10": 0.829,
+            "p25": 0.832,
+            "median": 0.873,
+            "p75": 0.891,
+            "p90": 0.893,
+            "max": 0.909
+          },
+          "margin": {
+            "min": 0.001,
+            "p10": 0.001,
+            "p25": 0.002,
+            "median": 0.007,
+            "p75": 0.011,
+            "p90": 0.016,
+            "max": 0.018
+          },
+          "histogramTop1": {
+            "0.80-0.82": 1,
+            "0.82-0.84": 3,
+            "0.84-0.86": 1,
+            "0.86-0.88": 3,
+            "0.88-0.90": 4,
+            "0.90-0.92": 1
+          }
+        }
       }
     },
     {
@@ -38,29 +1009,43 @@
       "body": {
         "dryRun": true
       },
-      "status": 404,
-      "ms": 226,
+      "status": 200,
+      "ms": 25977,
       "result": {
-        "error": {
-          "code": "NOT_FOUND",
-          "message": "Route not found",
-          "requestId": "a3c383bb-f6bd-4bef-98ce-ee793c97e8b9"
+        "dryRun": true,
+        "minAnswers": 30,
+        "assessments": 129,
+        "links": 489,
+        "judged": 0,
+        "notJudged": {
+          "too_few_answers": 489,
+          "too_few_per_group": 0
         },
-        "message": "Route not found"
+        "flagged": {
+          "masters_fail": 0,
+          "no_mastery_gap": 0
+        },
+        "cleared": 0,
+        "sample": []
       }
     },
     {
       "route": "method-bandit/report",
       "body": null,
-      "status": 404,
-      "ms": 230,
+      "status": 200,
+      "ms": 784,
       "result": {
-        "error": {
-          "code": "NOT_FOUND",
-          "message": "Route not found",
-          "requestId": "fc8c4500-41d1-4b94-b762-9131c7911951"
+        "institutionId": "all",
+        "logs": 0,
+        "agreementRate": null,
+        "armSpread": {
+          "bandit": {},
+          "rules": {}
         },
-        "message": "Route not found"
+        "logsPerRule": {},
+        "rewardStatus": {},
+        "meanRewardPerArm": {},
+        "perSchool": []
       }
     }
   ]
