@@ -7,7 +7,7 @@ export const tutorOpsRouter = Router();
 const router = tutorOpsRouter;
 
 /** The paths this router serves (stagingSeed.ts lets exactly these through to it). */
-export const TUTOR_OPS_PATHS = ['/method-bandit/settle', '/method-bandit/report', '/outcome-map/run', '/outcome-map/report', '/outcome-map/qmatrix', '/self-evolve/run', '/self-evolve/report'] as const;
+export const TUTOR_OPS_PATHS = ['/method-bandit/settle', '/method-bandit/report', '/outcome-map/run', '/outcome-map/report', '/outcome-map/qmatrix', '/outcome-map/objectives', '/self-evolve/run', '/self-evolve/report'] as const;
 
 // methodBandit (owner approved 18 Dec 2026, shadow only; docs/tutor/METHOD_BANDIT_PLAN.md steps 2-3). settle: fill rewards on one school's
 // open shadow rows from stored turn markers (writes only the bandit's own collections; no AI, $0). report: shadow stats for one school or
@@ -56,6 +56,14 @@ router.get('/outcome-map/report', async (_req, res, next) => {
     const { outcomeMapOn, outcomeMapReport } = await import('../services/outcomeMap/run');
     if (!outcomeMapOn()) { omOff(res); return; }
     res.json(await outcomeMapReport());
+  } catch (e) { next(e); }
+});
+// Where the objectives come from: grouped counts by school, curriculum, subject, origin, language and status, with the NAFS scope verdict.
+router.get('/outcome-map/objectives', async (_req, res, next) => {
+  try {
+    const { outcomeMapOn, objectiveBreakdown } = await import('../services/outcomeMap/run');
+    if (!outcomeMapOn()) { omOff(res); return; }
+    res.json(await objectiveBreakdown());
   } catch (e) { next(e); }
 });
 router.post('/outcome-map/qmatrix', async (req, res, next) => {
