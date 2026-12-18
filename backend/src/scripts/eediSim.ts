@@ -33,6 +33,10 @@
 // frozen at the start); and, if --assist-metrics points to assistSim.ts's output, ASSISTments 2009-2010 assignments.
 // Live-feature model: boosted trees on the 15 features ENARA can compute live (LIVE_FEATS), at most 150 trees of depth 5,
 // exported with its feature order and recipes to <out>/eedi_gbdt_model.json (exportLiveModel) and checked after a JSON round trip.
+// Range fix (report section "Range fix", eediRange.ts): the old 80% range assumes independent answers. On part-B training students
+// (quiz attempts and built tests) it fits (b) a shared per-assessment logit shift u ~ Normal(0, sigma^2), sigma by history bucket
+// and by kind (one sitting / over days), by maximum likelihood with Gauss-Hermite quadrature, and (c) residual quantiles around the
+// median by length; compares (a), (b), (c) on test students, and exports the live model's sigma table (rangeShift in the JSON).
 //
 // Skills: each question's deepest subject in Eedi's tree (level 3 = leaf in the public files) or --skill-level 2. Top-level
 // topic: the question's level-1 subject. Eedi has no prerequisite links, so T and L0 are not prerequisite-scaled.
@@ -56,6 +60,7 @@ import { guessFor, resolveParams, KT_BOUNDS, KT_PARAM_VERSION, type KtParams } f
 import { ktTuning, ruleFor } from '../services/kt/config';
 import { ITEM_FORMAT_SEED } from '../data/kt/itemFormats';
 import { fitGbdt, gbdtProb, gbdtRaw, rng32, scoreStats, type Gbdt } from './eediGbdt';
+import { AssessStore, GH, GH_POINTS, HIST_EDGES, RangeRec, clip100, distSummary, fitSigmaTable, histLabel, residualQuantiles, sampleForFit, shiftDist, sigmaOf, storedMedian, type SigmaTable } from './eediRange';
 
 // ------------------------------------------------------------------------------------------------ options
 
@@ -709,6 +714,61 @@ function fitRichLr(X: Float32Array, y: Uint8Array, n: number): RichLr {
 }
 const richLrProb = (m: RichLr, x: Float32Array, o: number) => { let z = m.w[0]; for (let f = 0; f < NF; f += 1) z += (m.w[f + 1] * (x[o + f] - m.mu[f])) / m.sd[f]; return sigmoid(z); };
 
+/** Answer arrays of one student group (test rows or training rows): question, right, time, quiz; and question -> top-level topic. */
+interface RowArrays { Q: ArrayLike<number>; Y: ArrayLike<number>; T: ArrayLike<number>; QZ: ArrayLike<number>; topicOf: Map<number, number> }
+interface WinOut { N: number; gbPs: number[]; livePs: number[]; blPs: number[]; qPs: number[]; right: number; lastT: number; quizzes: number }
+
+/**
+ * Longer built tests starting at a quiz start (position s in the student's time-ordered rows, time t0): for each N in
+ * WINDOW_NS, the next N answers in the quiz's main top-level topic within WINDOW_DAYS, when there are N, not overlapping the
+ * previous built test in that topic (windowEnd). Every question is predicted from the state frozen at t0 (each keeps its own
+ * quiz context). Used on test students (report) and on part-B training students (range fits).
+ */
+function builtWindowsAt(fs: FeatState, rows: ArrayLike<number>, s: number, t0: number, topic: number, A: RowArrays, attLenAt: Int32Array, windowEnd: Map<string, number>, m: { gb: Gbdt; gbLive: Gbdt; blend: (pKt: number, qa: number, run: number) => number }, tried: Map<number, number> | null, buf: { b: Float32Array }, lbuf: Float32Array): WinOut[] {
+  const out: WinOut[] = [];
+  for (const N of WINDOW_NS) {
+    const key = `${N}:${topic}`;
+    if (t0 <= (windowEnd.get(key) ?? -Infinity)) continue;
+    if (tried) tried.set(N, (tried.get(N) ?? 0) + 1);
+    const pick: number[] = [];
+    for (let x = s; x < rows.length && pick.length < N; x += 1) {
+      const i = rows[x];
+      if (A.T[i] > t0 + WINDOW_DAYS * DAY) break;
+      if (A.topicOf.get(A.Q[i]) === topic) pick.push(x);
+    }
+    if (pick.length < N) continue;
+    const last = rows[pick[pick.length - 1]];
+    windowEnd.set(key, A.T[last]);
+    if (N * NF > buf.b.length) buf.b = new Float32Array(N * NF);
+    const wb = buf.b;
+    const gbPs: number[] = []; const livePs: number[] = []; const blPs: number[] = []; const qPs: number[] = [];
+    const run0 = fs.runAcc(); let right = 0; const qz = new Set<number>();
+    pick.forEach((x, k) => {
+      const i = rows[x]; const q = A.Q[i];
+      fs.features(q, t0, wb, k * NF, true, { quiz: A.QZ[i], len: attLenAt[x] });
+      gbPs.push(gbdtProb(m.gb, wb, k * NF)); livePs.push(gbdtProb(m.gbLive, toLive(wb, k * NF, lbuf), 0));
+      const qa = fs.qAccOf(q)[0]; qPs.push(qa); blPs.push(m.blend(fs.kt(q, t0)[1], qa, run0));
+      right += A.Y[i]; qz.add(A.QZ[i]);
+    });
+    out.push({ N, gbPs, livePs, blPs, qPs, right, lastT: A.T[last], quizzes: qz.size });
+  }
+  return out;
+}
+
+/** The most frequent top-level topic of the given rows (ties: the first seen). */
+function mainTopic(rows: number[], A: RowArrays): number | undefined {
+  const c = new Map<number, number>();
+  for (const i of rows) { const t = A.topicOf.get(A.Q[i]); if (t !== undefined) c.set(t, (c.get(t) ?? 0) + 1); }
+  return [...c.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+}
+
+/** Length of the attempt (run of one QuizId) each position of a time-ordered row list belongs to. */
+function attemptLengths(rows: ArrayLike<number>, QZ: ArrayLike<number>): Int32Array {
+  const out = new Int32Array(rows.length);
+  for (let s = 0; s < rows.length;) { let e = s; while (e + 1 < rows.length && QZ[rows[e + 1]] === QZ[rows[s]]) e += 1; for (let x = s; x <= e; x += 1) out[x] = e - s + 1; s = e + 1; }
+  return out;
+}
+
 interface NewModelOpts { seed: number; gbdtRows: number; gbdtRounds: number; quizShare: number; quizRows: number; log: (m: string) => void }
 
 /** Rows of a training student in time order, grouped into attempts (runs of the same QuizId). */
@@ -785,33 +845,46 @@ function trainNewModels(ctx: FeatCtx, csr: { users: number[]; off: Int32Array; o
   const bOrder = Array.from({ length: U }, (_, i) => i).filter(isB).sort((a, b) => hash32(users[a], o.seed + 8) - hash32(users[b], o.seed + 8));
   const QX: number[] = []; const QY: number[] = []; const QS: number[] = []; // quiz features, actual score, student index (for the split)
   const buf = new Float32Array(64 * NF); let bStudents = 0;
+  // Range fits (see eediRange.ts): part-B quiz attempts and built tests with the per-question probabilities of the boosted trees,
+  // the live-feature trees and the KT + difficulty blend, all out of sample for the answer models.
+  const RM = ['gb', 'live', 'blend'];
+  const quizStore = new AssessStore(RM); const winStore = new AssessStore(RM);
+  const A: RowArrays = { Q: rQ, Y: rY, T: rTime, QZ: rQuiz, topicOf: ctx.qTopic };
+  const wb = { b: new Float32Array(64 * NF) }; const lb = new Float32Array(NLF);
   for (const u of bOrder) {
     if (QY.length >= o.quizRows) break;
     bStudents += 1;
     const rows = rowsOf(u); const fs = new FeatState(ctx, ownOf(rows));
     const atts = attemptsOf(rows, rQuiz);
+    const attLenAt = attemptLengths(rows, rQuiz); const windowEnd = new Map<string, number>();
     for (let a = 0; a < atts.length; a += 1) {
       const [s, e] = atts[a]; const len = e - s;
       fs.beginAttempt(rQuiz[rows[s]], len);
       if (a >= 1) {
-        const t = rTime[rows[s]]; const items: number[] = []; const gbPs: number[] = []; const lrPs: number[] = []; const blPs: number[] = [];
+        const t = rTime[rows[s]]; const items: number[] = []; const gbPs: number[] = []; const lrPs: number[] = []; const blPs: number[] = []; const livePs: number[] = [];
         const fb = len * NF > buf.length ? new Float32Array(len * NF) : buf;
         for (let x = 0; x < len; x += 1) {
           const q = rQ[rows[s + x]]; items.push(q);
           fs.features(q, t, fb, x * NF, true);
           gbPs.push(gbdtProb(gb, fb, x * NF)); lrPs.push(richLrProb(lr, fb, x * NF));
           blPs.push(blend(sigmoid(fb[x * NF]), sigmoid(fb[x * NF + 2]), sigmoid(fb[x * NF + 4])));
+          livePs.push(gbdtProb(gbLive, toLive(fb, x * NF, lb), 0));
         }
         const qf = new Float32Array(NQF); fs.quizFeatures(t, items, gbPs, lrPs, blPs, qf, 0);
         for (let i = 0; i < NQF; i += 1) QX.push(qf[i]);
         let right = 0; for (let x = s; x < e; x += 1) right += rY[rows[x]];
         QY.push((100 * right) / len); QS.push(users[u]);
+        quizStore.add(fs.seen, right, { gb: gbPs, live: livePs, blend: blPs }, len);
+        const topic = mainTopic(Array.from(rows.subarray(s, e)), A);
+        if (topic !== undefined) {
+          for (const w of builtWindowsAt(fs, rows, s, t, topic, A, attLenAt, windowEnd, { gb, gbLive, blend }, null, wb, lb)) winStore.add(fs.seen, w.right, { gb: w.gbPs, live: w.livePs, blend: w.blPs }, w.N);
+        }
       }
       for (let x = s; x < e; x += 1) { const j = rows[x]; fs.update(rQ[j], rTime[j], rY[j]); }
       fs.endAttempt(rTime[rows[e - 1]]);
     }
   }
-  log(`new models: part B ${QY.length.toLocaleString('en-US')} quiz attempts from ${bStudents} students (${((Date.now() - tB) / 1000).toFixed(0)}s)`);
+  log(`new models: part B ${QY.length.toLocaleString('en-US')} quiz attempts from ${bStudents} students, ${winStore.size.toLocaleString('en-US')} built tests for the range fits (${((Date.now() - tB) / 1000).toFixed(0)}s)`);
 
   // Split part B by student: 70% fit, 10% early stopping, 20% range calibration.
   const part = (sid: number) => { const h = hash32(sid, o.seed + 9) / 2 ** 32; return h < 0.7 ? 0 : h < 0.8 ? 1 : 2; };
@@ -845,7 +918,7 @@ function trainNewModels(ctx: FeatCtx, csr: { users: number[]; off: Int32Array; o
     features: FEAT_NAMES, quizFeatures: QUIZ_FEAT_NAMES,
     seconds: Math.round((Date.now() - t0) / 1000),
   };
-  return { gb, gbLive, lr, directPredict, info };
+  return { gb, gbLive, lr, directPredict, info, quizStore, winStore };
 }
 
 // ------------------------------------------------------------------------------------------------ noise floor
@@ -917,6 +990,81 @@ function noiseFloor(att: AttRec, attErr: Record<QModel, number[]>, gbPs: number[
     },
     parallelQuiz: { pairs: parallel.n, maePrevQuizPct: parallel.n ? parallel.absDiff / parallel.n : null, maeBoostedTreesSamePct: parallel.n ? parallel.gbErr / parallel.n : null, maeDirectSamePct: parallel.n ? parallel.directErr / parallel.n : null },
     byLength, hypothetical, models,
+  };
+}
+
+// ------------------------------------------------------------------------------------------------ range fix (fits)
+
+const RANGE_MODELS = ['gb', 'live', 'blend'] as const;
+type RangeModel = (typeof RANGE_MODELS)[number];
+type RangeKind = 'quiz' | 'window';
+interface RangeFits {
+  sigma: Record<RangeKind, Record<RangeModel, SigmaTable>>;
+  residual: { quiz: { length: string; min: number; max: number; lo: number; hi: number; count: number; heldOutCoverage: number; fallback: boolean }[]; window: { questions: number; lo: number; hi: number; count: number; heldOutCoverage: number }[] };
+  fitAssessments: { quizAttempts: number; quizAttemptsUsedForSigma: number; builtTests: Record<string, number>; builtTestsUsedForSigma: number };
+  seconds: number;
+}
+
+/**
+ * Fits both range fixes on part-B training students (never used to train the answer models): sigma tables by history bucket for
+ * each model, for one-sitting quizzes and for built tests spread over days (separately, since a multi-day test drifts), by
+ * maximum likelihood (eediRange.ts); and residual quantiles around the boosted trees' median score, by quiz length bucket and by
+ * built-test length.
+ */
+function fitRanges(qs: AssessStore, ws: AssessStore, log: (m: string) => void): RangeFits {
+  const t0 = Date.now();
+  const allQ = qs.len.map((_, i) => i);
+  const qIdx = sampleForFit(qs, allQ, 120_000);
+  const wIdx: number[] = [];
+  for (const N of WINDOW_NS) {
+    const idx = ws.tag.map((t, i) => (t === N ? i : -1)).filter((i) => i >= 0);
+    const cap = N >= 40 ? 5_000 : 12_000; const step = idx.length / Math.max(1, Math.min(cap, idx.length));
+    for (let k = 0; k < Math.min(cap, idx.length); k += 1) wIdx.push(idx[Math.floor(k * step)]);
+  }
+  const sigma = { quiz: {}, window: {} } as RangeFits['sigma'];
+  for (const m of RANGE_MODELS) {
+    sigma.quiz[m] = fitSigmaTable(qs, m, 'one sitting (quiz)', qIdx);
+    sigma.window[m] = ws.size ? fitSigmaTable(ws, m, 'over days (built test)', wIdx) : fitSigmaTable(qs, m, 'over days (no built tests: quiz values)', qIdx);
+    log(`range fit ${m}: sigma one sitting ${sigma.quiz[m].buckets.map((b) => b.sigma).join('/')} (pooled ${sigma.quiz[m].pooled.sigma}), over days ${sigma.window[m].buckets.map((b) => b.sigma).join('/')} (pooled ${sigma.window[m].pooled.sigma}) by history ${HIST_EDGES.join('/')}; ${sigma.quiz[m].seconds + sigma.window[m].seconds}s`);
+  }
+  const resQ = qs.len.map((n, i) => ({ n, r: (100 * qs.right[i]) / n - storedMedian(qs, 'gb', i) }));
+  // A length bucket with fewer than 100 part-B attempts uses the residuals of all quiz attempts (fallback).
+  const quiz = LEN_BUCKETS.map(([lo, hi, label]) => {
+    const r = residualQuantiles(resQ.filter((x) => x.n >= lo && x.n <= hi).map((x) => x.r));
+    return r.count >= 100 ? { length: label, min: lo, max: hi, ...r, fallback: false } : { length: label, min: lo, max: hi, ...residualQuantiles(resQ.map((x) => x.r)), bucketCount: r.count, fallback: true };
+  });
+  const window = WINDOW_NS.map((N) => ({ questions: N, ...residualQuantiles(ws.tag.map((t, i) => (t === N ? (100 * ws.right[i]) / ws.len[i] - storedMedian(ws, 'gb', i) : NaN)).filter(Number.isFinite)) }));
+  log(`range fit residual quantiles: quizzes ${quiz.map((q) => `${q.length} [${q.lo.toFixed(1)}, ${q.hi.toFixed(1)}]`).join(', ')}; built ${window.map((w) => `${w.questions}q [${w.lo.toFixed(1)}, ${w.hi.toFixed(1)}]`).join(', ')}`);
+  return {
+    sigma, residual: { quiz, window },
+    fitAssessments: { quizAttempts: qs.size, quizAttemptsUsedForSigma: qIdx.length, builtTests: Object.fromEntries(WINDOW_NS.map((N) => [N, ws.tag.filter((t) => t === N).length])), builtTestsUsedForSigma: wIdx.length },
+    seconds: Math.round((Date.now() - t0) / 1000),
+  };
+}
+
+/**
+ * Point and 80% range of one test assessment for every variant compared in the report's "Range fix" section:
+ * boosted trees (median and mean) with (a) the independent range, (b) the shared-shift range, (c) residual quantiles; the blend
+ * and the live-feature trees with (a) and (b); and the running-accuracy baseline (point only).
+ */
+function rangeEntries(rf: RangeFits, kind: RangeKind, hist: number, ps: Record<RangeModel, number[]>, run: number, resid: { lo: number; hi: number }) {
+  // (a) keeps the old range rule ('tails'); (b) uses the range whose mass is nearest 80% ('nearest', see distSummary).
+  const S = (m: RangeModel, sg: number | null) => { const z = Float64Array.from(ps[m], logit); return distSummary(shiftDist(z, 0, z.length, sg ?? 0), sg === null ? 'tails' : 'nearest'); };
+  const gI = S('gb', null); const gS = S('gb', sigmaOf(rf.sigma[kind].gb, hist));
+  const bI = S('blend', null); const bS = S('blend', sigmaOf(rf.sigma[kind].blend, hist));
+  const lI = S('live', null); const lS = S('live', sigmaOf(rf.sigma[kind].live, hist));
+  const R = (d: ReturnType<typeof distSummary>): [number, number] => [d.lo, d.hi];
+  return {
+    gbMedInd: { point: gI.median, range: R(gI), mass: gI.mass },
+    gbMedShift: { point: gS.median, range: R(gS), mass: gS.mass },
+    gbMedResid: { point: gI.median, range: clip100([gI.median + resid.lo, gI.median + resid.hi]) },
+    gbMeanInd: { point: gI.mean, range: R(gI), mass: gI.mass },
+    gbMeanShift: { point: gS.mean, range: R(gS), mass: gS.mass },
+    blendInd: { point: bI.mean, range: R(bI), mass: bI.mass },
+    blendShift: { point: bS.mean, range: R(bS), mass: bS.mass },
+    liveInd: { point: lI.median, range: R(lI), mass: lI.mass },
+    liveShift: { point: lS.median, range: R(lS), mass: lS.mass },
+    running: { point: 100 * run },
   };
 }
 
@@ -1002,6 +1150,34 @@ function exportLiveModel(gb: Gbdt, g0: number, extra: Record<string, unknown>) {
       value: Array.from(gb.value[t], (v, k) => (f[k] < 0 ? p6(v) : 0)),
     })),
     ...extra,
+  };
+}
+
+/** The shared-shift range for the exported live-feature model: sigma table and how to use it (eedi_gbdt_model.json, rangeShift). */
+function exportRangeShift(rf: RangeFits, groups: { key: string; kind: string; count: number; variants: Record<string, { coverage80: number | null; meanWidthPct: number | null }> }[]) {
+  const r3 = (v: number) => Math.round(v * 1000) / 1000;
+  const bucketRows = rf.sigma.quiz.live.buckets.map((b, k) => ({ bucket: k, earlierAnswersMin: k === 0 ? 0 : HIST_EDGES[k - 1], earlierAnswersMax: k < HIST_EDGES.length ? HIST_EDGES[k] - 1 : null }));
+  const pick = (k: string, v: string) => { const g = groups.find((x) => x.key === k); const x = g?.variants[v]; return g && x ? { assessments: g.count, coverage80: x.coverage80 === null ? null : r3(x.coverage80), meanWidthPoints: x.meanWidthPct === null ? null : r3(x.meanWidthPct) } : null; };
+  return {
+    what: '80% range for a whole assessment score (share right over its questions) from this model\'s per-question P(right), allowing for one student\'s answers in an assessment moving together (current ability, topic, the day): every question of the assessment gets the same shift u ~ Normal(0, sigma^2) on the logit scale.',
+    fittedOn: 'held-out Eedi training students (part B: never used to train the trees), by maximum likelihood of their assessment scores with this model\'s own probabilities; Poisson-binomial with u integrated by 20-point Gauss-Hermite quadrature. script: backend/src/scripts/eediSim.ts (fitRanges) + eediRange.ts',
+    historyBuckets: bucketRows,
+    sigma: { oneSitting: rf.sigma.quiz.live.buckets.map((b) => b.sigma), overDays: rf.sigma.window.live.buckets.map((b) => b.sigma) },
+    pooledSigma: { oneSitting: rf.sigma.quiz.live.pooled.sigma, overDays: rf.sigma.window.live.pooled.sigma },
+    sigmaMeaning: 'sigma[kind][bucket]: oneSitting for a test or quiz taken in one go (fitted on Eedi quizzes); overDays for questions answered over several days (fitted on Eedi tests built from the next 20 or 40 answers in a topic within 14 days, about 5-7 days on average). bucket from the student\'s number of earlier answers before the assessment (historyBuckets).',
+    use: [
+      '1. For each question j of the assessment (n questions), z_j = logit(P(right)) from this model, P clipped to [1e-4, 1 - 1e-4].',
+      '2. sigma = sigma[kind][bucket]. a = sqrt(1 + pi * sigma^2 / 8): scaling z by a keeps the average P(right) over u at the model\'s own P(right), so the point estimate does not move.',
+      '3. For each quadrature point h (T[h], W[h] below): p_jh = sigmoid(a * z_j + sigma * T[h]); the distribution of the number right k = 0..n by the Poisson-binomial DP (d[0] = 1; for each question, for k from j+1 down to 1: d[k] = d[k] (1 - p) + d[k-1] p; d[0] *= 1 - p). Mix: dist[k] = sum over h of W[h] * d_h[k].',
+      '4. 80% range: L = lowest k with cumulative dist >= 0.1, H = lowest k with cumulative dist >= 0.9; of the four ranges [lo, hi] with lo in {L, L + 1}, hi in {H - 1, H}, lo <= hi, keep the one whose mass (sum of dist[lo..hi]) is nearest 0.8 (ties: the wider). Whole-number scores make [L, H] hold more than 80%; this keeps the range about 80%. Report 100 lo / n to 100 hi / n. Median = lowest k with cumulative >= 0.5; mean = sum k dist[k] / n x 100 (about the plain mean of P(right) x 100).',
+      'Same result by random draws (slower; use a seeded generator): draw u ~ Normal(0, sigma^2) M >= 2000 times, each time the Poisson-binomial with p_j = sigmoid(a z_j + u), and average the distributions.',
+    ],
+    quadrature: { points: GH_POINTS, T: Array.from(GH.T, (v) => Number(v.toPrecision(15))), W: Array.from(GH.W, (v) => Number(v.toPrecision(15))), meaning: 'E f(u) for u ~ Normal(0, 1) ~ sum W[h] f(T[h]); for Normal(0, sigma^2) use sigma * T[h]' },
+    checkOnEediTestStudents: {
+      oldIndependentRange: { allQuizzes: pick('quizAll', 'liveInd'), quizzes20Plus: pick('quiz20', 'liveInd'), built20: pick('built20', 'liveInd'), built40: pick('built40', 'liveInd') },
+      sharedShiftRange: { allQuizzes: pick('quizAll', 'liveShift'), quizzes20Plus: pick('quiz20', 'liveShift'), built20: pick('built20', 'liveShift'), built40: pick('built40', 'liveShift') },
+      note: 'coverage = share of test assessments whose real score fell inside the range (target 0.8). The old rule holds 80% or more of its own distribution because scores are whole numbers right (85-90% on short quizzes); the shared-shift rule (step 4) takes the range nearest 80%.',
+    },
   };
 }
 
@@ -1169,6 +1345,9 @@ async function main() {
   for (let j = 0; j < rN; j += 1) { const z = rQuiz[j]; if (z < 0) continue; quizRight.set(z, (quizRight.get(z) ?? 0) + rY.a[j]); quizTotal.set(z, (quizTotal.get(z) ?? 0) + 1); }
   const ctx: FeatCtx = { paramsOf: fit.paramsOf, qSkill, qArea, qTopic, qRight, qTotal, quizRight, quizTotal, g0: globalAcc };
   const nm = trainNewModels(ctx, fit.csr, rQ.a, rY.a, rTime, rQuiz, blend, { seed: o.seed, gbdtRows: o.gbdtRows, gbdtRounds: o.gbdtRounds, quizShare: o.quizShare, quizRows: o.quizRows, log });
+  // Range fix: sigma tables and residual quantiles on part-B training students (see fitRanges, eediRange.ts).
+  const rf = fitRanges(nm.quizStore, nm.winStore, log);
+  nm.quizStore.z = {}; nm.winStore.z = {};
   const tTest0 = Date.now();
 
   // Metrics holders.
@@ -1193,7 +1372,13 @@ async function main() {
   // Longer built tests: the next N answers in the quiz's top-level topic within WINDOW_DAYS of a quiz start (non-overlapping).
   const windows = new Map<number, LongRec>(WINDOW_NS.map((N) => [N, new LongRec()]));
   const windowsTried = new Map<number, number>(WINDOW_NS.map((N) => [N, 0]));
-  let wbuf = new Float32Array(64 * NF);
+  const wb = { b: new Float32Array(64 * NF) };
+  const TA: RowArrays = { Q: tQ, Y: tY, T: tTime, QZ: tQuiz, topicOf: qTopic };
+  const winModels = { gb: nm.gb, gbLive: nm.gbLive, blend };
+  // Range fix on test students: every quiz attempt, and every built test.
+  const quizRange = new RangeRec();
+  const winRange = new Map<number, RangeRec>(WINDOW_NS.map((N) => [N, new RangeRec()]));
+  const lenBucketOf = (n: number) => Math.max(0, LEN_BUCKETS.findIndex(([lo, hi]) => n >= lo && n <= hi));
   const exportCheck: number[][] = []; const exportCheckP: number[] = [];
   const tWin = { ms: 0 };
 
@@ -1209,8 +1394,7 @@ async function main() {
     let usedForQuiz = false;
     const fs = new FeatState(ctx, null);
     // Length of the attempt each answer belongs to (quiz context of the questions in a built test).
-    const attLenAt = new Int32Array(list.length);
-    for (let s = 0; s < list.length;) { let e = s; while (e + 1 < list.length && tQuiz[list[e + 1]] === tQuiz[list[s]]) e += 1; for (let x = s; x <= e; x += 1) attLenAt[x] = e - s + 1; s = e + 1; }
+    const attLenAt = attemptLengths(list, tQuiz);
     const windowEnd = new Map<string, number>(); // `${N}:${topic}` -> time of the last answer of the previous built test
     // Quiz attempts: consecutive runs of the same QuizId in the student's time order.
     for (let s = 0; s < list.length;) {
@@ -1262,6 +1446,7 @@ async function main() {
           att.halfVar.push(((nA * nB) / (n * n)) * (A - B) ** 2); att.halfA.push(A); att.halfB.push(B);
         } else { att.halfVar.push(NaN); att.halfA.push(NaN); att.halfB.push(NaN); }
         for (const m of QUIZ_MODELS) attErr[m].push(preds[m] - actual);
+        quizRange.add(n, stGb.mad, actual, rangeEntries(rf, 'quiz', fs.seen, { gb: gbPs, live: livePs, blend: blendPs }, run, rf.residual.quiz[lenBucketOf(n)]));
         if (lastQuiz !== null && lastQuizId !== tQuiz[items[0]] && tTime[items[0]] - lastQuizEnd <= 7 * DAY) {
           parallel.n += 1; parallel.absDiff += Math.abs(lastQuiz - actual); parallel.gbErr += Math.abs(preds.gbdt - actual); parallel.directErr += Math.abs(preds.quizDirect - actual);
         }
@@ -1282,36 +1467,15 @@ async function main() {
         const tw0 = Date.now();
         const t0 = tTime[items[0]];
         if (topic !== undefined) {
-          for (const N of WINDOW_NS) {
-            const key = `${N}:${topic}`;
-            if (t0 <= (windowEnd.get(key) ?? -Infinity)) continue;
-            windowsTried.set(N, windowsTried.get(N)! + 1);
-            const pick: number[] = [];
-            for (let x = s; x < list.length && pick.length < N; x += 1) {
-              const i = list[x];
-              if (tTime[i] > t0 + WINDOW_DAYS * DAY) break;
-              if (qTopic.get(tQ[i]) === topic) pick.push(x);
-            }
-            if (pick.length < N) continue;
-            const last = list[pick[pick.length - 1]];
-            windowEnd.set(key, tTime[last]);
-            if (N * NF > wbuf.length) wbuf = new Float32Array(N * NF);
-            const wGb: number[] = []; const wLive: number[] = []; const wBl: number[] = []; const wQ: number[] = [];
-            const run0 = seen ? (right + 2 * globalAcc) / (seen + 2) : globalAcc;
-            let wRight = 0; const wQuizzes = new Set<number>();
-            pick.forEach((x, k) => {
-              const i = list[x]; const q = tQ[i];
-              fs.features(q, t0, wbuf, k * NF, true, { quiz: tQuiz[i], len: attLenAt[x] });
-              wGb.push(gbdtProb(nm.gb, wbuf, k * NF)); wLive.push(gbdtProb(nm.gbLive, toLive(wbuf, k * NF, lbuf), 0));
-              const qa = qAcc(q); wQ.push(qa); wBl.push(blend(fs.kt(q, t0)[1], qa, run0));
-              wRight += tY[i]; wQuizzes.add(tQuiz[i]);
-            });
-            const sG = scoreStats(wGb);
+          for (const w of builtWindowsAt(fs, list, s, t0, topic, TA, attLenAt, windowEnd, winModels, windowsTried, wb, lbuf)) {
+            const N = w.N; const sG = scoreStats(w.gbPs);
             const m2 = (a: number[]) => (100 * a.reduce((s2, v) => s2 + v, 0)) / a.length;
-            windows.get(N)!.add(N, sG.mad, sG.madFromMedian, (100 * wRight) / N,
-              { ktFitDiff: m2(wBl), gbdt: sG.mean, gbdtMedian: sG.median, gbdtLive: m2(wLive), runningAccuracy: 100 * run0, questionAccuracy: m2(wQ) },
-              { ktFitDiff: range80(wBl), gbdt: range80(wGb), gbdtMedian: range80(wGb), gbdtLive: range80(wLive), questionAccuracy: range80(wQ) },
-              (tTime[last] - t0) / DAY, wQuizzes.size);
+            const run0 = fs.runAcc();
+            windows.get(N)!.add(N, sG.mad, sG.madFromMedian, (100 * w.right) / N,
+              { ktFitDiff: m2(w.blPs), gbdt: sG.mean, gbdtMedian: sG.median, gbdtLive: m2(w.livePs), runningAccuracy: 100 * run0, questionAccuracy: m2(w.qPs) },
+              { ktFitDiff: range80(w.blPs), gbdt: range80(w.gbPs), gbdtMedian: range80(w.gbPs), gbdtLive: range80(w.livePs), questionAccuracy: range80(w.qPs) },
+              (w.lastT - t0) / DAY, w.quizzes);
+            winRange.get(N)!.add(N, sG.mad, (100 * w.right) / N, rangeEntries(rf, 'window', fs.seen, { gb: w.gbPs, live: w.livePs, blend: w.blPs }, run0, rf.residual.window[WINDOW_NS.indexOf(N)]));
           }
         }
         tWin.ms += Date.now() - tw0;
@@ -1397,9 +1561,26 @@ async function main() {
   };
   log(`longer tests: built ${WINDOW_NS.map((N) => `${N}q ${windows.get(N)!.len.length}`).join(', ')} (${longTests.seconds}s)`);
 
+  // Range fix: the three ranges on every kind of test (ASSISTments comes from assistSim.ts's metrics).
+  const qLong = (min: number) => quizRange.len.map((n, i) => (n >= min ? i : -1)).filter((i) => i >= 0);
+  const rangeFix = {
+    how: 'Boosted trees median score with three 80% ranges: (a) independent answers (Poisson-binomial, as before); (b) shared per-assessment shift u ~ Normal(0, sigma^2) added to every question\'s logit (base logits scaled by sqrt(1 + pi sigma^2 / 8) so the mean P(right) is kept), sigma by the student\'s earlier answers, fitted by maximum likelihood (Gauss-Hermite, 20 points) on part-B training students, separately for one-sitting quizzes and built tests over days, range = the one next to the 10th-90th percentile holding nearest 80%; (c) residual quantiles: 10th/90th percentile of (actual - median) on part-B training students, by quiz length bucket or built-test length, added to the median. Points: median and mean of each distribution.',
+    histEdges: HIST_EDGES, quadraturePoints: GH_POINTS,
+    sigma: rf.sigma, residual: rf.residual, fitAssessments: rf.fitAssessments, fitSeconds: rf.seconds,
+    groups: [
+      { key: 'quizAll', label: `All Eedi quizzes (median ${noise.quizLength.median} questions)`, kind: 'quiz', ...quizRange.summary() },
+      { key: 'quiz15', label: 'Real Eedi quizzes, 15+ questions', kind: 'quiz', ...quizRange.summary(qLong(15)) },
+      { key: 'quiz20', label: 'Real Eedi quizzes, 20+ questions', kind: 'quiz', ...quizRange.summary(qLong(20)) },
+      ...WINDOW_NS.map((N) => ({ key: `built${N}`, label: `Built ${N}-question tests (over days)`, kind: 'window', ...winRange.get(N)!.summary() })),
+    ],
+  };
+  const cov = (g: { variants: Record<string, { coverage80: number | null }> }, k: string) => g.variants[k]?.coverage80 ?? null;
+  log(`range fix on test: ${rangeFix.groups.map((g) => `${g.key} cov ind ${pc(cov(g, 'gbMedInd'))} shift ${pc(cov(g, 'gbMedShift'))} resid ${pc(cov(g, 'gbMedResid'))}`).join('; ')}`);
+
   // Export the live-feature model and check the JSON against the in-memory model.
   const liveSummary = { nextAnswer: { auc: nextRes.gbdtLive.auc, logLoss: nextRes.gbdtLive.logLoss, brier: nextRes.gbdtLive.brier }, quizMaePct: quizRes.gbdtLive.maePct, builtTestMaePct: Object.fromEntries(longTests.builtTests.map((b) => [b.questions, b.models.gbdtLive?.maePct ?? null])) };
-  const exported = exportLiveModel(nm.gbLive, globalAcc, { metricsOnEediTestStudents: liveSummary, generatedAt: new Date().toISOString() });
+  const rangeShift = exportRangeShift(rf, rangeFix.groups);
+  const exported = exportLiveModel(nm.gbLive, globalAcc, { metricsOnEediTestStudents: liveSummary, rangeShift, generatedAt: new Date().toISOString() });
   const parsed = JSON.parse(JSON.stringify(exported));
   let exportMaxDiff = 0; exportCheck.forEach((x, k) => { exportMaxDiff = Math.max(exportMaxDiff, Math.abs(evalExported(parsed, x) - exportCheckP[k])); });
   log(`live model export: ${exported.trees.length} trees; JSON vs model max P difference ${exportMaxDiff.toExponential(2)} on ${exportCheck.length} test rows`);
@@ -1419,6 +1600,7 @@ async function main() {
     nextQuiz: quizRes,
     noiseFloor: noise,
     longTests,
+    rangeFix,
     liveModel: { ...nm.info.liveBoostedTrees, file: 'eedi_gbdt_model.json', exportedTrees: exported.trees.length, exportCheckMaxPDiff: exportMaxDiff, exportCheckRows: exportCheck.length, ...liveSummary },
     assistments,
     newModels: nm.info,
@@ -1512,6 +1694,64 @@ function longTestsSection(L: string[], m: any) {
   L.push('');
 }
 
+/** The "Range fix" section: the old independent range against the shared-shift and residual-quantile ranges on every test kind. */
+function rangeFixSection(L: string[], m: any) {
+  const rf = m.rangeFix; if (!rf) return;
+  const as = m.assistments && !m.assistments.notRun ? m.assistments.rangeFix : null;
+  const groups: any[] = [...rf.groups, ...(as ? as.groups.map((g: any) => ({ ...g, key: `assist${g.minProblems}`, label: `ASSISTments, ${g.minProblems}+ problems`, kind: 'assignment' })) : [])].filter((g) => g.count);
+  const n0 = (v: number) => v.toLocaleString('en-US');
+  const V = (g: any, k: string) => g.variants?.[k] ?? null;
+  const cw = (g: any, k: string) => { const x = V(g, k); return x && x.coverage80 !== null ? `${pc(x.coverage80)} / ${f1(x.meanWidthPct)}` : 'n/a'; };
+  const inTarget = (c: number | null) => c !== null && c >= 0.78 - 1e-9 && c <= 0.82 + 1e-9;
+  L.push('## Range fix', '');
+  L.push('The old 80% range treats each answer in an assessment as independent. One student\'s answers in one assessment move together (current ability, topic, the day), so the real score spreads more and the old range is too narrow on long tests. Two fixes, both fitted on training students only (part B, which the answer models never saw), compared on test students:', '');
+  L.push('- **(b) Shared shift**: every question of an assessment gets the same shift u ~ Normal(0, sigma^2) on the logit scale (the model\'s logits scaled by sqrt(1 + pi sigma^2 / 8), so the average P(right) stays the model\'s own). sigma depends on how many earlier answers the student has, and on the kind of test (one sitting, or built over days, which drifts). Fitted by maximum likelihood of the training students\' assessment scores (Poisson-binomial, u integrated by 20-point Gauss-Hermite quadrature: exact and deterministic, so no random draws to seed). The range: of the ranges next to the 10th-90th percentile, the one holding nearest 80% of that distribution (whole-number scores make the plain percentile range hold more than 80%, often 85-90% on short tests).');
+  L.push('- **(c) Residual quantiles**: the 10th and 90th percentile of (real score - median prediction) on training students, by assessment length (nudged one step where ties make it hold more than 80% of those training residuals), added to the median. Calibrated by construction, but the same width for every student.', '');
+  L.push('Cells are "80% coverage / mean width in points"; target coverage 78-82%. MAE is the boosted trees\' median score (independent answers); the floor is the noise floor of that test kind.', '');
+  L.push('| Test | Count | Floor | Running accuracy MAE | Boosted trees median MAE | Above floor | (a) old independent | (b) shared shift | (c) residual quantiles |', '|---|---|---|---|---|---|---|---|---|');
+  for (const g of groups) L.push(`| ${g.label} | ${n0(g.count)} | ${f1(g.floorPct)} | ${f1(V(g, 'running')?.maePct)} | ${f1(V(g, 'gbMedInd')?.maePct)} | ${f1(V(g, 'gbMedInd')?.aboveFloorPct)} | ${cw(g, 'gbMedInd')} | ${cw(g, 'gbMedShift')} | ${cw(g, 'gbMedResid')} |`);
+  L.push('', 'Other points and models with the shared shift (MAE in points; coverage old -> shared shift). "Promised" is the share of the model\'s own distribution inside its range (the old rule gives 80% or more because scores are whole numbers right; the shared-shift range takes the one nearest 80%): coverage near the promise means a calibrated distribution.', '');
+  L.push('| Test | Shift median MAE | Shift mean MAE | Promised (a) -> (b) | Blend (KT + difficulty) MAE | Blend coverage | Live-feature trees coverage |', '|---|---|---|---|---|---|---|');
+  const arrow = (g: any, a: string, b: string, f: (x: any) => string) => (V(g, a) && V(g, b) ? `${f(V(g, a))} -> ${f(V(g, b))}` : 'n/a');
+  for (const g of groups) L.push(`| ${g.label} | ${f1(V(g, 'gbMedShift')?.maePct)} | ${f1(V(g, 'gbMeanShift')?.maePct)} | ${arrow(g, 'gbMedInd', 'gbMedShift', (x) => pc(x.promised80))} | ${f1(V(g, 'blendInd')?.maePct)} | ${arrow(g, 'blendInd', 'blendShift', (x) => pc(x.coverage80))} | ${V(g, 'liveInd') ? arrow(g, 'liveInd', 'liveShift', (x) => pc(x.coverage80)) : 'n/a'} |`);
+  // Fitted sigma.
+  const st = rf.sigma; const hist = st.quiz.gb.buckets.map((b: any) => b.history);
+  const sv = (t: any, k: number) => (t ? `${f2(t.buckets[k].sigma)}${t.buckets[k].fromPooled ? '*' : ''}` : 'n/a');
+  L.push('', 'Fitted sigma (logit scale) by the student\'s earlier answers before the assessment (* = too few training assessments in that row: the pooled value):', '');
+  L.push(`| Earlier answers | Boosted trees, one sitting | Boosted trees, over days | Live-feature trees, one sitting | Live-feature trees, over days | Blend, one sitting | Blend, over days |${as ? ' ASSISTments boosted trees | ASSISTments blend |' : ''}`, `|---|---|---|---|---|---|---|${as ? '---|---|' : ''}`);
+  hist.forEach((h: string, k: number) => L.push(`| ${h} | ${sv(st.quiz.gb, k)} | ${sv(st.window.gb, k)} | ${sv(st.quiz.live, k)} | ${sv(st.window.live, k)} | ${sv(st.quiz.blend, k)} | ${sv(st.window.blend, k)} |${as ? ` ${sv(as.sigma.gb, k)} | ${sv(as.sigma.blend, k)} |` : ''}`));
+  L.push(`| pooled | ${f2(st.quiz.gb.pooled.sigma)} | ${f2(st.window.gb.pooled.sigma)} | ${f2(st.quiz.live.pooled.sigma)} | ${f2(st.window.live.pooled.sigma)} | ${f2(st.quiz.blend.pooled.sigma)} | ${f2(st.window.blend.pooled.sigma)} |${as ? ` ${f2(as.sigma.gb.pooled.sigma)} | ${f2(as.sigma.blend.pooled.sigma)} |` : ''}`);
+  const fa = rf.fitAssessments;
+  L.push('', `Fitted on ${fa.quizAttemptsUsedForSigma === fa.quizAttempts ? `all ${n0(fa.quizAttempts)}` : `${n0(fa.quizAttemptsUsedForSigma)} of ${n0(fa.quizAttempts)}`} part-B quiz attempts${fa.quizAttemptsUsedForSigma === fa.quizAttempts ? '' : ' (all with 15+ questions, a systematic sample of the rest)'} and ${n0(fa.builtTestsUsedForSigma)} part-B built tests (${Object.entries(fa.builtTests).map(([k, v]) => `${n0(v as number)} of ${k} questions`).join(', ')}); ${rf.fitSeconds} s.${as ? ` ASSISTments: fitted on ${n0(as.fitAssignments)} assignments with ${as.fitMinProblems}+ problems of ${n0(as.rangeStudents)} training students kept out of the answer models.` : ''}`);
+  L.push(`Residual quantiles (points added to the median): quizzes ${rf.residual.quiz.map((q: any) => `${q.length} questions [${sgn(q.lo, 1)}, ${sgn(q.hi, 1)}]${q.fallback ? ' (too few: all lengths)' : ''}`).join(', ')}; built tests ${rf.residual.window.map((w: any) => `${w.questions} [${sgn(w.lo, 1)}, ${sgn(w.hi, 1)}]`).join(', ')}${as ? `; ASSISTments ${as.residual.map((r: any) => `${r.label} [${sgn(r.lo, 1)}, ${sgn(r.hi, 1)}]${r.fallback ? ' (too few: all 10+)' : ''}`).join(', ')}` : ''}.`, '');
+  // Takeaways from the numbers.
+  L.push('### Plain takeaways (range fix)', '');
+  // Eedi long tests; ASSISTments separately (its long assignments are a biased, struggling subset).
+  const longG = groups.filter((g) => (g.meanLength ?? 0) >= 15 && g.kind !== 'assignment');
+  const rngTxt = (gs: any[], k: string) => { const c = gs.map((g) => V(g, k)?.coverage80).filter((v) => v !== null && v !== undefined) as number[]; return c.length ? (Math.min(...c) === Math.max(...c) ? pc(c[0]) : `${pc(Math.min(...c))}-${pc(Math.max(...c))}`) : 'n/a'; };
+  const meanW = (gs: any[], k: string) => { const w = gs.map((g) => V(g, k)?.meanWidthPct).filter((v) => v !== null && v !== undefined) as number[]; return w.length ? w.reduce((a, b) => a + b, 0) / w.length : null; };
+  const miss = (gs: any[], k: string) => { const c = gs.map((g) => V(g, k)?.coverage80).filter((v) => v !== null && v !== undefined) as number[]; return c.length ? c.reduce((a, b) => a + Math.abs(b - 0.8), 0) / c.length : null; };
+  const hits = (gs: any[], k: string) => gs.filter((g) => inTarget(V(g, k)?.coverage80 ?? null)).length;
+  if (longG.length) {
+    L.push(`- Eedi long tests (${longG.map((g) => g.label).join('; ')}): the old range covers ${rngTxt(longG, 'gbMedInd')} (mean width ${f1(meanW(longG, 'gbMedInd'))} points). Shared shift: ${rngTxt(longG, 'gbMedShift')} (width ${f1(meanW(longG, 'gbMedShift'))}), in the 78-82% target on ${hits(longG, 'gbMedShift')} of ${longG.length}. Residual quantiles: ${rngTxt(longG, 'gbMedResid')} (width ${f1(meanW(longG, 'gbMedResid'))}), in target on ${hits(longG, 'gbMedResid')} of ${longG.length}.`);
+    const mb = miss(longG, 'gbMedShift'); const mc = miss(longG, 'gbMedResid'); const wb = meanW(longG, 'gbMedShift'); const wc = meanW(longG, 'gbMedResid');
+    if (mb !== null && mc !== null && wb !== null && wc !== null) {
+      const better = Math.abs(mb - mc) < 0.01 ? (wb <= wc ? 'b' : 'c') : (mb < mc ? 'b' : 'c');
+      if (Math.abs(mb - mc) < 0.01) L.push(`- On Eedi long tests both fixes land about as close to 80% (average miss ${(100 * mb).toFixed(1)} and ${(100 * mc).toFixed(1)} points of coverage); ${better === 'b' ? 'the shared shift gives' : 'residual quantiles give'} narrower ranges on average (${f1(Math.min(wb, wc))} against ${f1(Math.max(wb, wc))} points). The shared shift sizes each student's range to the model's own uncertainty; residual quantiles give every student of a length the same width.`);
+      else L.push(`- Closer to 80% on Eedi long tests: ${better === 'b' ? 'the shared shift' : 'residual quantiles'} (average miss ${(100 * Math.min(mb, mc)).toFixed(1)} points of coverage against ${(100 * Math.max(mb, mc)).toFixed(1)}), with ${better === 'b' ? (wb <= wc ? 'narrower' : 'wider') : (wc <= wb ? 'narrower' : 'wider')} ranges on average (${f1(better === 'b' ? wb : wc)} against ${f1(better === 'b' ? wc : wb)} points). ${better === 'b' ? 'It also widens the range more for students the model is unsure about, which residual quantiles cannot.' : 'The shared shift gives every student a range sized to the model\'s own uncertainty, but here it calibrates worse.'}`);
+    }
+  }
+  const qa = groups.find((g) => g.key === 'quizAll');
+  if (qa) { const a = V(qa, 'gbMedInd'); const b = V(qa, 'gbMedShift'); const c = V(qa, 'gbMedResid'); if (a && b && c) L.push(`- Short quizzes (${n0(qa.count)} attempts, median ${m.noiseFloor?.quizLength?.median ?? 'n/a'} questions): with so few possible scores the old percentile range holds well over 80% of its own distribution, while the shared-shift range takes the one nearest 80%. Old range covers ${pc(a.coverage80)} (promises ${pc(a.promised80)}), shared shift ${pc(b.coverage80)} (promises ${pc(b.promised80)}), residual quantiles ${pc(c.coverage80)}. ${Math.abs((b.coverage80 ?? 0) - (b.promised80 ?? 0)) <= 0.03 ? 'Coverage matches the promise, so the shared-shift range is calibrated there too.' : `Coverage is ${(b.coverage80 ?? 0) > (b.promised80 ?? 0) ? 'above' : 'below'} the promise by ${(100 * Math.abs((b.coverage80 ?? 0) - (b.promised80 ?? 0))).toFixed(0)} points.`}`); }
+  const dMed = groups.map((g) => (V(g, 'gbMedShift')?.maePct ?? NaN) - (V(g, 'gbMedInd')?.maePct ?? NaN)).filter(Number.isFinite);
+  if (dMed.length) L.push(`- Point estimates barely move: the shared-shift median is ${dMed.every((d) => Math.abs(d) < 0.3) ? 'within 0.3 points' : `${f1(Math.min(...dMed))} to ${sgn(Math.max(...dMed), 1)} points`} of the old median's MAE on every test kind; the mean stays the model's mean.`);
+  const sq = st.quiz.gb.buckets.filter((b: any) => !b.fromPooled).map((b: any) => b.sigma);
+  if (sq.length >= 2) L.push(`- sigma (boosted trees, one sitting) ${sq.every((v: number, i: number) => i === 0 || v <= sq[i - 1] + 0.02) && sq[0] > sq[sq.length - 1] + 0.05 ? 'falls as the student\'s history grows' : 'does not fall steadily with the student\'s history'} (${sq.map((v: number) => f2(v)).join(', ')} from least to most earlier answers); over days it is ${f2(st.window.gb.pooled.sigma)} pooled against ${f2(st.quiz.gb.pooled.sigma)} in one sitting.`);
+  if (as) { const g = groups.find((x) => x.key === `assist${as.groups[0]?.minProblems}`); if (g) L.push(`- ASSISTments ${as.groups[0].minProblems}+ problems: old ${cw(g, 'gbMedInd')}, shared shift ${cw(g, 'gbMedShift')}, residual quantiles ${cw(g, 'gbMedResid')}. Long skill-builder assignments are mostly students who struggled (the model predicts ${f1(Math.abs(V(g, 'gbMedInd')?.meanErrorPct ?? 0))} points too ${(V(g, 'gbMedInd')?.meanErrorPct ?? 0) >= 0 ? 'high' : 'low'} on average), so a centred range has to be wide to cover them.`); }
+  L.push(`- The live app can use the same range: sigma for the exported live-feature trees is in \`eedi_gbdt_model.json\` (field rangeShift, with the steps), one sitting ${st.quiz.live.buckets.map((b: any) => f2(b.sigma)).join(' / ')} and over days ${st.window.live.buckets.map((b: any) => f2(b.sigma)).join(' / ')} by earlier answers ${hist.join(' / ')}.`);
+  L.push('');
+}
+
 function report(m: any, testUsed: number): string {
   const L: string[] = [];
   const na = m.nextAnswer; const nq = m.nextQuiz; const ft = m.fit; const nf = m.noiseFloor; const nmi = m.newModels;
@@ -1556,6 +1796,7 @@ function report(m: any, testUsed: number): string {
     L.push('', `How: per test attempt, S = 100 x share right with independent answers at the boosted trees' per-question probabilities (frozen at the quiz start); floor = E|S - E S|, exact by DP over the number right (Poisson-binomial). With the KT fitted + difficulty probabilities the floor is ${f1(nf.floorWithKtFitDiffProbsPct)}.`, '');
   } else L.push('No quiz attempts scored.', '');
 
+  rangeFixSection(L, m);
   if (m.longTests) longTestsSection(L, m);
 
   L.push('## What was run', '');
@@ -1638,7 +1879,8 @@ function report(m: any, testUsed: number): string {
   L.push('- On training rows question and quiz accuracy leave the student out; on test rows they use all training students (slightly more data than in training).');
   L.push(`- Eedi questions are 4-option multiple choice from UK maths; one skill per question (${m.skills.questionsWithSeveralDeepestSubjects} questions list more than one deepest subject; the first is used); no prerequisites, no hints, no tutor turns.`);
   L.push('- A quiz attempt is a run of the same QuizId in the student\'s time order. Within a quiz, next-answer predictions update after each answer; quiz-score predictions use only what was known at the quiz start.');
-  L.push('- Per-question 80% ranges assume independent answers; a discrete score makes them a little wider than 80%. The direct model\'s range is calibrated on held-out training students (split conformal), so its coverage on test students should be near 80%.');
+  L.push(`- Per-question 80% ranges${m.rangeFix ? ' in the tables after "Range fix"' : ''} assume independent answers (the old range); a discrete score makes them a little wider than 80%.${m.rangeFix ? ' The shared-shift range (Range fix) drops that assumption with one normal shift per assessment; real dependence may have more structure (for example a shift that changes within a multi-day test).' : ''}`);
+  L.push('- The direct model\'s range is calibrated on held-out training students (split conformal), so its coverage on test students should be near 80%.');
   if (m.longTests) L.push('- Longer built tests mix questions from several quizzes in one topic over up to 14 days, predicted from the state at the first quiz start: the student keeps learning during the window, which counts as model error here (a real long test is taken in one sitting). Students and moments with enough answers in one topic are more engaged than average.');
   L.push('- Grid search finds a good point on the grid, not the exact optimum. Boosted trees use 64 bins per feature and early stopping on held-out training students; no hyper-parameter search.');
   L.push('');

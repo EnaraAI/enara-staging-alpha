@@ -6,7 +6,10 @@
 # and fitted settings), measures longer tests (Eedi's long quizzes and 20/40-answer tests built from real answers), exports the
 # live-feature boosted-tree model (docs/tutor/eedi_gbdt_model.json), and commits the report and the raw metrics back to
 # claude/tutor-lms-eedi-sim. Optional and separate: the public ASSISTments 2009-2010 skill builder file (Hugging Face mirror)
-# for long assignments; if its download or step fails, the job goes on without that section. Data is never committed.
+# for long assignments; if its download or step fails, the job goes on without that section. Range fix (eediRange.ts): fits a
+# shared per-assessment shift (sigma by history) and residual quantiles for the 80% score range on held-out training students,
+# compares them with the old independent range, and puts the live model's sigma table in eedi_gbdt_model.json (rangeShift).
+# Data is never committed.
 # Runs on a push to claude/tutor-lms-eedi-sim that changes the script or this file, or by hand (workflow_dispatch).
 name: eedi-sim
 
@@ -17,6 +20,7 @@ on:
       - 'backend/src/scripts/eediSim.ts'
       - 'backend/src/scripts/eediGbdt.ts'
       - 'backend/src/scripts/assistSim.ts'
+      - 'backend/src/scripts/eediRange.ts'
       - '.github/workflows/eedi-sim.yml'
   workflow_dispatch:
     inputs:

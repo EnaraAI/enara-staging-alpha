@@ -19,6 +19,10 @@
 //       Boosted trees on 16 generic features (eediGbdt.ts), mean and median score.
 //       Baselines: the student's running accuracy; problem accuracy among training students.
 //   - Noise floor: exact E|S - E S| of the assignment score under the boosted trees' per-problem probabilities (Poisson-binomial).
+//   - Range fix (eediRange.ts; report section "Range fix"): a seeded 20% of training students is kept out of the answer models;
+//     on their assignments with 10+ problems it fits the shared-shift sigma (by history bucket) for the boosted trees and the
+//     blend, and residual quantiles around the median by length; test assignments get (a) the old independent range, (b) the
+//     shared-shift range and (c) the residual-quantile range.
 //
 // Usage (from backend/): npx tsx src/scripts/assistSim.ts --data <skill_builder_data.csv> --out <folder>
 //          [--seed 2020] [--test-share 0.2] [--min-problems 20] [--gbdt-rounds 300] [--source <text for the report>]
@@ -27,6 +31,7 @@ import { createReadStream, mkdirSync, writeFileSync } from 'fs';
 import path from 'path';
 import { createInterface } from 'readline';
 import { fitGbdt, gbdtProb, scoreStats } from './eediGbdt';
+import { AssessStore, HIST_EDGES, RangeRec, clip100, distSummary, fitSigmaTable, residualQuantiles, shiftDist, sigmaOf, storedMedian } from './eediRange';
 import { BinMetric, LongRec, bucketLogLik, gridFit, hash32, kernelStep, logisticIrls, logit, range80, sigmoid, type Bucket, type Fit, type KState } from './eediSim';
 
 interface Opts { data: string; out: string; seed: number; testShare: number; minProblems: number; gbdtRounds: number; source: string }
@@ -86,6 +91,9 @@ const AF = [
 ] as const;
 const NAF = AF.length;
 const MINUTE = 60_000;
+/** Share of training students kept out of the answer models for the range fits, and the shortest assignment used there. */
+const RANGE_SHARE = 0.2;
+const RANGE_MIN = 10;
 const H_FIXED = 180;
 const DAY_MS = 86_400_000;
 const l1p = (v: number) => Math.log1p(Math.max(0, v));
@@ -227,16 +235,21 @@ async function main() {
   // Training rows: features from earlier answers only, problem and problem-set accuracy leave the student out.
   const ctx: Ctx = { paramsOf, qRight, qTotal, seqRight, seqTotal, g0 };
   const isValid = (u: number) => hash32(u, o.seed + 5) < Math.floor(0.1 * 2 ** 32);
-  const fitU = trainU.filter((u) => !isValid(u)); const valU = trainU.filter(isValid);
+  // Range-fit students: kept out of the blend and the boosted trees, so their assignments are out of sample (as test students).
+  const isRange = (u: number) => hash32(u, o.seed + 21) < Math.floor(RANGE_SHARE * 2 ** 32);
+  const fitU = trainU.filter((u) => !isValid(u) && !isRange(u)); const valU = trainU.filter((u) => isValid(u) && !isRange(u)); const rangeU = trainU.filter(isRange);
+  const ownOf = (rs: number[]): Own => {
+    const own: Own = { q: new Map(), seq: new Map() };
+    for (const i of rs) { const a = own.q.get(Q[i]); if (a) { a[0] += Y[i]; a[1] += 1; } else own.q.set(Q[i], [Y[i], 1]); const b = own.seq.get(SEQ[i]); if (b) { b[0] += Y[i]; b[1] += 1; } else own.seq.set(SEQ[i], [Y[i], 1]); }
+    return own;
+  };
   const collect = (us: number[]) => {
     let n = 0; for (const u of us) n += byU.get(u)!.length;
     const X = new Float32Array(n * NAF); const y = new Float32Array(n); const b1 = new Float32Array(n); const b2 = new Float32Array(n); const b3 = new Float32Array(n); const yb = new Uint8Array(n);
     let m = 0;
     for (const u of us) {
       const rs = byU.get(u)!;
-      const own: Own = { q: new Map(), seq: new Map() };
-      for (const i of rs) { const a = own.q.get(Q[i]); if (a) { a[0] += Y[i]; a[1] += 1; } else own.q.set(Q[i], [Y[i], 1]); const b = own.seq.get(SEQ[i]); if (b) { b[0] += Y[i]; b[1] += 1; } else own.seq.set(SEQ[i], [Y[i], 1]); }
-      const st = new AState(ctx, own);
+      const st = new AState(ctx, ownOf(rs));
       for (const i of rs) {
         st.features(Q[i], SK[i], SEQ[i], X, m * NAF);
         y[m] = Y[i]; yb[m] = Y[i];
@@ -258,52 +271,99 @@ async function main() {
   const gb = fitGbdt(F.X, F.y, F.n, NAF, { X: V.X, y: V.y, n: V.n }, gbOpts, log);
   log(`boosted trees ${gb.bestRound} trees (${gb.seconds}s); training ${((Date.now() - tTr) / 1000).toFixed(0)}s`);
 
-  // Test students: next answer, and assignments with min-problems or more, from the state frozen at the assignment start.
-  const next = Object.fromEntries(A_MODELS.filter((m) => m !== 'gbdtMedian').map((m) => [m, new BinMetric()])) as Record<string, BinMetric>;
-  const rec = new LongRec(); let noHistory = 0; let assignmentsAll = 0;
-  const buf = new Float32Array(NAF); let abuf = new Float32Array(64 * NAF);
-  for (const u of testU) {
-    const rs = byU.get(u)!;
-    const byA = new Map<number, number[]>(); for (const i of rs) { const l = byA.get(ASG[i]); if (l) l.push(i); else byA.set(ASG[i], [i]); }
-    assignmentsAll += byA.size;
-    const st = new AState(ctx, null); const started = new Set<number>();
-    for (const i of rs) {
-      const a = ASG[i];
-      if (!started.has(a)) {
-        started.add(a);
-        const items = byA.get(a)!;
-        if (items.length >= o.minProblems) {
-          if (!st.seen) noHistory += 1;
-          if (items.length * NAF > abuf.length) abuf = new Float32Array(items.length * NAF);
-          const gbPs: number[] = []; const ktPs: number[] = []; const blPs: number[] = []; const qPs: number[] = []; const run = st.run();
-          items.forEach((j, k) => {
-            st.features(Q[j], SK[j], SEQ[j], abuf, k * NAF);
-            gbPs.push(gbdtProb(gb, abuf, k * NAF));
-            const pk = st.kt(SK[j])[1]; const qa = st.qAcc(Q[j])[0];
-            ktPs.push(pk); qPs.push(qa); blPs.push(blend(pk, qa, run));
-          });
-          const sG = scoreStats(gbPs);
-          const mean = (x: number[]) => (100 * x.reduce((s2, v) => s2 + v, 0)) / x.length;
-          const actual = (100 * items.reduce((s2, j) => s2 + Y[j], 0)) / items.length;
-          rec.add(items.length, sG.mad, sG.madFromMedian, actual,
-            { ktFit: mean(ktPs), ktFitDiff: mean(blPs), gbdt: sG.mean, gbdtMedian: sG.median, runningAccuracy: 100 * run, questionAccuracy: mean(qPs) },
-            { ktFit: range80(ktPs), ktFitDiff: range80(blPs), gbdt: range80(gbPs), gbdtMedian: range80(gbPs), questionAccuracy: range80(qPs) });
+  // Assignments with minLen or more problems, each predicted from the state frozen at its first answer (later answers in other
+  // assignments are not used), then every answer in order (onAnswer: before the update). own: leave the student out of problem
+  // and problem-set accuracy (training students).
+  type AsgProbs = { gb: number[]; kt: number[]; bl: number[]; q: number[]; run: number; hist: number };
+  const scan = (us: number[], minLen: number, own: boolean, onAsg: (items: number[], p: AsgProbs) => void, onAnswer?: (st: AState, i: number) => void) => {
+    let all = 0;
+    let abuf = new Float32Array(64 * NAF);
+    for (const u of us) {
+      const rs = byU.get(u)!;
+      const byA = new Map<number, number[]>(); for (const i of rs) { const l = byA.get(ASG[i]); if (l) l.push(i); else byA.set(ASG[i], [i]); }
+      all += byA.size;
+      const st = new AState(ctx, own ? ownOf(rs) : null); const started = new Set<number>();
+      for (const i of rs) {
+        const a = ASG[i];
+        if (!started.has(a)) {
+          started.add(a);
+          const items = byA.get(a)!;
+          if (items.length >= minLen) {
+            if (items.length * NAF > abuf.length) abuf = new Float32Array(items.length * NAF);
+            const p: AsgProbs = { gb: [], kt: [], bl: [], q: [], run: st.run(), hist: st.seen };
+            items.forEach((j, k) => {
+              st.features(Q[j], SK[j], SEQ[j], abuf, k * NAF);
+              p.gb.push(gbdtProb(gb, abuf, k * NAF));
+              const pk = st.kt(SK[j])[1]; const qa = st.qAcc(Q[j])[0];
+              p.kt.push(pk); p.q.push(qa); p.bl.push(blend(pk, qa, p.run));
+            });
+            onAsg(items, p);
+          }
         }
+        onAnswer?.(st, i);
+        st.update(Q[i], SK[i], SEQ[i], Y[i]);
       }
-      st.features(Q[i], SK[i], SEQ[i], buf, 0);
-      const pk = st.kt(SK[i])[1]; const qa = st.qAcc(Q[i])[0]; const run = st.run();
-      next.ktFit.add(pk, Y[i]); next.ktFitDiff.add(blend(pk, qa, run), Y[i]); next.gbdt.add(gbdtProb(gb, buf, 0), Y[i]);
-      next.runningAccuracy.add(run, Y[i]); next.questionAccuracy.add(qa, Y[i]);
-      st.update(Q[i], SK[i], SEQ[i], Y[i]);
     }
-  }
+    return all;
+  };
+  const rightOf = (items: number[]) => items.reduce((s2, j) => s2 + Y[j], 0);
+
+  // Range fits on the range students (see eediRange.ts).
+  const tRange = Date.now();
+  const store = new AssessStore(['gb', 'blend']);
+  scan(rangeU, RANGE_MIN, true, (items, p) => store.add(p.hist, rightOf(items), { gb: p.gb, blend: p.bl }, items.length));
+  const allIdx = store.len.map((_, i) => i);
+  const sigma = { gb: fitSigmaTable(store, 'gb', 'assignment', allIdx, 50), blend: fitSigmaTable(store, 'blend', 'assignment', allIdx, 50) };
+  const res = store.len.map((n, i) => ({ n, r: (100 * store.right[i]) / n - storedMedian(store, 'gb', i) }));
+  const RB: [number, number, string][] = [[o.minProblems, 2 * o.minProblems - 1, `${o.minProblems}-${2 * o.minProblems - 1}`], [2 * o.minProblems, 1e9, `${2 * o.minProblems}+`]];
+  const residual = RB.map(([lo, hi, label]) => {
+    const r = residualQuantiles(res.filter((x) => x.n >= lo && x.n <= hi).map((x) => x.r));
+    return r.count >= 50 ? { label, min: lo, max: hi, ...r, fallback: false } : { label, min: lo, max: hi, ...residualQuantiles(res.map((x) => x.r)), bucketCount: r.count, fallback: true };
+  });
+  log(`range fit on ${rangeU.length} range students, ${store.size} assignments with ${RANGE_MIN}+ problems: sigma gb ${sigma.gb.buckets.map((b) => b.sigma).join('/')} (pooled ${sigma.gb.pooled.sigma}), blend ${sigma.blend.buckets.map((b) => b.sigma).join('/')} by history ${HIST_EDGES.join('/')}; residual ${residual.map((r) => `${r.label} [${r.lo.toFixed(1)}, ${r.hi.toFixed(1)}]`).join(', ')} (${((Date.now() - tRange) / 1000).toFixed(0)}s)`);
+
+  // Test students: next answer, and assignments with min-problems or more.
+  const next = Object.fromEntries(A_MODELS.filter((m) => m !== 'gbdtMedian').map((m) => [m, new BinMetric()])) as Record<string, BinMetric>;
+  const rec = new LongRec(); const rrec = new RangeRec(); let noHistory = 0;
+  const buf = new Float32Array(NAF);
+  const assignmentsAll = scan(testU, o.minProblems, false, (items, p) => {
+    if (!p.hist) noHistory += 1;
+    const sG = scoreStats(p.gb);
+    const mean = (x: number[]) => (100 * x.reduce((s2, v) => s2 + v, 0)) / x.length;
+    const actual = (100 * rightOf(items)) / items.length;
+    rec.add(items.length, sG.mad, sG.madFromMedian, actual,
+      { ktFit: mean(p.kt), ktFitDiff: mean(p.bl), gbdt: sG.mean, gbdtMedian: sG.median, runningAccuracy: 100 * p.run, questionAccuracy: mean(p.q) },
+      { ktFit: range80(p.kt), ktFitDiff: range80(p.bl), gbdt: range80(p.gb), gbdtMedian: range80(p.gb), questionAccuracy: range80(p.q) });
+    // (a) the old range rule, (b) the range whose mass is nearest 80% (see eediRange.ts distSummary).
+    const D = (ps: number[], sg: number | null) => { const z = Float64Array.from(ps, logit); return distSummary(shiftDist(z, 0, z.length, sg ?? 0), sg === null ? 'tails' : 'nearest'); };
+    const gI = D(p.gb, null); const gS = D(p.gb, sigmaOf(sigma.gb, p.hist)); const bI = D(p.bl, null); const bS = D(p.bl, sigmaOf(sigma.blend, p.hist));
+    const rq = residual[items.length >= RB[1][0] ? 1 : 0];
+    rrec.add(items.length, sG.mad, actual, {
+      gbMedInd: { point: gI.median, range: [gI.lo, gI.hi], mass: gI.mass }, gbMedShift: { point: gS.median, range: [gS.lo, gS.hi], mass: gS.mass },
+      gbMedResid: { point: gI.median, range: clip100([gI.median + rq.lo, gI.median + rq.hi]) },
+      gbMeanInd: { point: gI.mean, range: [gI.lo, gI.hi], mass: gI.mass }, gbMeanShift: { point: gS.mean, range: [gS.lo, gS.hi], mass: gS.mass },
+      blendInd: { point: bI.mean, range: [bI.lo, bI.hi], mass: bI.mass }, blendShift: { point: bS.mean, range: [bS.lo, bS.hi], mass: bS.mass },
+      running: { point: 100 * p.run },
+    });
+  }, (st, i) => {
+    st.features(Q[i], SK[i], SEQ[i], buf, 0);
+    const pk = st.kt(SK[i])[1]; const qa = st.qAcc(Q[i])[0]; const run = st.run();
+    next.ktFit.add(pk, Y[i]); next.ktFitDiff.add(blend(pk, qa, run), Y[i]); next.gbdt.add(gbdtProb(gb, buf, 0), Y[i]);
+    next.runningAccuracy.add(run, Y[i]); next.questionAccuracy.add(qa, Y[i]);
+  });
   const idxMin = (min: number) => rec.len.map((n, i) => (n >= min ? i : -1)).filter((i) => i >= 0);
   const assignments = [o.minProblems, 2 * o.minProblems].map((min) => ({ minProblems: min, ...rec.summary(idxMin(min)) }));
+  const rangeFix = {
+    rangeStudents: rangeU.length, rangeShareOfTrainingStudents: RANGE_SHARE, fitAssignments: store.size, fitMinProblems: RANGE_MIN,
+    sigma, residual,
+    groups: [o.minProblems, 2 * o.minProblems].map((min) => ({ minProblems: min, ...rrec.summary(idxMin(min)) })),
+    note: `a seeded ${Math.round(100 * RANGE_SHARE)}% of training students is kept out of the blend and the boosted trees for the range fits (their assignments with ${RANGE_MIN}+ problems, frozen at the start as for test students); residual quantiles by length (${residual.map((r) => r.label).join(', ')}), pooled over all ${RANGE_MIN}+ assignments where a length has fewer than 50.`,
+  };
   log(`test assignments with ${o.minProblems}+ problems: ${rec.len.length} of ${assignmentsAll}; floor ${assignments[0].floorPct?.toFixed(2)}`);
   const imp = gb.gainByFeature.reduce((a, b) => a + b, 0) || 1;
   const metrics = {
     generatedAt: new Date().toISOString(), source: o.source,
-    data: { recordsRead: rows, firstAttemptRows: N, droppedNotOriginal: notOriginal, droppedRepeatedOrderId: dup, droppedNoIds: bad, students: byU.size, trainStudents: trainU.length, testStudents: testU.length, trainShareRight: g0, testAssignments: assignmentsAll, keptTestAssignments: rec.len.length, keptWithoutEarlierAnswers: noHistory },
+    data: { recordsRead: rows, firstAttemptRows: N, droppedNotOriginal: notOriginal, droppedRepeatedOrderId: dup, droppedNoIds: bad, students: byU.size, trainStudents: trainU.length, trainStudentsForModels: fitU.length + valU.length, rangeFitStudents: rangeU.length, testStudents: testU.length, trainShareRight: g0, testAssignments: assignmentsAll, keptTestAssignments: rec.len.length, keptWithoutEarlierAnswers: noHistory },
     split: { seed: o.seed, testShare: o.testShare, by: 'student (seeded hash of user_id)' },
     minProblems: o.minProblems,
     kt: { used: true, skills: skills.length, skillsFitted: fitted, minAnswersPerSkill: MIN_ANSWERS, capPerSkill: CAP, global: globalFit, H: H_FIXED, timing: 'no timestamps in the file: one minute of pseudo-time per answer, so forgetting is off in practice' },
@@ -311,8 +371,9 @@ async function main() {
     boostedTrees: { trees: gb.bestRound, ...gbOpts, loss: 'logloss', trainRows: F.n, earlyStopRows: V.n, seconds: gb.seconds, features: AF, featureGainShare: AF.map((f, i) => ({ feature: f, share: gb.gainByFeature[i] / imp })).sort((a, b) => b.share - a.share) },
     nextAnswer: Object.fromEntries(Object.entries(next).map(([k, v]) => [k, v.result()])),
     assignments,
+    rangeFix,
     labels: A_LABELS,
-    modelsNote: `adapted from the Eedi models, all fitted on ASSISTments training students: KT per skill (skill_id; ${fitted} of ${skills.length} skills fitted, the rest on the global fit; no timestamps, so no forgetting), the KT + difficulty blend refitted here, boosted trees on ${NAF} generic features (${AF.join(', ')}), and two baselines. No quiz-structure, time-gap or past-quiz features: the file has no timestamps and skill builders are not fixed quizzes.`,
+    modelsNote: `adapted from the Eedi models, all fitted on ASSISTments training students (the blend and the boosted trees on ${fitU.length + valU.length} of them; ${rangeU.length} kept out for the range fix): KT per skill (skill_id; ${fitted} of ${skills.length} skills fitted, the rest on the global fit; no timestamps, so no forgetting), the KT + difficulty blend refitted here, boosted trees on ${NAF} generic features (${AF.join(', ')}), and two baselines. No quiz-structure, time-gap or past-quiz features: the file has no timestamps and skill builders are not fixed quizzes.`,
     runtimeSeconds: Math.round((Date.now() - t0) / 1000),
   };
   mkdirSync(o.out, { recursive: true });
