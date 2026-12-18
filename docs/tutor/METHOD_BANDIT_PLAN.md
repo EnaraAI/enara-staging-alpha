@@ -13,18 +13,44 @@ next to what the rules picked, and students see no change.
 
 ## Success target (Mohamed, Dec 18, 2026)
 
-- **Outcome target:** 90% of learners pass 90% of their assessments with a score of 90% or more.
-  This is the yardstick the bandit is judged by. The short-term reward in section 3 is only the
-  day-to-day signal that it learns from.
+- **Outcome target, per learner:** each learner scores 90% or more on 90% of their released, graded
+  assessments over a 12-week term. This is the yardstick the bandit is judged by. The short-term
+  reward in section 3 is only the day-to-day signal that it learns from.
 - **How it is measured:** released, graded assessments only (assignments a teacher released, Moodle
-  quizzes that came back with grades). Per learner, the share of their assessments scored 90% or more,
-  over a rolling term (about 12 weeks), counting learners with at least 5 graded assessments in that
-  window. The school then counts the share of learners at or above 90%.
+  quizzes that came back with grades). For each learner with at least 5 such assessments in the term:
+  P = (assessments scored 90% or more) / (all their released graded assessments). The learner meets
+  the target when P >= 0.9. Report the share of learners who meet it, plus their average score.
 - **Compared how:** learners taught while the bandit picked, against learners taught by the rules
   alone, in the same schools and the same terms, so harder or easier tests don't skew the result.
 - **Caveat:** this needs real students and a full term of graded work. lms-test has no real students,
   so shadow mode and ktSim can't measure it; they can only check the short-term reward. Teachers
-  also set the tests, so a high pass rate can mean easier tests: report average scores too.
+  also set the tests, so a high pass rate can mean easier tests: that is why the average score is
+  reported next to it.
+
+## The algorithm (formulas)
+
+Thompson sampling with a Beta posterior per method, shrunk toward similar learners.
+
+1. **Allowed methods:** A(x) = methods that pass `usable()` and planner2's `allowedMain` for context x.
+2. **Cluster:** c(x) = subject profile x age band x level band x lesson shape.
+3. **Posterior for learner l and method a:**
+   - prior from the rules: (a0, b0) = (4, 2) if the rules picked a, else (1, 1)
+   - cluster mean: m(c,a) = (S(c,a) + 1) / (S(c,a) + F(c,a) + 2)
+   - alpha(l,a) = a0 + k * m(c,a) + S(l,a)
+   - beta(l,a) = b0 + k * (1 - m(c,a)) + F(l,a), with k = 10 (how much the cluster counts)
+   - S and F are summed rewards r and (1 - r) from section 3, for that learner or cluster.
+4. **Pick:** draw theta(a) ~ Beta(alpha(l,a), beta(l,a)) for each a in A(x); pick a* = argmax theta(a).
+   Log each method's chance of being picked, pi(a), from about 1,000 draws (needed for step 7).
+5. **Reward (section 3):** g_now = average over at most 2 items of (y - p_hat), where y = 1 if right
+   with no hint and no answer released, and p_hat is the predicted chance of right (KT or recent rate).
+   g_later = y_review - p_hat_review. Then r = 0.6 * (1 + g_now) / 2 + 0.4 * (1 + g_later) / 2.
+   If one part is missing, use the other alone.
+6. **Update:** S(l,a*) += r and F(l,a*) += 1 - r; the same for the cluster c.
+7. **Offline check (inverse propensity):** V(new) = (1/N) * sum over logged decisions t of
+   r(t) * [new policy picks a(t)] / pi(t)(a(t)).
+8. **Success target:** P(l) as above; meets if P(l) >= 0.9 with n >= 5 graded assessments in 12 weeks.
+
+The numbers (4,2), k = 10, 60/40 and 1,000 draws are starting values to tune in the offline report.
 
 ## 1. Where it plugs in
 
