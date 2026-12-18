@@ -8,7 +8,7 @@ import { countWords, mishkatLabelsOn } from './keys';
 
 export const LABEL_VERSION = 'labels-v1';
 
-type Crit = { code: string; points: number; max?: number };
+type Crit = { code: string; points: number; max?: number; rawPoints?: number };
 type Lvl = { criterionId: string; levelId?: string; points: number };
 
 export interface LabelAnswer {
@@ -50,8 +50,9 @@ export function buildLabel(p: {
 }): Omit<IMishkatLabel, 'id'> {
   const a = p.answer;
   const maxOf = new Map((a.criteria ?? []).map((c) => [c.code, c.max]));
-  // The model's levels: the engine's per-criterion result (criteria); for a review, the pre-selected levels carry the level ids.
-  const fromCriteria: ILabelCriterion[] = (a.criteria ?? []).map((c) => ({ criterionId: c.code, points: c.points, ...(typeof c.max === 'number' ? { max: c.max } : {}) }));
+  // The model's levels: the engine's per-criterion result (criteria), Mishkat's RAW level when a school table moved it (so training and
+  // the next table learn from what Mishkat itself said); for a review, the pre-selected levels carry the level ids.
+  const fromCriteria: ILabelCriterion[] = (a.criteria ?? []).map((c) => ({ criterionId: c.code, points: typeof c.rawPoints === 'number' ? c.rawPoints : c.points, ...(typeof c.max === 'number' ? { max: c.max } : {}) }));
   const preselected = p.stage === 'review' ? (a.criterionScores ?? []) : [];
   const model: ILabelCriterion[] = fromCriteria.map((c) => {
     const lv = preselected.find((s) => s.criterionId === c.criterionId);

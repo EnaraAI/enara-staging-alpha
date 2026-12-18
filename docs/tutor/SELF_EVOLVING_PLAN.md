@@ -231,3 +231,15 @@ E2E: scenario 88 (`e2e/tests/88-self-evolve-capture.spec.ts`).
   often than others: check the answer key and the wording". Only from 30 answers.
 - Live KT and prediction do not read it yet (`itemDifficulty()` is ready for them).
 - E2E: scenario 89.
+
+## Step 3, Mishkat per-school calibration (switch mishkatCalib, in the selfEvolve bundle)
+
+- Nightly job `mishkatCalibration` (`services/selfEvolve/mishkatCalibration.ts`): per school, language, question type and criterion,
+  a monotone table from Mishkat's level to the level the school's teachers give (isotonic regression on the labels; changes with
+  reason `rubric_unclear` left out). Stored in `mishkat_calibrations` (no learner ids).
+- A table is active only from 50 labels and only when, fitted on the older 70%, it has a mean absolute error at least 0.05 points
+  lower than Mishkat's raw levels on the school's newest 30%. Refitted and checked every night.
+- At grading time (`open.ts`, after the Mishkat7B merge) only Mishkat's own levels move, snapped to a rubric level; the raw level is
+  kept on the criterion (`rawPoints`), and labels learn from the raw level.
+- No school has 50 labels yet, so no table is active and no mark changes today. E2E: scenario 88 (job runs, table stays off).
+- Retraining Mishkat on the labels (GPU, about $2-6 a round) is a separate step and waits for Mohamed's yes with the amount.

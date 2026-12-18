@@ -31,7 +31,8 @@ export interface OpenGrade {
   maxPoints: number;
   criterionScores: CriterionScore[];
   // modelPoints: v3b's own score on a criterion Mishkat scored (the teacher's "v3b's view"; never shown to the learner).
-  criteria: { code: string; points: number; max: number; reasonCode: string; scoredBy?: 'code' | 'model' | 'mishkat'; rule?: string; reason?: string; modelPoints?: number }[];
+  // rawPoints: Mishkat's own level before the school's calibration table moved it (switch mishkatCalib); absent when not moved.
+  criteria: { code: string; points: number; max: number; reasonCode: string; scoredBy?: 'code' | 'model' | 'mishkat'; rule?: string; reason?: string; modelPoints?: number; rawPoints?: number }[];
   // Mishkat split diagnostics (teacher/ops only): what the scorer did for this answer and how long its call took (ms), whether or not
   // it changed the grade. Absent when Mishkat was not asked.
   mishkat?: { status: 'used' | 'unchanged' | 'unavailable' | 'not_eligible'; reason?: string; ms?: number; version?: string };
@@ -163,9 +164,23 @@ function startMishkat7b(p: Parameters<typeof gradeOpenAnswer>[0]): ((v3b: OpenGr
   }).catch(() => ({ status: 'unavailable' as const, reason: 'network_error' as const })).then((r) => { ms = Date.now() - started; return r; });
   return async (v3b) => {
     const m = await call;
-    const { grade, log } = mergeMishkat7b(v3b, m, { maxByCriterion: p.maxByCriterion, levelsByCriterion });
+    const merged = mergeMishkat7b(v3b, m, { maxByCriterion: p.maxByCriterion, levelsByCriterion });
+    const log = merged.log;
+    let grade = merged.grade;
+    // Self-evolving loop 1 (switch mishkatCalib): Mishkat's own levels through the school's active tables, when it has any (only
+    // tables that beat Mishkat's raw levels on the school's newest teacher decisions are active; selfEvolve/mishkatCalibration.ts).
+    let calibrated: string[] = [];
+    if (log.status === 'used' && p.attempt.institutionId) {
+      const c = await import('../../services/selfEvolve/mishkatCalibration');
+      if (c.mishkatCalibOn()) {
+        try {
+          const tables = await c.activeTables(p.attempt.institutionId, lang, p.item.type);
+          if (tables.size) { const r = c.applyTables(grade as never, tables, levelsByCriterion); grade = r.grade as never; calibrated = r.moved; }
+        } catch (e) { logger.warn('mishkat_calibration_failed', { attemptId: p.attempt.id, error: String((e as Error)?.message ?? e).slice(0, 200) }); }
+      }
+    }
     // Counts and criterion ids only: never the answer, the question or the token.
-    logger.info('mishkat7b', { attemptId: p.attempt.id, questionId: p.item.questionId, ...log, ms, ...(m.status === 'ok' && m.serverMs !== undefined ? { serverMs: m.serverMs } : {}) });
+    logger.info('mishkat7b', { attemptId: p.attempt.id, questionId: p.item.questionId, ...log, ...(calibrated.length ? { calibrated } : {}), ms, ...(m.status === 'ok' && m.serverMs !== undefined ? { serverMs: m.serverMs } : {}) });
     return { ...grade, mishkat: { status: log.status, ...(log.reason ? { reason: log.reason } : {}), ...(ms !== undefined ? { ms } : {}), ...(log.version ? { version: engineId7b(log.version) } : {}) } };
   };
 }
