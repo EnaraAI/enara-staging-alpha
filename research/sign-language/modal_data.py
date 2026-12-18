@@ -51,7 +51,7 @@ dl_image = (modal.Image.debian_slim(python_version="3.11")
             .pip_install("gdown==5.2.0", "requests==2.32.3"))
 kp_image = (modal.Image.debian_slim(python_version="3.11")
             .apt_install("libgl1", "libglib2.0-0")
-            .pip_install("mediapipe==0.10.14", "numpy==1.26.4"))
+            .pip_install("mediapipe==0.10.21", "numpy==1.26.4"))
 app = modal.App(APP_NAME)
 
 
