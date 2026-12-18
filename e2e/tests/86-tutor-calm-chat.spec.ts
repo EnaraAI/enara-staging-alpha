@@ -105,10 +105,16 @@ test('learner chat: thinking spark, tutor reaction on the answer, suggestion chi
   const arReply = f.getByTestId('tutor-reply').filter({ hasText: 'برافو' }).last();
   await expect(arReply).toBeVisible({ timeout: 30_000 });
   await expect(f.getByTestId('tutor-reaction')).toHaveCount(2);
-  // The panel scrolls smoothly to a new reply; bring the Arabic answer fully into view before the picture.
-  await arReply.scrollIntoViewIfNeeded();
-  await expect(arReply).toBeInViewport({ ratio: 1 });
+  // Before the picture, put the chat at its bottom so the Arabic answer and its chips show
+  // (the panel's own smooth scroll can still be moving when the picture is taken).
   await page.waitForTimeout(800); // the reply's words finish fading in
+  const msgs = f.getByTestId('tutor-panel').locator('.tm-sheet-msgs');
+  await expect.poll(() => msgs.evaluate((el) => {
+    el.style.scrollBehavior = 'auto';
+    el.scrollTop = el.scrollHeight;
+    return Math.round(el.scrollHeight - el.scrollTop - el.clientHeight);
+  })).toBeLessThanOrEqual(2);
+  await expect(arReply).toBeInViewport();
   await shot(page, '86-tutor-calm-arabic');
 
   // Reduce motion (the device setting): nothing on the chat moves.
