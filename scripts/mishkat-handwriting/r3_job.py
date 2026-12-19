@@ -74,7 +74,7 @@ def read_output(out, maps):
     return res
 
 
-PRIORITY = ['clean', 'ocr']   # one batch: the true text and Claude's reading of the same pages
+PRIORITY = ['clean', 'ocr', 'A', 'B', 'C']   # one batch: the true text and each reading of the same pages
 CHUNK = 400
 
 
