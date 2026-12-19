@@ -6,6 +6,7 @@
 # (Claude stops starting calls at CLAUDE_LIMIT_USD; the Modal bill is read before and after; the GPU job is skipped past LIMIT_USD).
 #   default push   DRY: download, check, build the 300 requests, print counts. No paid call.
 #   [run]          r3 job + Claude marks + comparison. The artifact holds numbers only, never essay text.
+#   [rescore]      no paid call: fetch the marks of run 50486524097 (r3 300/300; Claude 152 before its $2.80 cap) and score them again.
 name: mishkat english test
 on:
   push:
@@ -13,6 +14,7 @@ on:
     paths: ['.github/workflows/mishkat-english.yml', 'scripts/mishkat-english/**']
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: mishkat-english
   cancel-in-progress: false
@@ -20,6 +22,7 @@ env:
   MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
   MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
   RUN: ${{ contains(github.event.head_commit.message, '[run]') && '1' || '0' }}
+  RESCORE: ${{ contains(github.event.head_commit.message, '[rescore]') && '1' || '0' }}
   CLAUDE_LIMIT_USD: '2.80'
   LIMIT_USD: '25.00'    # sanity stop on the whole Modal workspace's spend today, as in the earlier Mishkat tests
   JOB_EST_USD: '0.50'
@@ -45,6 +48,21 @@ jobs:
           echo "f9c3cede2d54144225e0651af6415137f7da07f2d2955e8f8587896c293d5e85  $D/ellipse/ellipsis_raw_rater_scores_anon_all_essay.zip" | sha256sum -c -
           echo "1a88bebe7a0777eca6f8243eae6457e72a9270cfca1da0cd35131e03043ec285  $D/asap2/ASAP_2_Final_github_test.zip" | sha256sum -c -
           python -I scripts/mishkat-english/data.py build "$D/ellipse" "$D/asap2" scripts/mishkat-english/ids.json "$RUNNER_TEMP/sample.json" "$RUNNER_TEMP/requests.jsonl"
+      - name: Marks of the paid run (no paid call)
+        if: env.RESCORE == '1'
+        uses: actions/download-artifact@v4
+        with:
+          name: mishkat-english-50486524097
+          run-id: 50486524097
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/marks
+      - name: Rescore (numbers only)
+        if: env.RESCORE == '1'
+        run: |
+          python -I scripts/mishkat-english/compare.py "$RUNNER_TEMP/sample.json" "$RUNNER_TEMP/marks/r3.jsonl" "$RUNNER_TEMP/marks/claude.jsonl" "$GITHUB_WORKSPACE/out/summary.json"
+          cp "$RUNNER_TEMP/marks/"*.json "$GITHUB_WORKSPACE/out/" 2>/dev/null || true
+          echo SUMMARY_JSON; python -c "import json,sys; print(json.dumps(json.load(open(sys.argv[1]))))" "$GITHUB_WORKSPACE/out/summary.json"
+          for f in "$RUNNER_TEMP/marks/"*.json; do echo "META $(basename $f) $(cat $f | head -c 1500)"; done
       - name: Bill script
         if: env.RUN == '1'
         run: |

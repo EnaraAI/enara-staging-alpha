@@ -48,6 +48,7 @@ spear = lambda x, y: pearson(rank(x), rank(y))
 
 
 def stats(m, h, raw=None, mexp=None):
+    if not m: return {'n': 0}
     s = {'n': len(m), 'exact': round(sum(a == b for a, b in zip(m, h)) / len(m), 3) if m else None, 'qwk': qwk(m, h),
          'model_mean': round(sum(m) / len(m), 3) if m else None, 'human_mean': round(sum(h) / len(h), 3) if h else None,
          'over': round(sum(a > b for a, b in zip(m, h)) / len(m), 3) if m else None, 'under': round(sum(a < b for a, b in zip(m, h)) / len(m), 3) if m else None}
@@ -59,16 +60,38 @@ sample = {x['id']: x for x in json.load(open(sys.argv[1]))}
 r3 = {}
 for l in open(sys.argv[2]):
     r = json.loads(l); r3[r['id']] = {c['id']: c for c in r['criteria']}
-cl = {}
+cl, clrows = {}, {}
 for l in open(sys.argv[3]):
     r = json.loads(l)
-    if 'criteria' in r: cl[r['id']] = {c['id']: c for c in r['criteria']}
+    if 'criteria' in r: cl[r['id']] = {c['id']: c for c in r['criteria']}; clrows[r['id']] = r
+if clrows:
+    ok = list(clrows.values())
+    print('CLAUDE_TOKENS mean in', round(sum(r['in_tok'] for r in ok) / len(ok)), 'mean out', round(sum(r['out_tok'] for r in ok) / len(ok)), 'max out', max(r['out_tok'] for r in ok),
+          'stops', sorted({r['stop'] for r in ok}), 'cost/essay', round(sum(r['cost'] for r in ok) / len(ok), 4), 'n', len(ok))
 out = {'ellipse': {}, 'asap2': {}}
 for st, crits, mp in (('ellipse', ['grammar_accuracy', 'vocabulary_range', 'organisation', 'mechanics'], E3), ('asap2', ['overall'], A3)):
     ids = [i for i, x in sample.items() if x['set'] == st]
     both = [i for i in ids if i in r3 and i in cl and all(r3[i][c]['level_index'] is not None and cl[i][c]['level_index'] is not None for c in crits)]
     out[st]['n_sample'] = len(ids); out[st]['n_both'] = len(both)
+    allr3 = [i for i in ids if i in r3 and all(r3[i][c]['level_index'] is not None for c in crits)]
+    out[st]['n_mishkat'] = len(allr3)
     for c in crits:
+        Ha = [mp(sample[i]['human'][c]) for i in allr3]; Ma = [r3[i][c]['level_index'] for i in allr3]
+        ea = [sum(k * p for k, p in enumerate(r3[i][c]['probs'])) if r3[i][c].get('probs') else r3[i][c]['level_index'] for i in allr3]
+        out[st].setdefault('mishkat_all', {})[c] = {**stats(Ma, Ha, [sample[i]['human'][c] for i in allr3], ea),
+                                                      'confusion': [[sum(1 for h, q in zip(Ha, Ma) if h == a and q == b) for b in range(3)] for a in range(3)]}
+        if st == 'ellipse':
+            R1 = [mp(sample[i]['rater1'][c]) for i in allr3]; R2 = [mp(sample[i]['rater2'][c]) for i in allr3]
+            out[st]['mishkat_all'][c]['rater1_vs_rater2_qwk'] = qwk(R1, R2); out[st]['mishkat_all'][c]['vs_single_rater_qwk'] = [qwk(Ma, R1), qwk(Ma, R2)]
+            out[st]['mishkat_all'][c]['rater1_vs_rater2_exact'] = round(sum(a == b for a, b in zip(R1, R2)) / len(R1), 3)
+        ma = out[st]['mishkat_all'][c]; meda = sorted(sample[i]['words'] for i in allr3)[len(allr3) // 2]
+        for name, sel in (('short', [j for j, i in enumerate(allr3) if sample[i]['words'] < meda]), ('long', [j for j, i in enumerate(allr3) if sample[i]['words'] >= meda])):
+            ma[f'by_length_{name}'] = {'words_cut': meda, **stats([Ma[j] for j in sel], [Ha[j] for j in sel])}
+        if st == 'asap2':
+            for pn in sorted({sample[i]['prompt'] for i in allr3}):
+                sel = [j for j, i in enumerate(allr3) if sample[i]['prompt'] == pn]
+                ma.setdefault('by_prompt', {})[pn] = {'n': len(sel), 'qwk': qwk([Ma[j] for j in sel], [Ha[j] for j in sel]), 'exact': round(sum(Ma[j] == Ha[j] for j in sel) / len(sel), 3)}
+        if not both: continue
         H = [mp(sample[i]['human'][c]) for i in both]; raw = [sample[i]['human'][c] for i in both]
         M = [r3[i][c]['level_index'] for i in both]; C = [cl[i][c]['level_index'] for i in both]
         mexp = [sum(k * p for k, p in enumerate(r3[i][c]['probs'])) if r3[i][c].get('probs') else M[j] for j, i in enumerate(both)]
@@ -92,9 +115,11 @@ for st, crits, mp in (('ellipse', ['grammar_accuracy', 'vocabulary_range', 'orga
         out[st][c] = d
 json.dump(out, open(sys.argv[4], 'w'), indent=1)
 for st in out:
-    print(st, 'n', out[st]['n_both'], 'of', out[st]['n_sample'])
+    print(st, 'n_both', out[st]['n_both'], 'n_mishkat', out[st]['n_mishkat'], 'of', out[st]['n_sample'])
+    for c, d in out[st]['mishkat_all'].items():
+        print(f"  MISHKAT_ALL {c:17s} " + json.dumps({k: v for k, v in d.items() if k != 'confusion'}) + ' confusion ' + json.dumps(d['confusion']))
     for c, d in out[st].items():
-        if not isinstance(d, dict): continue
+        if not isinstance(d, dict) or c == 'mishkat_all': continue
         hh = d.get('rater1_vs_rater2', {})
         print(f"  {c:17s} mishkat ex {d['mishkat']['exact']} qwk {d['mishkat']['qwk']} rho {d['mishkat']['spearman_raw']} mean {d['mishkat']['model_mean']} | "
               f"claude ex {d['claude']['exact']} qwk {d['claude']['qwk']} rho {d['claude']['spearman_raw']} mean {d['claude']['model_mean']} | human mean {d['mishkat']['human_mean']} | "
