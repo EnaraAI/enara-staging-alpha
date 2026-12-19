@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-12-19T02:10:11.289Z",
+  "generatedAt": "2026-12-19T05:59:52.524Z",
   "source": "ASSISTments 2009-2010 skill builder data (skill_builder_data.csv, Hugging Face mirror Unggi/assistment09_raw_data)",
   "data": {
     "recordsRead": 525534,
@@ -57,7 +57,7 @@
     "bagging": 0.8,
     "patience": 20,
     "seed": 2027,
-    "stride": 34,
+    "stride": 48,
     "trainRows": 170360,
     "earlyStopRows": 16775,
     "seconds": 12,
@@ -179,6 +179,14 @@
       "meanP": 0.6542451210317011,
       "accuracy": 0.6494038666928225
     },
+    "gbdt3": {
+      "n": 45879,
+      "auc": 0.7988995766995957,
+      "logLoss": 0.5056918438442334,
+      "brier": 0.16744932840464763,
+      "meanP": 0.6563309480746147,
+      "accuracy": 0.6494038666928225
+    },
     "runningAccuracy": {
       "n": 45879,
       "auc": 0.6759433708814618,
@@ -273,6 +281,38 @@
           "coverage80": 0.8370786516853933,
           "meanRangeWidthPct": 73.02613411693578
         },
+        "gbdt3": {
+          "maePct": 18.8715916686067,
+          "aboveFloorPct": 11.910202495152252,
+          "rmsePct": 23.57197254590111,
+          "meanErrorPct": -6.633887228306759,
+          "coverage80": 0.4157303370786517,
+          "meanRangeWidthPct": 22.062169332784514
+        },
+        "gbdt3Median": {
+          "maePct": 19.05776208664364,
+          "aboveFloorPct": 12.096372913189189,
+          "rmsePct": 23.784007321309982,
+          "meanErrorPct": -6.686343330809095,
+          "coverage80": 0.4157303370786517,
+          "meanRangeWidthPct": 22.062169332784514
+        },
+        "asgDirect3": {
+          "maePct": 14.873923623003819,
+          "aboveFloorPct": 7.91253444954937,
+          "rmsePct": 19.081197739741132,
+          "meanErrorPct": -0.422436386234453,
+          "coverage80": 0.7696629213483146,
+          "meanRangeWidthPct": 44.82263774092705
+        },
+        "asgDirectNoKind3": {
+          "maePct": 21.313789352367525,
+          "aboveFloorPct": 14.352400178913076,
+          "rmsePct": 26.947855546366313,
+          "meanErrorPct": 13.002762491872724,
+          "coverage80": 0.8707865168539326,
+          "meanRangeWidthPct": 75.70478309476266
+        },
         "runningAccuracy": {
           "maePct": 26.270029815530215,
           "aboveFloorPct": 19.308640642075765,
@@ -366,6 +406,38 @@
           "meanErrorPct": 12.904473213373228,
           "coverage80": 0.7647058823529411,
           "meanRangeWidthPct": 71.52249633403362
+        },
+        "gbdt3": {
+          "maePct": 20.3700196034928,
+          "aboveFloorPct": 15.675462214327212,
+          "rmsePct": 25.1468588640103,
+          "meanErrorPct": -6.130184041849164,
+          "coverage80": 0.35294117647058826,
+          "meanRangeWidthPct": 15.535673478300149
+        },
+        "gbdt3Median": {
+          "maePct": 20.490791712276703,
+          "aboveFloorPct": 15.796234323111115,
+          "rmsePct": 25.24860015200284,
+          "meanErrorPct": -6.13226648041858,
+          "coverage80": 0.35294117647058826,
+          "meanRangeWidthPct": 15.535673478300149
+        },
+        "asgDirect3": {
+          "maePct": 16.90119471330135,
+          "aboveFloorPct": 12.206637324135762,
+          "rmsePct": 20.50598418825957,
+          "meanErrorPct": -0.6857706074018362,
+          "coverage80": 0.7058823529411765,
+          "meanRangeWidthPct": 45.3973424914293
+        },
+        "asgDirectNoKind3": {
+          "maePct": 21.44612963995772,
+          "aboveFloorPct": 16.751572250792133,
+          "rmsePct": 27.13690505729504,
+          "meanErrorPct": 14.082157566322518,
+          "coverage80": 0.8235294117647058,
+          "meanRangeWidthPct": 77.10259454280586
         },
         "runningAccuracy": {
           "maePct": 33.23682462349305,
@@ -592,6 +664,22 @@
             "meanWidthPct": 73.02613411693578,
             "promised80": null
           },
+          "directQ3": {
+            "maePct": 14.873923623003819,
+            "aboveFloorPct": 7.91253444954937,
+            "meanErrorPct": -0.422436386234453,
+            "coverage80": 0.7696629213483146,
+            "meanWidthPct": 44.82263774092705,
+            "promised80": null
+          },
+          "directNoKind3": {
+            "maePct": 21.313789352367525,
+            "aboveFloorPct": 14.352400178913076,
+            "meanErrorPct": 13.002762491872724,
+            "coverage80": 0.8707865168539326,
+            "meanWidthPct": 75.70478309476266,
+            "promised80": null
+          },
           "directResid": {
             "maePct": 15.663511211704392,
             "aboveFloorPct": 8.702122038249943,
@@ -695,6 +783,22 @@
             "meanErrorPct": 12.904473213373228,
             "coverage80": 0.7647058823529411,
             "meanWidthPct": 71.52249633403362,
+            "promised80": null
+          },
+          "directQ3": {
+            "maePct": 16.90119471330135,
+            "aboveFloorPct": 12.206637324135762,
+            "meanErrorPct": -0.6857706074018362,
+            "coverage80": 0.7058823529411765,
+            "meanWidthPct": 45.3973424914293,
+            "promised80": null
+          },
+          "directNoKind3": {
+            "maePct": 21.44612963995772,
+            "aboveFloorPct": 16.751572250792133,
+            "meanErrorPct": 14.082157566322518,
+            "coverage80": 0.8235294117647058,
+            "meanWidthPct": 77.10259454280586,
             "promised80": null
           },
           "directResid": {
@@ -805,6 +909,22 @@
             "meanWidthPct": 80.66802025066295,
             "promised80": null
           },
+          "directQ3": {
+            "maePct": 18.784983212085677,
+            "aboveFloorPct": 11.665812682392481,
+            "meanErrorPct": 18.698273637112102,
+            "coverage80": 0.7142857142857143,
+            "meanWidthPct": 44.68224851485996,
+            "promised80": null
+          },
+          "directNoKind3": {
+            "maePct": 31.513648418760802,
+            "aboveFloorPct": 24.394477889067606,
+            "meanErrorPct": 30.36273644296555,
+            "coverage80": 0.7142857142857143,
+            "meanWidthPct": 85.66228273943476,
+            "promised80": null
+          },
           "directResid": {
             "maePct": 18.455025720450845,
             "aboveFloorPct": 11.335855190757648,
@@ -911,6 +1031,22 @@
             "meanWidthPct": 82.81825739085151,
             "promised80": null
           },
+          "directQ3": {
+            "maePct": 15.102913738367368,
+            "aboveFloorPct": 8.207709764994238,
+            "meanErrorPct": -4.839883995918461,
+            "coverage80": 0.8285714285714286,
+            "meanWidthPct": 48.14606195801732,
+            "promised80": null
+          },
+          "directNoKind3": {
+            "maePct": 18.951425776755837,
+            "aboveFloorPct": 12.056221803382705,
+            "meanErrorPct": 1.661451100435601,
+            "coverage80": 0.9714285714285714,
+            "meanWidthPct": 91.9264431836123,
+            "promised80": null
+          },
           "directResid": {
             "maePct": 15.986529277348922,
             "aboveFloorPct": 9.09132530397579,
@@ -941,8 +1077,724 @@
     "gbdt2Median": "Improved: boosted trees, median score",
     "asgDirect": "Improved: direct assignment-score model (fitted on 10+ assignments, told the length bucket, like the old residual range)",
     "asgDirectNoKind": "Improved: direct assignment-score model, strictly frozen (fitted on all assignments, not told the length)",
+    "gbdt3": "Cold start: boosted trees (+ class and school features; 5-fold average)",
+    "gbdt3Median": "Cold start: boosted trees, median score",
+    "asgDirect3": "Cold start: direct assignment-score model (10+ assignments, told the length bucket)",
+    "asgDirectNoKind3": "Cold start: direct assignment-score model, strictly frozen",
     "runningAccuracy": "Baseline: student running accuracy",
     "questionAccuracy": "Baseline: problem accuracy (train students)"
+  },
+  "coldStart": {
+    "how": "history = the student's answers before the assignment (or before the answer). Before = the improved models (no class features); after = the same models refitted with the class and school features (other students' answers with a smaller order_id than the assignment's first answer, the student left out).",
+    "classInfo": {
+      "answers": 275458,
+      "answersWithClass": 275458,
+      "answersWithSchool": 275458,
+      "classes": 250,
+      "classLeakCheck": {
+        "queries": 2000,
+        "maxDiff": 0
+      },
+      "schools": 75,
+      "schoolLeakCheck": {
+        "queries": 2000,
+        "maxDiff": 0
+      },
+      "used": true,
+      "seconds": 1
+    },
+    "shrinkK": {
+      "overall": 10,
+      "skill": 10,
+      "logLossByK": {
+        "overall": {
+          "1": 0.59934,
+          "2": 0.5952,
+          "5": 0.59195,
+          "10": 0.59119,
+          "20": 0.59183,
+          "50": 0.59456,
+          "100": 0.59762
+        },
+        "skill": {
+          "1": 0.60308,
+          "2": 0.58431,
+          "5": 0.57238,
+          "10": 0.57105,
+          "20": 0.57379,
+          "50": 0.57981,
+          "100": 0.5841
+        }
+      }
+    },
+    "assignments": [
+      {
+        "history": "0-19",
+        "min": 0,
+        "max": 19,
+        "minProblems": 20,
+        "count": 50,
+        "meanLength": 30.32,
+        "medianLength": 24,
+        "floorPct": 7.024569250529985,
+        "floorIfPredictingMedianPct": 6.962519858963602,
+        "floorImprovedModelPct": 7.151156320400169,
+        "meanActualPct": 46.80685866799601,
+        "meanSpanDays": null,
+        "meanQuizzes": null,
+        "models": {
+          "ktFit": {
+            "maePct": 26.898929139435086,
+            "aboveFloorPct": 19.8743598889051,
+            "rmsePct": 33.06049610495878,
+            "meanErrorPct": 15.924646882251457,
+            "coverage80": 0.24,
+            "meanRangeWidthPct": 22.968395701015154
+          },
+          "ktFitDiff": {
+            "maePct": 24.728643165160783,
+            "aboveFloorPct": 17.704073914630797,
+            "rmsePct": 30.376234543811247,
+            "meanErrorPct": 16.076108067419288,
+            "coverage80": 0.3,
+            "meanRangeWidthPct": 22.587866110768456
+          },
+          "gbdt": {
+            "maePct": 25.13356097970494,
+            "aboveFloorPct": 18.108991729174953,
+            "rmsePct": 29.907412354229415,
+            "meanErrorPct": -4.651828327632943,
+            "coverage80": 0.3,
+            "meanRangeWidthPct": 22.06678292362962
+          },
+          "gbdtMedian": {
+            "maePct": 25.155391781613925,
+            "aboveFloorPct": 18.13082253108394,
+            "rmsePct": 29.953265504576763,
+            "meanErrorPct": -4.588457330369127,
+            "coverage80": 0.3,
+            "meanRangeWidthPct": 22.06678292362962
+          },
+          "gbdt2": {
+            "maePct": 22.324886221049884,
+            "aboveFloorPct": 15.300316970519898,
+            "rmsePct": 27.338908941524334,
+            "meanErrorPct": -4.627765512804175,
+            "coverage80": 0.3,
+            "meanRangeWidthPct": 22.626962167451907
+          },
+          "gbdt2Median": {
+            "maePct": 22.443288336418,
+            "aboveFloorPct": 15.418719085888014,
+            "rmsePct": 27.587942885187914,
+            "meanErrorPct": -4.817018220837537,
+            "coverage80": 0.3,
+            "meanRangeWidthPct": 22.626962167451907
+          },
+          "asgDirect": {
+            "maePct": 19.91015562390792,
+            "aboveFloorPct": 12.885586373377933,
+            "rmsePct": 24.3575263953653,
+            "meanErrorPct": -2.391709646954897,
+            "coverage80": 0.68,
+            "meanRangeWidthPct": 56.189659428023134
+          },
+          "asgDirectNoKind": {
+            "maePct": 26.32126311594769,
+            "aboveFloorPct": 19.296693865417705,
+            "rmsePct": 32.20109901119174,
+            "meanErrorPct": 16.22436821463448,
+            "coverage80": 0.88,
+            "meanRangeWidthPct": 84.09860817038071
+          },
+          "gbdt3": {
+            "maePct": 22.495752429034983,
+            "aboveFloorPct": 15.471183178504997,
+            "rmsePct": 27.498482677958915,
+            "meanErrorPct": -7.0138142551282385,
+            "coverage80": 0.34,
+            "meanRangeWidthPct": 21.998121407774264
+          },
+          "gbdt3Median": {
+            "maePct": 22.532437447845655,
+            "aboveFloorPct": 15.50786819731567,
+            "rmsePct": 27.530161454959067,
+            "meanErrorPct": -6.982577944682483,
+            "coverage80": 0.34,
+            "meanRangeWidthPct": 21.998121407774264
+          },
+          "asgDirect3": {
+            "maePct": 19.20104403384614,
+            "aboveFloorPct": 12.176474783316156,
+            "rmsePct": 23.032992651180695,
+            "meanErrorPct": -0.3636368256509388,
+            "coverage80": 0.72,
+            "meanRangeWidthPct": 51.70026076175171
+          },
+          "asgDirectNoKind3": {
+            "maePct": 24.19697201567288,
+            "aboveFloorPct": 17.172402765142895,
+            "rmsePct": 30.1984372488062,
+            "meanErrorPct": 12.833352445165369,
+            "coverage80": 0.86,
+            "meanRangeWidthPct": 84.40257189314462
+          },
+          "runningAccuracy": {
+            "maePct": 30.753521570295646,
+            "aboveFloorPct": 23.72895231976566,
+            "rmsePct": 36.07409479977177,
+            "meanErrorPct": 20.80188000446094,
+            "coverage80": null,
+            "meanRangeWidthPct": null
+          },
+          "questionAccuracy": {
+            "maePct": 23.706063340112536,
+            "aboveFloorPct": 16.68149408958255,
+            "rmsePct": 28.665359410392202,
+            "meanErrorPct": 16.542385779634486,
+            "coverage80": 0.36,
+            "meanRangeWidthPct": 23.086188985282092
+          }
+        }
+      },
+      {
+        "history": "20-99",
+        "min": 20,
+        "max": 99,
+        "minProblems": 20,
+        "count": 66,
+        "meanLength": 30.363636363636363,
+        "medianLength": 27,
+        "floorPct": 6.81099195223342,
+        "floorIfPredictingMedianPct": 6.753931497629548,
+        "floorImprovedModelPct": 6.793496558160355,
+        "meanActualPct": 47.24924475325176,
+        "meanSpanDays": null,
+        "meanQuizzes": null,
+        "models": {
+          "ktFit": {
+            "maePct": 24.180799087681464,
+            "aboveFloorPct": 17.369807135448045,
+            "rmsePct": 28.346874270573934,
+            "meanErrorPct": 16.59882065538795,
+            "coverage80": 0.30303030303030304,
+            "meanRangeWidthPct": 22.469051167251507
+          },
+          "ktFitDiff": {
+            "maePct": 21.84902045318376,
+            "aboveFloorPct": 15.03802850095034,
+            "rmsePct": 26.175716896380365,
+            "meanErrorPct": 14.381571449167147,
+            "coverage80": 0.2878787878787879,
+            "meanRangeWidthPct": 21.60174781972675
+          },
+          "gbdt": {
+            "maePct": 18.622592403806426,
+            "aboveFloorPct": 11.811600451573007,
+            "rmsePct": 22.620782459585367,
+            "meanErrorPct": 1.2812790116691366,
+            "coverage80": 0.3939393939393939,
+            "meanRangeWidthPct": 21.831794346348723
+          },
+          "gbdtMedian": {
+            "maePct": 18.818725431207223,
+            "aboveFloorPct": 12.007733478973805,
+            "rmsePct": 22.862461170974466,
+            "meanErrorPct": 1.10260835059913,
+            "coverage80": 0.3939393939393939,
+            "meanRangeWidthPct": 21.831794346348723
+          },
+          "gbdt2": {
+            "maePct": 17.332995790539584,
+            "aboveFloorPct": 10.522003838306166,
+            "rmsePct": 21.93869119613495,
+            "meanErrorPct": -2.7384169382281636,
+            "coverage80": 0.4090909090909091,
+            "meanRangeWidthPct": 21.300656302491838
+          },
+          "gbdt2Median": {
+            "maePct": 17.44829572508089,
+            "aboveFloorPct": 10.63730377284747,
+            "rmsePct": 22.290852492998525,
+            "meanErrorPct": -2.781213369691138,
+            "coverage80": 0.4090909090909091,
+            "meanRangeWidthPct": 21.300656302491838
+          },
+          "asgDirect": {
+            "maePct": 14.560625541344205,
+            "aboveFloorPct": 7.749633589110785,
+            "rmsePct": 18.609280519367953,
+            "meanErrorPct": 1.0578126402008654,
+            "coverage80": 0.803030303030303,
+            "meanRangeWidthPct": 44.66857070160849
+          },
+          "asgDirectNoKind": {
+            "maePct": 23.448680024148697,
+            "aboveFloorPct": 16.637688071915278,
+            "rmsePct": 28.678891377278173,
+            "meanErrorPct": 15.793393367586305,
+            "coverage80": 0.7878787878787878,
+            "meanRangeWidthPct": 73.56358751446004
+          },
+          "gbdt3": {
+            "maePct": 16.532596329486854,
+            "aboveFloorPct": 9.721604377253435,
+            "rmsePct": 21.133064146789827,
+            "meanErrorPct": -4.420554821809584,
+            "coverage80": 0.48484848484848486,
+            "meanRangeWidthPct": 21.988462340513962
+          },
+          "gbdt3Median": {
+            "maePct": 16.701170034715894,
+            "aboveFloorPct": 9.890178082482475,
+            "rmsePct": 21.439825753397532,
+            "meanErrorPct": -4.563475988254479,
+            "coverage80": 0.48484848484848486,
+            "meanRangeWidthPct": 21.988462340513962
+          },
+          "asgDirect3": {
+            "maePct": 14.339293729601254,
+            "aboveFloorPct": 7.528301777367834,
+            "rmsePct": 18.181428045183342,
+            "meanErrorPct": 1.271262931117312,
+            "coverage80": 0.7727272727272727,
+            "meanRangeWidthPct": 42.855414515551026
+          },
+          "asgDirectNoKind3": {
+            "maePct": 22.33011779960151,
+            "aboveFloorPct": 15.519125847368091,
+            "rmsePct": 27.198722274951297,
+            "meanErrorPct": 15.883744577286166,
+            "coverage80": 0.8636363636363636,
+            "meanRangeWidthPct": 76.58059758869322
+          },
+          "runningAccuracy": {
+            "maePct": 27.003151212844333,
+            "aboveFloorPct": 20.192159260610914,
+            "rmsePct": 31.871278266323927,
+            "meanErrorPct": 19.862283292184713,
+            "coverage80": null,
+            "meanRangeWidthPct": null
+          },
+          "questionAccuracy": {
+            "maePct": 19.21092302831493,
+            "aboveFloorPct": 12.399931076081511,
+            "rmsePct": 23.995895170258144,
+            "meanErrorPct": 14.591470047659149,
+            "coverage80": 0.42424242424242425,
+            "meanRangeWidthPct": 22.275099441967104
+          }
+        }
+      },
+      {
+        "history": "100+",
+        "min": 100,
+        "max": 1000000000,
+        "minProblems": 20,
+        "count": 62,
+        "meanLength": 26.387096774193548,
+        "medianLength": 25,
+        "floorPct": 7.070537766144963,
+        "floorIfPredictingMedianPct": 7.003226217065501,
+        "floorImprovedModelPct": 7.010956738923998,
+        "meanActualPct": 55.41027048701143,
+        "meanSpanDays": null,
+        "meanQuizzes": null,
+        "models": {
+          "ktFit": {
+            "maePct": 21.71387516761346,
+            "aboveFloorPct": 14.643337401468496,
+            "rmsePct": 27.27808623338901,
+            "meanErrorPct": 12.984333558853734,
+            "coverage80": 0.2903225806451613,
+            "meanRangeWidthPct": 22.599582200411316
+          },
+          "ktFitDiff": {
+            "maePct": 18.2662689398099,
+            "aboveFloorPct": 11.195731173664939,
+            "rmsePct": 23.686157103757633,
+            "meanErrorPct": 9.76117839960623,
+            "coverage80": 0.46774193548387094,
+            "meanRangeWidthPct": 23.101925074122217
+          },
+          "gbdt": {
+            "maePct": 15.401949171906663,
+            "aboveFloorPct": 8.331411405761699,
+            "rmsePct": 20.59832478798422,
+            "meanErrorPct": -2.997102535254603,
+            "coverage80": 0.5161290322580645,
+            "meanRangeWidthPct": 22.7879801825862
+          },
+          "gbdtMedian": {
+            "maePct": 15.438731985075348,
+            "aboveFloorPct": 8.368194218930384,
+            "rmsePct": 20.752624085510572,
+            "meanErrorPct": -3.033029569890343,
+            "coverage80": 0.5161290322580645,
+            "meanRangeWidthPct": 22.7879801825862
+          },
+          "gbdt2": {
+            "maePct": 16.933148726324372,
+            "aboveFloorPct": 9.86261096017941,
+            "rmsePct": 21.434017500683712,
+            "meanErrorPct": -6.213281722350195,
+            "coverage80": 0.46774193548387094,
+            "meanRangeWidthPct": 22.52029377152923
+          },
+          "gbdt2Median": {
+            "maePct": 16.955731527842122,
+            "aboveFloorPct": 9.88519376169716,
+            "rmsePct": 21.632905150264417,
+            "meanErrorPct": -6.473637648187806,
+            "coverage80": 0.46774193548387094,
+            "meanRangeWidthPct": 22.52029377152923
+          },
+          "asgDirect": {
+            "maePct": 13.412837560633383,
+            "aboveFloorPct": 6.34229979448842,
+            "rmsePct": 17.82566948647655,
+            "meanErrorPct": -3.9191668578896977,
+            "coverage80": 0.7903225806451613,
+            "meanRangeWidthPct": 43.02913763007593
+          },
+          "asgDirectNoKind": {
+            "maePct": 19.639987149236926,
+            "aboveFloorPct": 12.569449383091964,
+            "rmsePct": 25.42085026300157,
+            "meanErrorPct": 12.390241705507337,
+            "coverage80": 0.8548387096774194,
+            "meanRangeWidthPct": 63.52459174743881
+          },
+          "gbdt3": {
+            "maePct": 18.438779642163087,
+            "aboveFloorPct": 11.368241876018125,
+            "rmsePct": 22.582891923371164,
+            "meanErrorPct": -8.68362251036706,
+            "coverage80": 0.4032258064516129,
+            "meanRangeWidthPct": 22.192283167306638
+          },
+          "gbdt3Median": {
+            "maePct": 18.764234786113477,
+            "aboveFloorPct": 11.693697019968514,
+            "rmsePct": 22.880266466316364,
+            "meanErrorPct": -8.70727097459837,
+            "coverage80": 0.4032258064516129,
+            "meanRangeWidthPct": 22.192283167306638
+          },
+          "asgDirect3": {
+            "maePct": 11.9534325330434,
+            "aboveFloorPct": 4.8828947668984375,
+            "rmsePct": 16.296255286662703,
+            "meanErrorPct": -2.272825627756906,
+            "coverage80": 0.8064516129032258,
+            "meanRangeWidthPct": 41.370308415662294
+          },
+          "asgDirectNoKind3": {
+            "maePct": 17.90674401877543,
+            "aboveFloorPct": 10.836206252630468,
+            "rmsePct": 23.70488527446133,
+            "meanErrorPct": 10.0725315999063,
+            "coverage80": 0.8870967741935484,
+            "meanRangeWidthPct": 67.75811863478661
+          },
+          "runningAccuracy": {
+            "maePct": 21.873891106481743,
+            "aboveFloorPct": 14.80335334033678,
+            "rmsePct": 27.727233608090778,
+            "meanErrorPct": 12.40020926961964,
+            "coverage80": null,
+            "meanRangeWidthPct": null
+          },
+          "questionAccuracy": {
+            "maePct": 16.35954034113917,
+            "aboveFloorPct": 9.289002574994207,
+            "rmsePct": 20.829520585120726,
+            "meanErrorPct": 6.8455046907939705,
+            "coverage80": 0.4838709677419355,
+            "meanRangeWidthPct": 23.5148532211179
+          }
+        }
+      }
+    ],
+    "nextAnswer": [
+      {
+        "history": "0-19",
+        "min": 0,
+        "max": 19,
+        "models": {
+          "gbdt2": {
+            "n": 11721,
+            "auc": 0.7961526608819738,
+            "logLoss": 0.5125707364951285,
+            "brier": 0.16997402990768606,
+            "meanP": 0.6435193078280345,
+            "accuracy": 0.6386827062537326
+          },
+          "gbdt3": {
+            "n": 11721,
+            "auc": 0.8025503726594247,
+            "logLoss": 0.5056797153297021,
+            "brier": 0.1672198341688771,
+            "meanP": 0.6439750156777664,
+            "accuracy": 0.6386827062537326
+          },
+          "runningAccuracy": {
+            "n": 11721,
+            "auc": 0.6931039475182481,
+            "logLoss": 0.599492243631423,
+            "brier": 0.20500162724802817,
+            "meanP": 0.6418905398950934,
+            "accuracy": 0.6386827062537326
+          }
+        }
+      },
+      {
+        "history": "20-99",
+        "min": 20,
+        "max": 99,
+        "models": {
+          "gbdt2": {
+            "n": 16175,
+            "auc": 0.8022104167878573,
+            "logLoss": 0.5135563481624121,
+            "brier": 0.17069730370005845,
+            "meanP": 0.6235217609062588,
+            "accuracy": 0.622627511591963
+          },
+          "gbdt3": {
+            "n": 16175,
+            "auc": 0.8060467600091773,
+            "logLoss": 0.5094404766591456,
+            "brier": 0.16920921129992966,
+            "meanP": 0.6246475955731637,
+            "accuracy": 0.622627511591963
+          },
+          "runningAccuracy": {
+            "n": 16175,
+            "auc": 0.6857394738509922,
+            "logLoss": 0.6129839483136627,
+            "brier": 0.21155500847906475,
+            "meanP": 0.6453625190884198,
+            "accuracy": 0.622627511591963
+          }
+        }
+      },
+      {
+        "history": "100+",
+        "min": 100,
+        "max": 1000000000,
+        "models": {
+          "gbdt2": {
+            "n": 17983,
+            "auc": 0.7826400995923958,
+            "logLoss": 0.5058324655330072,
+            "brier": 0.16733202297981664,
+            "meanP": 0.6888704675583793,
+            "accuracy": 0.6804760051159429
+          },
+          "gbdt3": {
+            "n": 17983,
+            "auc": 0.7870653758703021,
+            "logLoss": 0.5023280014674009,
+            "brier": 0.166015963343549,
+            "meanP": 0.6928822526586382,
+            "accuracy": 0.6804760051159429
+          },
+          "runningAccuracy": {
+            "n": 17983,
+            "auc": 0.6494156794422807,
+            "logLoss": 0.5918065097838022,
+            "brier": 0.20196238188223242,
+            "meanP": 0.6925960540735088,
+            "accuracy": 0.6804760051159429
+          }
+        }
+      }
+    ],
+    "trees": [
+      507,
+      504,
+      407,
+      364,
+      423
+    ],
+    "correctionTrees": [
+      107,
+      150,
+      76,
+      84,
+      146
+    ],
+    "featureGainShare": [
+      {
+        "feature": "problem accuracy (train)",
+        "share": 0.04653849103182374
+      },
+      {
+        "feature": "problem set accuracy (train)",
+        "share": 0.04448229540334727
+      },
+      {
+        "feature": "school answers (schoolmates, earlier)",
+        "share": 0.04214105483548157
+      },
+      {
+        "feature": "problem answers (train)",
+        "share": 0.03684024307605252
+      },
+      {
+        "feature": "problem easiness (ability-adjusted, train)",
+        "share": 0.03646724314211006
+      },
+      {
+        "feature": "class problem-set accuracy",
+        "share": 0.03607149173680701
+      },
+      {
+        "feature": "class problem-set answers",
+        "share": 0.034437195514265544
+      },
+      {
+        "feature": "problem set answers (student)",
+        "share": 0.030637159112916604
+      },
+      {
+        "feature": "class answers (classmates, earlier)",
+        "share": 0.028592549780268938
+      },
+      {
+        "feature": "ln first-response seconds (decayed)",
+        "share": 0.028458378132657777
+      },
+      {
+        "feature": "school skill accuracy",
+        "share": 0.02805542624722001
+      },
+      {
+        "feature": "school skill answers",
+        "share": 0.026343875312835652
+      },
+      {
+        "feature": "school accuracy (schoolmates, earlier)",
+        "share": 0.025911476144306854
+      },
+      {
+        "feature": "class mean ability rating",
+        "share": 0.023946485164108366
+      },
+      {
+        "feature": "answers per started assignment",
+        "share": 0.023821208996838504
+      }
+    ],
+    "direct": {
+      "fitRows": 3492,
+      "earlyStopRows": 418,
+      "calibrationRows": 1162,
+      "trees": {
+        "median": 187,
+        "p10": 180,
+        "p90": 219
+      },
+      "cqrByGroup": {
+        "0": 1.0517083766535507,
+        "1": 2.171107491820294
+      },
+      "cqrPooled": 1.16849790080596,
+      "calibrationCoverage": {
+        "0": 0.8002049180327869,
+        "1": 0.7988505747126436,
+        "pooled": 0.8003442340791739
+      },
+      "seconds": 1,
+      "gainShare": [
+        {
+          "feature": "new trees: mean P(correct)",
+          "share": 0.20116050508846953
+        },
+        {
+          "feature": "new trees: median score",
+          "share": 0.17667175818835612
+        },
+        {
+          "feature": "KT + difficulty blend: mean P(correct)",
+          "share": 0.07768719815221722
+        },
+        {
+          "feature": "mean problem accuracy (train)",
+          "share": 0.04799187278742704
+        },
+        {
+          "feature": "answers per started assignment",
+          "share": 0.0433058614886592
+        },
+        {
+          "feature": "student accuracy shrunk to class",
+          "share": 0.042923537409781706
+        },
+        {
+          "feature": "new trees: score spread",
+          "share": 0.030197036298871598
+        },
+        {
+          "feature": "class accuracy",
+          "share": 0.02947696575266962
+        }
+      ]
+    },
+    "directNoKind": {
+      "fitRows": 39079,
+      "earlyStopRows": 4510,
+      "calibrationRows": 12030,
+      "trees": {
+        "median": 502,
+        "p10": 166,
+        "p90": 1
+      },
+      "cqrByGroup": {
+        "0": 0
+      },
+      "cqrPooled": 0,
+      "calibrationCoverage": {
+        "0": 0.8941812136325852,
+        "pooled": 0.8941812136325852
+      },
+      "seconds": 9,
+      "gainShare": [
+        {
+          "feature": "cold-start trees: mean P(correct)",
+          "share": 0.9280315961584632
+        },
+        {
+          "feature": "answers per started assignment",
+          "share": 0.017860491081747188
+        },
+        {
+          "feature": "new trees: mean P(correct)",
+          "share": 0.017113080584461742
+        },
+        {
+          "feature": "mean problem accuracy (train)",
+          "share": 0.014972638843184505
+        },
+        {
+          "feature": "school answers",
+          "share": 0.008941686100734283
+        },
+        {
+          "feature": "class accuracy",
+          "share": 0.0022388858652461372
+        },
+        {
+          "feature": "student accuracy shrunk to class",
+          "share": 0.0010017159664611488
+        },
+        {
+          "feature": "mean class skill accuracy over problems",
+          "share": 0.0009365461043454551
+        }
+      ]
+    }
   },
   "improved": {
     "richColumnsFound": [
@@ -1150,7 +2002,7 @@
         "0": 0.8885286783042394,
         "pooled": 0.8885286783042394
       },
-      "seconds": 17,
+      "seconds": 18,
       "gainShare": [
         {
           "feature": "new trees: mean P(correct)",
@@ -1216,7 +2068,7 @@
         "fallback": false
       }
     ],
-    "seconds": 222,
+    "seconds": 337,
     "featureGainShare": [
       {
         "feature": "rating expected P(correct)",
@@ -1269,5 +2121,5 @@
     ]
   },
   "modelsNote": "adapted from the Eedi models, all fitted on ASSISTments training students (the blend and the boosted trees on 2694 of them; 695 kept out for the range fix): KT per skill (skill_id; 71 of 112 skills fitted, the rest on the global fit; no timestamps, so no forgetting), the KT + difficulty blend refitted here, boosted trees on 16 generic features (KT fitted P(correct), KT fitted P(L), problem accuracy (train), problem answers (train), student running accuracy, student answers so far, skill accuracy (student), skill answers (student), last 5 accuracy, last 10 accuracy, last 20 accuracy, answer streak, same problem before, problem set accuracy (train), problem set answers (student), problem set accuracy (student)), and two baselines. No quiz-structure, time-gap or past-quiz features: the file has no timestamps and skill builders are not fixed quizzes.",
-  "runtimeSeconds": 268
+  "runtimeSeconds": 402
 }

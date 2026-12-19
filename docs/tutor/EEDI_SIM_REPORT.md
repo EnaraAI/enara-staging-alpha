@@ -1,12 +1,12 @@
 # Eedi offline check of our knowledge-tracing engine
 
-Generated 2026-12-19T03:06:53.448Z. Free, CPU only: no neural model, no paid service, no GPU; every model is fitted on training students inside the script (grid search, logistic regression, small boosted trees in plain TypeScript). Script: `backend/src/scripts/eediSim.ts` (+ `eediGbdt.ts`); raw numbers: `eedi_sim_metrics.json`. Run time 57 min.
+Generated 2026-12-19T07:13:48.269Z. Free, CPU only: no neural model, no paid service, no GPU; every model is fitted on training students inside the script (grid search, logistic regression, small boosted trees in plain TypeScript). Script: `backend/src/scripts/eediSim.ts` (+ `eediGbdt.ts`); raw numbers: `eedi_sim_metrics.json`. Run time 74 min.
 
 ## Noise floor (read this first)
 
 - A quiz score is a few right/wrong answers, so it is noisy even when we know each question's true chance. If our per-question probabilities were exactly right, a perfect predictor would still miss the quiz score by **16.9 points** on average (the noise floor; 14.8 if it predicts the most likely middle score instead of the average).
-- Best model now: Improved: boosted trees, median score, **17.7 points** MAE, so **0.8 points above the floor**. The earlier best (Our KT, fitted + difficulty) is 21.2, 4.3 above the floor.
-- In squared terms, noise is about 64% of the best model's error (noise 23.0 points RMS of 28.8 RMS). The part a better model could still remove is about 17.3 points RMS.
+- Best model now: Cold start: boosted trees, median score, **17.4 points** MAE, so **0.5 points above the floor**. The earlier best (Our KT, fitted + difficulty) is 21.2, 4.3 above the floor.
+- In squared terms, noise is about 65% of the best model's error (noise 23.0 points RMS of 28.6 RMS). The part a better model could still remove is about 16.9 points RMS.
 - Quiz length: median 7 questions (10th-90th percentile 1-10, mean 6.5). Short quizzes are the main reason the floor is high: with the same per-question noise, a 20-question test would have a floor of 7.4 points and a 40-question test 5.2.
 - Model-free check (split-half: each attempt's questions split at random into two halves, which share the student and the moment): noise 17.5 points RMS against the model's 17.8, which implies a floor of about 13.4 points. Split-half reliability of a quiz score (Spearman-Brown) 0.69.
 - Parallel quiz check: on 343,791 attempts that follow another quiz of the same student within 7 days, the previous score misses by 26.3 points (boosted trees 21.1, direct model 18.7 on the same attempts); different quizzes differ in difficulty, so this is not a floor.
@@ -29,7 +29,7 @@ How: per test attempt, S = 100 x share right with independent answers at the boo
 
 ## Improvements
 
-This round tried six ideas, each measured on test students with everything frozen at the test start, fitted on training students only (the old models stay in every table below, so the change is visible): (1) ability ratings and decay (an ability-adjusted question easiness from training students, online Elo-style ratings overall / per topic / per skill and the P(right) they expect, accuracies decayed by answers and by days, a difficulty-adjusted residual, PFA counts per skill); (2) test-level features (the test's mean easiness and spread, recent quiz scores, accuracy trend, how many of the test's skills the student has practised); (3) a direct test-score model trained on built tests and quiz attempts of training students, stacking the per-answer models with those features (boosted trees, median and 10th/90th percentile, 80% range by split conformal on held-out training students); (4) a small search over tree settings; (5) ASSISTments: its richer columns of earlier answers (hints, first action, bottom hint, attempts, first-response time) and a range from a quantile model of the score; (6) the noise floor recomputed per test kind.
+This round tried six ideas, each measured on test students with everything frozen at the test start, fitted on training students only (the old models stay in every table below, so the change is visible): (1) ability ratings and decay (an ability-adjusted question easiness from training students, online Elo-style ratings overall / per topic / per skill and the P(right) they expect, accuracies decayed by answers and by days, a difficulty-adjusted residual, PFA counts per skill); (2) test-level features (the test's mean easiness and spread, recent quiz scores, accuracy trend, how many of the test's skills the student has practised); (3) a direct test-score model trained on built tests and quiz attempts of training students, stacking the per-answer models with those features (boosted trees, median and 10th/90th percentile, 80% range by split conformal on held-out training students); (4) a small search over tree settings; (5) ASSISTments: its richer columns of earlier answers (hints, first action, bottom hint, attempts, first-response time) and a range from a quantile model of the score; (6) the noise floor recomputed per test kind; (7) cold start for students with little history: class features from the other students of the class (Eedi GroupId; ASSISTments student_class_id and school_id), only their answers before the test start, and the student's own accuracy shrunk toward the class's (rows at the end of the table, by the student's earlier answers).
 
 Error = mean absolute error in points; in brackets the gap above the limit (old floor for both, so the gaps compare). Limit = noise floor of that test kind (from the old boosted trees' per-question probabilities; in brackets from the improved trees'). Simple guess = the student's running accuracy. Coverage target 78-82%.
 
@@ -37,14 +37,30 @@ Error = mean absolute error in points; in brackets the gap above the limit (old 
 |---|---|---|---|---|
 | Built 20-question tests (57,733) | 12.0 -> 11.4 (gap 4.7 -> 4.1) | 7.3 (7.3) | 13.4 | 81% -> 80% |
 | Built 40-question tests (12,474) | 10.7 -> 10.0 (gap 5.5 -> 4.8) | 5.2 | 11.9 | 82% -> 81% |
-| Real Eedi quizzes, 20+ questions (4,338) | 12.7 -> 12.3 (gap 6.1 -> 5.7) | 6.7 (6.6) | 14.0 | 82% -> 81% |
+| Real Eedi quizzes, 20+ questions (4,338) | 12.7 -> 12.3 (gap 6.1 -> 5.6) | 6.7 (6.6) | 14.0 | 82% -> 82% |
 | All Eedi quizzes (median 7 questions) (460,725) | 18.2 -> 17.7 (gap 1.3 -> 0.8) | 16.9 (16.7) | 22.1 | 81% -> 83% |
 | ASSISTments, 20+ problems, strictly frozen (178) | 19.3 -> 18.6 (gap 12.4 -> 11.6) | 7.0 | 26.3 | 74% -> 84% |
 | ASSISTments, 20+ problems, told the length bucket (178) | 19.3 -> 15.7 (gap 12.4 -> 8.7) | 7.0 | 26.3 | 74% -> 76% |
 | ASSISTments, 40+ problems, strictly frozen (17) | 20.5 -> 19.7 (gap 15.8 -> 15.0) | 4.7 (4.7) | 33.2 | 71% -> 76% |
 | ASSISTments, 40+ problems, told the length bucket (17) | 20.5 -> 17.7 (gap 15.8 -> 13.0) | 4.7 (4.7) | 33.2 | 71% -> 71% |
+| **Cold start, by the student's earlier answers: error before -> after the class features** | | | | |
+| Built 20-question tests, 0-19 earlier answers (10,528) | 13.5 -> 12.7 (gap 6.1 -> 5.3) | 7.4 | 16.0 | 80% -> 79% |
+| Built 20-question tests, 20-99 earlier answers (21,357) | 11.5 -> 11.1 (gap 4.2 -> 3.8) | 7.3 | 13.1 | 80% -> 80% |
+| Built 20-question tests, 100+ earlier answers (25,848) | 10.6 -> 10.4 (gap 3.3 -> 3.1) | 7.3 | 12.6 | 80% -> 80% |
+| Built 40-question tests, 0-19 earlier answers (2,670) | 12.3 -> 11.5 (gap 7.1 -> 6.2) | 5.2 | 14.8 | 80% -> 80% |
+| Built 40-question tests, 20-99 earlier answers (4,092) | 10.0 -> 9.6 (gap 4.8 -> 4.5) | 5.2 | 11.3 | 82% -> 82% |
+| Built 40-question tests, 100+ earlier answers (5,712) | 8.9 -> 8.8 (gap 3.7 -> 3.6) | 5.2 | 11.0 | 81% -> 81% |
+| All Eedi quizzes, 0-19 earlier answers (49,812) | 17.8 -> 17.1 (gap 3.3 -> 2.5) | 14.6 | 21.1 | 82% -> 82% |
+| All Eedi quizzes, 20-99 earlier answers (189,431) | 17.3 -> 17.0 (gap 1.7 -> 1.3) | 15.6 | 20.7 | 82% -> 83% |
+| All Eedi quizzes, 100+ earlier answers (221,482) | 18.0 -> 17.8 (gap -0.5 -> -0.6) | 18.4 | 23.5 | 84% -> 84% |
+| First quiz attempt, no earlier answer (23,897) | 19.5 -> 18.2 (gap 6.3 -> 5.0) | 13.2 | 23.1 | 71% -> 75% |
+| ASSISTments, 20+ problems, 0-19 earlier answers (strictly frozen) (50) | 22.3 -> 22.5 (gap 15.3 -> 15.5) | 7.0 | 30.8 | 88% -> 86% |
+| ASSISTments, 20+ problems, 20-99 earlier answers (strictly frozen) (66) | 17.3 -> 16.5 (gap 10.5 -> 9.7) | 6.8 | 27.0 | 79% -> 86% |
+| ASSISTments, 20+ problems, 100+ earlier answers (strictly frozen) (62) | 16.9 -> 17.9 (gap 9.9 -> 10.8) | 7.1 | 21.9 | 85% -> 89% |
 
 Old best / new best model per row: Built 20-question tests: New: boosted trees, median score / Improved: direct test-score model; Built 40-question tests: New: boosted trees, median score / Improved: direct test-score model; Real Eedi quizzes, 20+ questions: New: direct quiz-score model / Improved: direct test-score model; All Eedi quizzes (median 7 questions): New: boosted trees, median score / Improved: boosted trees, median score; ASSISTments, 20+ problems, strictly frozen: New: boosted trees / Improved: boosted trees (ratings, decay, tuned); ASSISTments, 20+ problems, told the length bucket: New: boosted trees / Improved: direct assignment-score model (fitted on 10+ assignments, told the length bucket, like the old residual range); ASSISTments, 40+ problems, strictly frozen: New: boosted trees / Improved: boosted trees, median score; ASSISTments, 40+ problems, told the length bucket: New: boosted trees / Improved: direct assignment-score model (fitted on 10+ assignments, told the length bucket, like the old residual range). Old range: shared shift or residual quantiles (the best old range, section "Range fix"); new range: the direct model's 80% range (split conformal).
+
+Cold-start rows: error of the best improved model (no class features) -> the best cold-start model (the same models refitted with the class features: classmates' answers strictly before the test start, the student left out); limit and simple guess (running accuracy; for first attempts the prior accuracy) for that group; coverage of Improved: direct test-score model -> Cold start: direct test-score model, Improved: boosted trees, median score -> Cold start: boosted trees, median score, Improved: direct assignment-score model, strictly frozen (fitted on all assignments, not told the length) -> Cold start: direct assignment-score model, strictly frozen. Best models per row: Built 20-question tests, 0-19 earlier answers: Improved: direct test-score model -> Cold start: direct test-score model; Built 20-question tests, 20-99 earlier answers: Improved: direct test-score model -> Cold start: direct test-score model; Built 20-question tests, 100+ earlier answers: Improved: direct test-score model -> Cold start: direct test-score model; Built 40-question tests, 0-19 earlier answers: Improved: direct test-score model -> Cold start: direct test-score model; Built 40-question tests, 20-99 earlier answers: Improved: direct test-score model -> Cold start: direct test-score model; Built 40-question tests, 100+ earlier answers: Improved: direct test-score model -> Cold start: direct test-score model; All Eedi quizzes, 0-19 earlier answers: Improved: boosted trees, median score -> Cold start: boosted trees, median score; All Eedi quizzes, 20-99 earlier answers: Improved: boosted trees, median score -> Cold start: boosted trees, median score; All Eedi quizzes, 100+ earlier answers: Improved: boosted trees, median score -> Cold start: boosted trees, median score; First quiz attempt, no earlier answer: Improved: boosted trees, median score -> Cold start: boosted trees, median score; ASSISTments, 20+ problems, 0-19 earlier answers (strictly frozen): Improved: boosted trees (ratings, decay, tuned) -> Cold start: boosted trees (+ class features); ASSISTments, 20+ problems, 20-99 earlier answers (strictly frozen): Improved: boosted trees (ratings, decay, tuned) -> Cold start: boosted trees (+ class features); ASSISTments, 20+ problems, 100+ earlier answers (strictly frozen): Improved: boosted trees (ratings, decay, tuned) -> Cold start: direct assignment-score model, strictly frozen.
 
 ### Which ideas helped, and by how much
 
@@ -52,13 +68,13 @@ Old best / new best model per row: Built 20-question tests: New: boosted trees, 
 - Next answer, test students: AUC 0.804 -> 0.810, log-loss 0.510 -> 0.503 (old boosted trees -> improved: better); live-feature trees AUC 0.798 -> 0.808, log-loss 0.515 -> 0.506 (better).
 - Built 20-question tests, test students (MAE): old trees, median 12.0 -> improved trees, median (ideas 1, 4) 11.5 (-0.5) -> direct test model (ideas 2, 3) 11.4 (-0.1).
 - Built 40-question tests, test students (MAE): old trees, median 10.7 -> improved trees, median (ideas 1, 4) 10.3 (-0.4) -> direct test model (ideas 2, 3) 10.0 (-0.3).
-- Real Eedi quizzes with 20+ questions (MAE): old trees, median 12.8 -> old direct quiz model 12.7 (-0.1) -> improved trees, median 12.5 (-0.3) -> direct test model 12.3 (-0.1).
+- Real Eedi quizzes with 20+ questions (MAE): old trees, median 12.8 -> old direct quiz model 12.7 (-0.1) -> improved trees, median 12.5 (-0.3) -> direct test model 12.3 (-0.2).
 - ASSISTments 20+ problems (MAE): old trees, median 19.4 -> improved trees, median (ideas 1, 4, 5) 18.7 (-0.7) -> direct model, strictly frozen (all assignments, length not told) 22.9 (+4.2) -> direct model fitted on 10+ assignments, told the length bucket 15.7 (-7.3).
 - ASSISTments 40+ problems (MAE): old trees, median 20.6 -> improved trees, median (ideas 1, 4, 5) 19.7 (-0.9) -> direct model, strictly frozen (all assignments, length not told) 23.2 (+3.5) -> direct model fitted on 10+ assignments, told the length bucket 17.7 (-5.4).
 - ASSISTments caution: a skill builder stops when the student masters the skill, so its length is known only at the end and long assignments are mostly the students who struggled. The old residual range was already fitted on 10+ assignments by length bucket (20-39 / 40+); the direct model "fitted on 10+ assignments, told the length bucket" uses that knowledge the same way, on its point too, so read its row as the same selected, hard case. The "strictly frozen" model is fitted on every training assignment and not told the length: it is the fair frozen-at-the-start number.
-- The direct built-test model uses most (share of split gain): new trees: mean P(correct) 56%, new trees: median score 24%, old trees: mean P(correct) 4%, accuracy trend (10 minus 50 answers) 2%, decayed accuracy (50 answers) 2%.
+- The direct built-test model uses most (share of split gain): new trees: mean P(correct) 64%, new trees: median score 17%, old trees: mean P(correct) 4%, new live-feature trees: mean P(correct) 1%, decayed accuracy (50 answers) 1%.
 - Improvement features among the improved trees' top 12 (share of split gain): rating expected P(correct) 80%, question easiness (ability-adjusted, train) 1%, ability rating (topic) 1%, difficulty-adjusted residual (30-answer half-life) 1%, hours since last answer in topic 1%.
-- 80% ranges: Built 20-question tests 81% -> 80% (width 35.0 -> 36.8 points); Built 40-question tests 82% -> 81% (width 34.2 -> 33.2 points); Real Eedi quizzes, 20+ questions 82% -> 81% (width 40.0 -> 74.4 points); All Eedi quizzes (median 7 questions) 81% -> 83% (width 35.0 -> 89.0 points); ASSISTments, 20+ problems, strictly frozen 74% -> 84% (width 47.5 -> 73.0 points); ASSISTments, 20+ problems, told the length bucket 74% -> 76% (width 47.5 -> 47.3 points); ASSISTments, 40+ problems, strictly frozen 71% -> 76% (width 46.5 -> 71.5 points); ASSISTments, 40+ problems, told the length bucket 71% -> 71% (width 46.5 -> 43.4 points).
+- 80% ranges: Built 20-question tests 81% -> 80% (width 35.0 -> 36.8 points); Built 40-question tests 82% -> 81% (width 34.2 -> 33.0 points); Real Eedi quizzes, 20+ questions 82% -> 82% (width 40.0 -> 74.8 points); All Eedi quizzes (median 7 questions) 81% -> 83% (width 35.0 -> 89.1 points); ASSISTments, 20+ problems, strictly frozen 74% -> 84% (width 47.5 -> 73.0 points); ASSISTments, 20+ problems, told the length bucket 74% -> 76% (width 47.5 -> 47.3 points); ASSISTments, 40+ problems, strictly frozen 71% -> 76% (width 46.5 -> 71.5 points); ASSISTments, 40+ problems, told the length bucket 71% -> 71% (width 46.5 -> 43.4 points).
 - ASSISTments ranges, 20+ problems: shared shift 68%, residual quantiles 74%, direct model (10+, length bucket) with conformal step 76%, the same with residuals by predicted score 75%, strictly frozen direct model 84%.
 - Strugglers (20+ problems, real score under 40, 56): mean error old trees median +18.6 -> direct model (10+, length bucket) +17.6 points, strictly frozen direct model +32.3 (+ = predicted too high); coverage 68% (old residual quantiles) / 66% (old shared shift) -> 71% (direct model, 10+, length bucket) / 71% (strictly frozen).
 - Strugglers (20+ problems, running accuracy before it under 60%, 35): mean error old trees median -9.9 -> direct model (10+, length bucket) -5.0 points, strictly frozen direct model +2.7 (+ = predicted too high); coverage 69% (old residual quantiles) / 60% (old shared shift) -> 74% (direct model, 10+, length bucket) / 91% (strictly frozen).
@@ -69,8 +85,8 @@ Old best / new best model per row: Built 20-question tests: New: boosted trees, 
   80% range: 81% -> 80% (in the 78-82% target).
 - Built 40-question tests: error 10.7 -> 10.0 points (-0.7); the gap above the limit drops 5.5 -> 4.8 (13% of it closed). Keep the new model (Improved: direct test-score model).
   80% range: 82% -> 81% (in the 78-82% target).
-- Real Eedi quizzes, 20+ questions: error 12.7 -> 12.3 points (-0.4); the gap above the limit drops 6.1 -> 5.7 (7% of it closed). Keep the new model (Improved: direct test-score model).
-  80% range: 82% -> 81% (in the 78-82% target).
+- Real Eedi quizzes, 20+ questions: error 12.7 -> 12.3 points (-0.4); the gap above the limit drops 6.1 -> 5.6 (7% of it closed). Keep the new model (Improved: direct test-score model).
+  80% range: 82% -> 82% (outside the 78-82% target; the old range was in it, so keep the old range here).
 - All Eedi quizzes (median 7 questions): error 18.2 -> 17.7 points (-0.5); the gap above the limit drops 1.3 -> 0.8 (36% of it closed). Keep the new model (Improved: boosted trees, median score).
   80% range: 81% -> 83% (outside the 78-82% target; the old range was in it, so keep the old range here).
 - ASSISTments, 20+ problems, strictly frozen: error 19.3 -> 18.6 points (-0.7); the gap above the limit drops 12.4 -> 11.6 (6% of it closed). Keep the new model (Improved: boosted trees (ratings, decay, tuned)).
@@ -81,7 +97,28 @@ Old best / new best model per row: Built 20-question tests: New: boosted trees, 
   80% range: 71% -> 76% (outside the 78-82% target).
 - ASSISTments, 40+ problems, told the length bucket: error 20.5 -> 17.7 points (-2.8); the gap above the limit drops 15.8 -> 13.0 (18% of it closed). Keep the new model (Improved: direct assignment-score model (fitted on 10+ assignments, told the length bucket, like the old residual range)).
   80% range: 71% -> 71% (outside the 78-82% target).
-- Live export (`docs/tutor/eedi_gbdt_model.json`): replaced, because the improved live-feature trees replace it: held-out training students' log-loss 0.503 improved against 0.513 old (decided before any test student); on test students next-answer log-loss 0.506 against 0.515, built 20-question tests 11.9 against 12.4 points. All its inputs can be computed live from ENARA's own answer log (recipes in the file); the question easiness and the question accuracy must come from ENARA's own students.
+
+### Plain takeaways (cold start)
+
+- Built 20-question tests, 0-19 earlier answers (10,528): class features help, 13.5 -> 12.7 points (-0.8; gap above the limit 6.1 -> 5.3, 13% of it closed); simple guess 16.0. 80% range 80% -> 79%.
+- Built 20-question tests, 20-99 earlier answers (21,357): class features help, 11.5 -> 11.1 points (-0.4; gap above the limit 4.2 -> 3.8, 9% of it closed); simple guess 13.1. 80% range 80% -> 80%.
+- Built 20-question tests, 100+ earlier answers (25,848): class features help, 10.6 -> 10.4 points (-0.1; gap above the limit 3.3 -> 3.1, 4% of it closed); simple guess 12.6. 80% range 80% -> 80%.
+- Built 40-question tests, 0-19 earlier answers (2,670): class features help, 12.3 -> 11.5 points (-0.8; gap above the limit 7.1 -> 6.2, 12% of it closed); simple guess 14.8. 80% range 80% -> 80%.
+- Built 40-question tests, 20-99 earlier answers (4,092): class features help, 10.0 -> 9.6 points (-0.3; gap above the limit 4.8 -> 4.5, 6% of it closed); simple guess 11.3. 80% range 82% -> 82%.
+- Built 40-question tests, 100+ earlier answers (5,712): no real change (8.9 -> 8.8); simple guess 11.0. 80% range 81% -> 81%.
+- All Eedi quizzes, 0-19 earlier answers (49,812): class features help, 17.8 -> 17.1 points (-0.7; gap above the limit 3.3 -> 2.5, 22% of it closed); simple guess 21.1. 80% range 82% -> 82%.
+- All Eedi quizzes, 20-99 earlier answers (189,431): class features help, 17.3 -> 17.0 points (-0.3; gap above the limit 1.7 -> 1.3, 21% of it closed); simple guess 20.7. 80% range 82% -> 83%.
+- All Eedi quizzes, 100+ earlier answers (221,482): class features help, 18.0 -> 17.8 points (-0.2; gap above the limit -0.5 -> -0.6); simple guess 23.5. 80% range 84% -> 84%.
+- First quiz attempt, no earlier answer (23,897): class features help, 19.5 -> 18.2 points (-1.3; gap above the limit 6.3 -> 5.0, 21% of it closed); simple guess 23.1. 80% range 71% -> 75%.
+- ASSISTments, 20+ problems, 0-19 earlier answers (strictly frozen) (50): worse with the class features (22.3 -> 22.5); keep the improved model here; simple guess 30.8. 80% range 88% -> 86%.
+- ASSISTments, 20+ problems, 20-99 earlier answers (strictly frozen) (66): class features help, 17.3 -> 16.5 points (-0.8; gap above the limit 10.5 -> 9.7, 8% of it closed); simple guess 27.0. 80% range 79% -> 86%.
+- ASSISTments, 20+ problems, 100+ earlier answers (strictly frozen) (62): worse with the class features (16.9 -> 17.9); keep the improved model here; simple guess 21.9. 80% range 85% -> 89%.
+- First attempts: the class guess alone (classmates' earlier accuracy) 20.2 points against the global guess 23.1.
+- ASSISTments next answer by history (log-loss, improved -> cold-start trees, class and school features): 0-19 (11,721 answers) 0.513 -> 0.506; 20-99 (16,175 answers) 0.514 -> 0.509; 100+ (17,983 answers) 0.506 -> 0.502; shrink k = 10 (overall), 10 (skill); class and school numbers only from other students' answers with a smaller order_id than the assignment start (brute-force check: class max difference 0, school 0).
+- Next answer by history (log-loss, improved -> cold-start trees; live-feature trees in brackets): 0-19 (477,940 answers) 0.513 -> 0.504 (0.515 -> 0.505); 20-99 (1,409,170 answers) 0.506 -> 0.502 (0.508 -> 0.503); 100+ (1,311,892 answers) 0.497 -> 0.495 (0.500 -> 0.497).
+- Class features among the top 15 inputs of the cold-start correction trees (share of their split gain): class skill accuracy (classmates) 19%, class mean ability rating (classmates) 3%, classmates seen 3%, class answers (classmates, earlier) 3%, class accuracy (classmates, earlier) 2%, class skill answers (classmates) 2%. Shrink weight k = 10 (overall), 10 (topic), fitted on training students.
+- No leak: class numbers use only other students' answers strictly before the test start (Eedi DateAnswered), never the student's own; a brute-force check on 2000 sampled answers matched exactly (max difference 0). 11,838 classes, 15,867,850 answers with a class; index and rating pass 19s.
+- Live export (`docs/tutor/eedi_gbdt_model.json`): replaced, because the improved live-feature trees replace it: held-out training students' log-loss 0.503 improved against 0.513 old (decided before any test student); on test students next-answer log-loss 0.506 against 0.515, built 20-question tests 11.9 against 12.4 points. Cold start: the cold-start live-feature trees (with the class features) take the export: held-out training students' log-loss 0.499 against 0.503 for the current choice; on test students next-answer log-loss 0.501, built 20-question tests 11.4 points. All its inputs can be computed live from ENARA's own answer log (recipes in the file); the question easiness and the question accuracy must come from ENARA's own students; the class inputs from the live class totals of the other students in the class (classNote in the file).
 
 ## Range fix
 
@@ -124,7 +161,7 @@ Fitted sigma (logit scale) by the student's earlier answers before the assessmen
 | 400+ | 0.84 | 0.69 | 0.88 | 0.74 | 0.99 | 0.83 | 0.79 | 0.83 |
 | pooled | 0.94 | 0.82 | 0.95 | 0.84 | 0.97 | 0.86 | 0.90 | 1.06 |
 
-Fitted on 120,000 of 300,049 part-B quiz attempts (all with 15+ questions, a systematic sample of the rest) and 17,000 part-B built tests (37,646 of 20 questions, 7,850 of 40 questions); 266 s. ASSISTments: fitted on 938 assignments with 10+ problems of 695 training students kept out of the answer models.
+Fitted on 120,000 of 300,049 part-B quiz attempts (all with 15+ questions, a systematic sample of the rest) and 17,000 part-B built tests (37,646 of 20 questions, 7,850 of 40 questions); 264 s. ASSISTments: fitted on 938 assignments with 10+ problems of 695 training students kept out of the answer models.
 Residual quantiles (points added to the median): quizzes 1-4 questions [-33.3, +50.0], 5-9 questions [-28.6, +22.2], 10-14 questions [-30.0, +18.2], 15-19 questions [-26.3, +17.6], 20+ questions [-20.7, +19.2]; built tests 20 [-20.0, +15.0], 40 [-20.0, +12.5]; ASSISTments 20-39 [-23.8, +25.0], 40+ [-23.1, +26.7] (too few: all 10+).
 
 ### Plain takeaways (range fix)
@@ -154,10 +191,13 @@ Eedi quizzes are short (median 7 questions), so the quiz-score error above sits 
 | Improved: boosted trees (ratings, decay, tuned) | 13.0 | 5.3 | 66% | 12.5 | 5.8 | 60% |
 | Improved: boosted trees, median score | 12.9 | 5.2 | 66% | 12.5 | 5.8 | 60% |
 | Improved: boosted trees, live features only | 13.2 | 5.5 | 65% | 12.8 | 6.1 | 60% |
+| Cold start: boosted trees (+ class features) | 12.7 | 5.0 | 67% | 12.2 | 5.6 | 61% |
+| Cold start: boosted trees, median score | 12.6 | 4.9 | 67% | 12.1 | 5.5 | 61% |
+| Cold start: boosted trees, live features only (+ class features) | 12.7 | 5.0 | 67% | 12.2 | 5.5 | 61% |
 | Baseline 1: student running accuracy | 14.8 | 7.1 | n/a | 14.0 | 7.3 | n/a |
 | Baseline 2: question accuracy (train students) | 18.8 | 11.1 | 48% | 19.0 | 12.4 | 41% |
 | New: direct quiz-score model | 13.4 | 5.7 | 96% | 12.7 | 6.1 | 95% |
-| Improved: direct test-score model | 12.8 | 5.1 | 81% | 12.3 | 5.7 | 81% |
+| Improved: direct test-score model | 12.8 | 5.1 | 81% | 12.3 | 5.6 | 82% |
 
 ### Longer tests built from real Eedi answers
 
@@ -172,6 +212,9 @@ Eedi quizzes are short (median 7 questions), so the quiz-score error above sits 
 | Improved: boosted trees (ratings, decay, tuned) | 11.7 | 4.3 | 68% | 10.3 | 5.2 | 56% |
 | Improved: boosted trees, median score | 11.5 | 4.2 | 68% | 10.3 | 5.1 | 56% |
 | Improved: boosted trees, live features only | 11.9 | 4.5 | 67% | 10.6 | 5.4 | 55% |
+| Cold start: boosted trees (+ class features) | 11.3 | 3.9 | 69% | 9.9 | 4.7 | 57% |
+| Cold start: boosted trees, median score | 11.2 | 3.8 | 69% | 9.8 | 4.6 | 57% |
+| Cold start: boosted trees, live features only (+ class features) | 11.4 | 4.0 | 69% | 10.1 | 4.9 | 57% |
 | Baseline 1: student running accuracy | 13.4 | 6.1 | n/a | 11.9 | 6.7 | n/a |
 | Baseline 2: question accuracy (train students) | 19.0 | 11.7 | 44% | 18.7 | 13.5 | 29% |
 | Improved: direct test-score model | 11.4 | 4.1 | 80% | 10.0 | 4.8 | 81% |
@@ -200,10 +243,10 @@ Models: adapted from the Eedi models, all fitted on ASSISTments training student
 
 ### Plain takeaways (longer tests)
 
-- 20-question tests: best Improved: boosted trees, median score misses by 11.5 points against a floor of 7.3, so 4.2 points above it (the floor is 64% of the error). Running accuracy alone: 13.4. Boosted trees' 80% range covers 66%.
-- 40-question tests: best Improved: boosted trees, median score misses by 10.3 points against a floor of 5.2, so 5.1 points above it (the floor is 50% of the error). Running accuracy alone: 11.9. Boosted trees' 80% range covers 54%.
-- Compared with the short quizzes (best 17.7, 0.8 points above a floor of 16.9): on 20 and 40 questions the floor drops to 7.3 and 5.2 points and the best error to 11.5 and 10.3; the gap above the floor (4.2 and 5.1 points) grows on longer tests: there the model, not the answer noise, is the main limit, so better features or models can still help.
-- Real Eedi quizzes with 20+ questions (4,338): best Improved: boosted trees, median score 12.5 points, 5.8 above a floor of 6.7.
+- 20-question tests: best Cold start: boosted trees, median score misses by 11.2 points against a floor of 7.3, so 3.8 points above it (the floor is 66% of the error). Running accuracy alone: 13.4. Boosted trees' 80% range covers 66%.
+- 40-question tests: best Cold start: boosted trees, median score misses by 9.8 points against a floor of 5.2, so 4.6 points above it (the floor is 53% of the error). Running accuracy alone: 11.9. Boosted trees' 80% range covers 54%.
+- Compared with the short quizzes (best 17.4, 0.5 points above a floor of 16.9): on 20 and 40 questions the floor drops to 7.3 and 5.2 points and the best error to 11.2 and 9.8; the gap above the floor (3.8 and 4.6 points) grows on longer tests: there the model, not the answer noise, is the main limit, so better features or models can still help.
+- Real Eedi quizzes with 20+ questions (4,338): best Cold start: boosted trees, median score 12.1 points, 5.5 above a floor of 6.7.
 - ASSISTments assignments with 20+ problems: best Improved: direct assignment-score model (fitted on 10+ assignments, told the length bucket, like the old residual range) 15.7 points, 8.7 above a floor of 7.0; on average it predicts 1.6 points too low (mean score 50.0). Skill-builder assignments end when the student masters the skill (usually 3 right in a row), so the long ones are mostly the students who struggled: read these as a hard case, not a typical test.
 
 ## What was run
@@ -216,7 +259,7 @@ Models: adapted from the Eedi models, all fitted on ASSISTments training student
 - KT, fitted: the same engine functions with per-skill L0, T, S, G fitted on training students (see below).
 - KT, fitted + difficulty: logit(p) = -0.72 + 0.44 logit(KT fitted) + 0.93 logit(question accuracy) + 0.71 logit(student running accuracy), fitted on 3,000,026 training answers.
 - New, rich features (29, all from earlier answers only): fitted KT P(L) and P(correct); question accuracy and answer count (training students; on training rows the student's own answers removed); the student's running accuracy overall, per skill, per area and per top-level topic, with counts; last 5/10/20 accuracy; hours since the last answer on the skill and overall; answer streak; whether the student saw the same question before; the quiz's accuracy on training students; quiz length; earlier attempts at the quiz; last, mean and spread of past quiz scores; days since the last quiz; answers and accuracy so far in this attempt.
-- New, logistic, rich features: plain logistic regression on the standardised features (2,000,000 rows). New, boosted trees: 300 trees (depth 6, learning rate 0.1, early stopping), 3,000,054 training rows from 22,575 training students; 287 s on one CPU core.
+- New, logistic, rich features: plain logistic regression on the standardised features (2,000,000 rows). New, boosted trees: 300 trees (depth 6, learning rate 0.1, early stopping), 3,000,054 training rows from 22,575 training students; 283 s on one CPU core.
 - New, direct quiz-score model: boosted trees that predict the quiz percentage itself (median, and 10th/90th percentile for the range) from quiz-level features (the boosted trees' mean, median and spread for the quiz, the other models' means, past quiz scores and their spread, quiz accuracy on training students, quiz length, earlier attempts). Fitted on 211,640 quiz attempts of 15,875 other training students (a 25% share kept out of the answer models, so their inputs are out of sample); the 80% range is calibrated on 57,800 further attempts (split conformal, +0.0 points on each side).
 - Quiz (all per-question models): the state at the quiz start predicts every question; point = mean P(correct) (or the median score where stated), 80% range from independent per-question answers.
 
@@ -232,6 +275,8 @@ Models: adapted from the Eedi models, all fitted on ASSISTments training student
 | New: boosted trees, live features only | 0.798 | 0.515 | 0.173 | 64% |
 | Improved: boosted trees (ratings, decay, tuned) | 0.810 | 0.503 | 0.168 | 64% |
 | Improved: boosted trees, live features only | 0.808 | 0.506 | 0.169 | 64% |
+| Cold start: boosted trees (+ class features) | 0.814 | 0.499 | 0.166 | 64% |
+| Cold start: boosted trees, live features only (+ class features) | 0.812 | 0.501 | 0.167 | 64% |
 | Baseline 1: student running accuracy | 0.718 | 0.583 | 0.200 | 66% |
 | Baseline 2: question accuracy (train students) | 0.684 | 0.602 | 0.208 | 64% |
 | Baseline 3: student last quiz score | 0.659 | 1.140 | 0.242 | 65% |
@@ -252,20 +297,25 @@ Noise floor: 16.9 points.
 | New: boosted trees, live features only | 20.5 | 3.6 | 26.6 | +1.8 | 84% | 47.7 |
 | Improved: boosted trees (ratings, decay, tuned) | 19.8 | 2.9 | 25.9 | +0.4 | 86% | 47.2 |
 | Improved: boosted trees, live features only | 19.9 | 3.1 | 26.1 | +1.3 | 85% | 47.2 |
+| Cold start: boosted trees (+ class features) | 19.5 | 2.6 | 25.6 | +0.4 | 86% | 46.9 |
+| Cold start: boosted trees, live features only (+ class features) | 19.5 | 2.7 | 25.8 | +1.3 | 86% | 46.7 |
 | Baseline 1: student running accuracy | 22.1 | 5.2 | 28.4 | +2.5 | n/a | n/a |
 | Baseline 2: question accuracy (train students) | 27.0 | 10.2 | 32.9 | +2.8 | 74% | 54.3 |
 | Baseline 3: student last quiz score | 25.6 | 8.8 | 36.5 | +0.3 | n/a | n/a |
 | New: boosted trees, median score | 18.2 | 1.3 | 29.2 | -0.1 | 85% | 47.7 |
 | New: direct quiz-score model | 18.3 | 1.4 | 28.7 | -0.2 | 95% | 90.8 |
 | Improved: boosted trees, median score | 17.7 | 0.8 | 28.8 | -0.6 | 86% | 47.2 |
-| Improved: direct test-score model | 17.8 | 0.9 | 28.2 | -0.6 | 83% | 89.0 |
+| Improved: direct test-score model | 17.8 | 0.9 | 28.2 | -0.5 | 83% | 89.1 |
+| Cold start: boosted trees, median score | 17.4 | 0.5 | 28.6 | -0.7 | 86% | 46.9 |
+| Cold start: direct test-score model | 17.5 | 0.7 | 27.9 | -0.3 | 83% | 88.4 |
 
 ## Live-feature model (for ENARA)
 
-- Boosted trees on the 29 features ENARA can compute live (KT fitted P(correct), question accuracy (train), question answers (train), student running accuracy, student answers so far, skill accuracy (student), skill answers (student), topic accuracy (student), topic answers (student), last 5 accuracy, last 10 accuracy, last 20 accuracy, hours since last answer on skill, hours since last answer, answer streak, question easiness (ability-adjusted, train), ability rating (overall), ability rating (topic), ability rating (skill), rating expected P(correct), decayed accuracy (10-answer half-life), decayed accuracy (50-answer half-life), decayed accuracy (3-day half-life), decayed accuracy (30-day half-life), decayed topic accuracy (20-answer half-life), difficulty-adjusted residual (30-answer half-life), skill rights (PFA), skill wrongs (PFA), hours since last answer in topic). 150 trees, depth 6 (capped at 150 trees, depth 6, to keep the file small), learning rate 0.2; same training rows as the full boosted trees.
-- Next answer: AUC 0.808, log-loss 0.506 (full 29-feature boosted trees 0.804 / 0.510). Quiz MAE 19.9 points (full 20.2). Built tests: 20 questions 11.9, 40 questions 10.6.
-- Uses most (share of split gain): rating expected P(correct) 88%, question accuracy (train) 2%, ability rating (topic) 1%, hours since last answer 1%, question easiness (ability-adjusted, train) 1%, answer streak 1%.
-- Exported to `docs/tutor/eedi_gbdt_model.json` (150 trees, feature order and how each feature is computed). Check: the JSON, read back and walked as written, gives the same P(correct) as the model in memory on 5,000 test answers (max difference 4.6e-7).
+- Boosted trees on the 39 features ENARA can compute live (KT fitted P(correct), question accuracy (train), question answers (train), student running accuracy, student answers so far, skill accuracy (student), skill answers (student), topic accuracy (student), topic answers (student), last 5 accuracy, last 10 accuracy, last 20 accuracy, hours since last answer on skill, hours since last answer, answer streak, question easiness (ability-adjusted, train), ability rating (overall), ability rating (topic), ability rating (skill), rating expected P(correct), decayed accuracy (10-answer half-life), decayed accuracy (50-answer half-life), decayed accuracy (3-day half-life), decayed accuracy (30-day half-life), decayed topic accuracy (20-answer half-life), difficulty-adjusted residual (30-answer half-life), skill rights (PFA), skill wrongs (PFA), hours since last answer in topic, class accuracy (classmates, earlier), class answers (classmates, earlier), class topic accuracy (classmates), class topic answers (classmates), class skill accuracy (classmates), class skill answers (classmates), class mean ability rating (classmates), classmates seen, student accuracy shrunk to class, student topic accuracy shrunk to class topic). 225 trees, depth 6 (capped at 250 trees, depth 6, to keep the file small), learning rate 0.2 (improved part), 0.1 (correction trees); same training rows as the full boosted trees.
+- Next answer: AUC 0.812, log-loss 0.501 (full 29-feature boosted trees 0.804 / 0.510). Quiz MAE 19.5 points (full 20.2). Built tests: 20 questions 11.4, 40 questions 10.1.
+- Cold-start version: the improved live-feature trees plus 75 correction trees that also read the class inputs (classmates' earlier answers, the student left out; shrink k = 10 / 10). ENARA can keep the class totals live; recipes and classNote in the file.
+- Uses most (share of split gain, the correction trees): class skill accuracy (classmates) 32%, question accuracy (train) 7%, question easiness (ability-adjusted, train) 5%, student answers so far 5%, answer streak 5%, class answers (classmates, earlier) 4%.
+- Exported to `docs/tutor/eedi_gbdt_model.json` (225 trees, feature order and how each feature is computed). Check: the JSON, read back and walked as written, gives the same P(correct) as the model in memory on 5,000 test answers (max difference 4.7e-7).
 - Its KT input uses the Eedi-fitted KT settings; ENARA's live settings differ, so that input will be shifted until ENARA fits its own settings (or the model is refitted without it).
 
 ## What the new models use most
@@ -321,10 +371,10 @@ Noise floor: 16.9 points.
 
 ## Plain takeaways
 
-- Quiz scores: best Improved: boosted trees, median score at 17.7 points against a noise floor of 16.9. The earlier best (Our KT, fitted + difficulty) was 21.2: the new models close 81% of the gap to the floor (4.3 -> 0.8 points above it).
-- Most of the remaining error is noise (95% of the best MAE is the floor): a big further drop needs longer quizzes or reporting a range, not a better model.
+- Quiz scores: best Cold start: boosted trees, median score at 17.4 points against a noise floor of 16.9. The earlier best (Our KT, fitted + difficulty) was 21.2: the new models close 88% of the gap to the floor (4.3 -> 0.5 points above it).
+- Most of the remaining error is noise (97% of the best MAE is the floor): a big further drop needs longer quizzes or reporting a range, not a better model.
 - Best new quiz model: Improved: boosted trees, median score (17.7 points, 80% range coverage 86%, width 47.2). Direct model range coverage 95% (target 80%).
-- Next answer: best AUC Improved: boosted trees (ratings, decay, tuned) 0.810, best log-loss Improved: boosted trees (ratings, decay, tuned) 0.503; earlier best KT fitted + difficulty 0.784 / 0.531; best baseline Baseline 1: student running accuracy 0.718.
+- Next answer: best AUC Cold start: boosted trees (+ class features) 0.814, best log-loss Cold start: boosted trees (+ class features) 0.499; earlier best KT fitted + difficulty 0.784 / 0.531; best baseline Baseline 1: student running accuracy 0.718.
 - Fitting the KT settings helped: AUC 0.649 -> 0.689 (+0.039), quiz MAE 32.1 -> 26.0 points. Best baseline on quiz scores: Baseline 1: student running accuracy, 22.1.
 - Shipping the fitted KT settings as they are would need wider engine bounds: 230 skills fit S above 0.1 and 182 fit G above 0.3.
 
