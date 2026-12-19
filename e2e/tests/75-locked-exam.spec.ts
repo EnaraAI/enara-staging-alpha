@@ -43,7 +43,7 @@ async function student(browser: Browser, key: string, prepare?: (c: BrowserConte
   if (prepare) await prepare(context);
   const page = await context.newPage();
   page.on('pageerror', (e) => console.log(`[pageerror enara ${key}]`, String(e).slice(0, 500)));
-  await page.addLocatorHandler(page.getByRole('button', { name: 'Skip tour' }), async (b) => { await b.click(); });
+  await page.addLocatorHandler(page.getByRole('button', { name: /Skip tour|تخطّي الجولة/ }), async (b) => { await b.click(); });
   await page.goto(`${ENARA}/`);
   await page.locator('#si-email').fill(seedEmail(key));
   await page.locator('#si-pass').fill(secrets.enaraPassword);
@@ -113,7 +113,7 @@ test.describe.serial('75 · locked exams (Safe Exam Browser): SEB first, the in-
     const t = await enaraUiSession(browser, 'teacher.a2');
     await t.page.goto(`${ENARA}/?page=class-assignments&class=${CLASS}`);
     await expect(t.page.getByRole('heading', { name: 'Class assignments' })).toBeVisible();
-    const skip = t.page.getByRole('button', { name: 'Skip tour' });
+    const skip = t.page.getByRole('button', { name: /Skip tour|تخطّي الجولة/ });
     if (await skip.waitFor({ state: 'visible', timeout: 4_000 }).then(() => true, () => false)) await skip.click().catch(() => undefined);
     await t.page.getByRole('button', { name: 'New assignment' }).click();
     const dialog = t.page.getByRole('dialog', { name: 'New assignment' });
@@ -151,7 +151,7 @@ test.describe.serial('75 · locked exams (Safe Exam Browser): SEB first, the in-
     await page.goto(`${ENARA}/?page=class-assignments&class=${CLASS}`);
     await expect(page.getByRole('heading', { name: 'Class assignments' })).toBeVisible();
     // A new account's first-visit tour opens 1.2 s after the page: closed first, or it would wait under the dialog.
-    const skip = page.getByRole('button', { name: 'Skip tour' });
+    const skip = page.getByRole('button', { name: /Skip tour|تخطّي الجولة/ });
     if (await skip.waitFor({ state: 'visible', timeout: 4_000 }).then(() => true, () => false)) await skip.click().catch(() => { /* the handler closed it */ });
     await expect(skip).toHaveCount(0);
     await page.getByRole('button', { name: 'New assignment' }).click();
@@ -270,7 +270,7 @@ test.describe.serial('75 · locked exams (Safe Exam Browser): SEB first, the in-
       // holds the browser's own "Open …?" question (Chrome asks before it opens an app; a student answers it, the test
       // robot cannot, and until it is answered that tab takes no clicks).
       const normal = await context.newPage();
-      await normal.addLocatorHandler(normal.getByRole('button', { name: 'Skip tour' }), async (b) => { await b.click(); });
+      await normal.addLocatorHandler(normal.getByRole('button', { name: /Skip tour|تخطّي الجولة/ }), async (b) => { await b.click(); });
       await normal.goto(`${ENARA}/?exam=${s.locked.normalId}`);
       await expect(normal.getByRole('heading', { name: NORMAL })).toBeVisible({ timeout: 30_000 });
       await expect(normal.getByTestId('locked-exam-notice')).toHaveCount(0);
@@ -353,7 +353,7 @@ test.describe.serial('75 · locked exams (Safe Exam Browser): SEB first, the in-
     await context.addInitScript((id) => { sessionStorage.setItem(`enara_seb_auto_${id}`, String(Date.now())); }, s.locked.lockedId);
     const page = await context.newPage();
     page.on('pageerror', (e) => console.log('[pageerror enara fallback]', String(e).slice(0, 500)));
-    await page.addLocatorHandler(page.getByRole('button', { name: 'Skip tour' }), async (b) => { await b.click(); });
+    await page.addLocatorHandler(page.getByRole('button', { name: /Skip tour|تخطّي الجولة/ }), async (b) => { await b.click(); });
     try {
       await page.goto(`${ENARA}/`);
       await page.locator('#si-email').fill(seedEmail(S2.key));
@@ -493,7 +493,7 @@ test.describe.serial('75 · locked exams (Safe Exam Browser): SEB first, the in-
     const seb = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1024, height: 768 }, deviceScaleFactor: 1 });
     await actAsSeb(seb, key);
     const page = await seb.newPage();
-    await page.addLocatorHandler(page.getByRole('button', { name: 'Skip tour' }), async (b) => { await b.click(); });
+    await page.addLocatorHandler(page.getByRole('button', { name: /Skip tour|تخطّي الجولة/ }), async (b) => { await b.click(); });
     await page.goto(`${ENARA}/?exam=${lms.id}&hc=${code}`);
     await expect(page.getByRole('heading', { name: `${LOCKED} (LMS)` })).toBeVisible({ timeout: 30_000 });
     await expect(page.getByTestId('locked-exam-ok')).toBeVisible();
@@ -525,7 +525,7 @@ test.describe.serial('75 · locked exams (Safe Exam Browser): SEB first, the in-
     const seb2 = await browser.newContext({ ignoreHTTPSErrors: true });
     await actAsSeb(seb2, key);
     const p2 = await seb2.newPage();
-    await p2.addLocatorHandler(p2.getByRole('button', { name: 'Skip tour' }), async (b) => { await b.click(); });
+    await p2.addLocatorHandler(p2.getByRole('button', { name: /Skip tour|تخطّي الجولة/ }), async (b) => { await b.click(); });
     await p2.goto(`${ENARA}/?exam=${lms.id}?hc=${second}`);
     await expect(p2.getByRole('heading', { name: `${LOCKED} (LMS)` })).toBeVisible({ timeout: 30_000 });
     await expect(p2.getByTestId('locked-exam-ok')).toBeVisible();

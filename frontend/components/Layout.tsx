@@ -4,8 +4,10 @@ import { nameInitials } from '../services/initials';
 import { EnaraLogo } from './brand/EnaraLogo';
 import { SchoolLogo } from './brand/SchoolLogo';
 import { ProductTour, startTour } from './ProductTour';
+import { InterestsDialog, openInterests, useInterestsAvailable } from './InterestPicker';
 import { 
   Compass,
+  Heart,
   LayoutDashboard, 
   BookOpen, 
   ClipboardCheck, 
@@ -69,6 +71,7 @@ export const Header: React.FC<{
 
   const isEnaraAdmin = role === 'enara-admin';
   const myPhoto = useMyPhoto(role === 'student');
+  const interestsOn = useInterestsAvailable(role === 'student');
 
   return (
     <header className="sticky top-0 z-50 glass-panel border-b border-gray-200 px-3 sm:px-6 py-3 sm:py-4 flex items-center justify-between">
@@ -116,6 +119,7 @@ export const Header: React.FC<{
           <span className="hidden md:inline">Tour</span>
         </button>
         <ProductTour />
+        {role === 'student' && <InterestsDialog />}
         <div className="relative">
           <button 
             onClick={() => setShowMenu(!showMenu)}
@@ -142,6 +146,12 @@ export const Header: React.FC<{
                     className="w-full text-left text-sm text-slate-700 hover:text-teal-700 flex items-center gap-2 disabled:opacity-50" />
                   {myPhoto.pending && <p className="mt-1 text-xs text-amber-700">New photo waiting for approval</p>}
                 </div>
+              )}
+              {role === 'student' && interestsOn && (
+                <button onClick={() => { setShowMenu(false); openInterests(); }} data-testid="menu-interests"
+                  className="w-full px-4 py-2.5 text-left text-sm text-slate-700 hover:bg-slate-50 flex items-center gap-2 border-b border-gray-50">
+                  <Heart size={16} /> My interests
+                </button>
               )}
               <button 
                 onClick={onLogout}

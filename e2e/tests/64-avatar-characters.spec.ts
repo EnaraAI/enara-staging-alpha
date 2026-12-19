@@ -203,7 +203,7 @@ test.describe.serial('64 · Avatar characters (admin only, factory stand-in)', (
     // Student: their own portal, no item.
     const sctx = await browser.newContext({ ignoreHTTPSErrors: true });
     const sp = await sctx.newPage();
-    await sp.addLocatorHandler(sp.getByRole('button', { name: 'Skip tour' }), async (b) => { await b.click(); });
+    await sp.addLocatorHandler(sp.getByRole('button', { name: /Skip tour|تخطّي الجولة/ }), async (b) => { await b.click(); });
     await sp.goto(`${ENARA}/`);
     await sp.locator('#si-email').fill(seedEmail(STUDENT));
     await sp.locator('#si-pass').fill(secrets.enaraPassword);
