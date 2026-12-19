@@ -140,6 +140,17 @@ export async function buildCourseTree(studentId: string, courseId: string) {
 
   const lessonVideos = new Set(lessons.map((l) => (l as { videoUrl?: string }).videoUrl).filter(Boolean) as string[]);
 
+  // Accessibility week 2 (docs/accessibility/WEEK2_NOTES.md): the lesson's pictures with their descriptions (alt text), only while
+  // the switch is on (off: the lesson is exactly as before).
+  if (instance.curriculumId && instance.institutionId && lessons.length) {
+    const { accessibilityOn } = await import('./accessibility');
+    if (accessibilityOn()) {
+      const { lessonPicturesFor } = await import('./pictureDescriptions');
+      const pics = await lessonPicturesFor(instance.institutionId, instance.curriculumId);
+      for (const l of lessons) (l as { pictures?: unknown }).pictures = pics.get(l.id) ?? [];
+    }
+  }
+
   if (lessons.length > 0 && !lessons.some((l) => l.status === 'active')) {
     const firstIncomplete = lessons.find((l) => l.status !== 'completed');
     if (firstIncomplete) firstIncomplete.status = 'active';

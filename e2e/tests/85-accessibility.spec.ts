@@ -15,6 +15,9 @@ const ALL_PRESETS = {
   textSize: 200, highContrast: true, reduceMotion: true, readAloud: true,
   captionsDefault: true, visualAlerts: true,
   typeInsteadOfSpeaking: true, extraWaitSeconds: 6, noPronunciationMarks: true,
+  // Week 2 (docs/accessibility/WEEK2_NOTES.md): Sight also turns on ENARA's voice, picture descriptions and voice commands; Speech the
+  // symbol board (scenario 91 covers them).
+  enaraVoice: true, pictureDescriptions: true, voiceCommands: true, symbolBoard: true,
 };
 
 test.describe.serial('85 · Accessibility: set by the teacher, locked for the student', () => {

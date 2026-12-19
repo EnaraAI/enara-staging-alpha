@@ -31,6 +31,7 @@ import { MicOffNotice } from './MicOffNotice';
 import { LiveUsageLine, NO_CALLS_LEFT, clock, noCallsLeft, useLiveUsage } from './LiveUsage';
 import { fetchMyLiveUsage, type LiveUsage } from '../../services/apiService';
 import { myAccessibility, useA11y } from '../../services/accessibility';
+import { SymbolBoard } from '../AccessibilityStudent';
 
 interface LiveAvatarModalProps {
   isOpen: boolean;
@@ -1582,7 +1583,7 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
         )}
 
         {/* Accessibility (typeInsteadOfSpeaking): a typed answer goes to the tutor like something said. The smart board has its own box. */}
-        {a11y?.typeInsteadOfSpeaking && callUnderway && !smart && <A11yTypedAnswer onAnswer={answerTyped} />}
+        {(a11y?.typeInsteadOfSpeaking || a11y?.symbolBoard) && callUnderway && !smart && <A11yTypedAnswer onAnswer={answerTyped} typed={!!a11y?.typeInsteadOfSpeaking} />}
 
         {/* Body */}
         <div className={`flex-1 relative flex flex-col ${smart ? 'bg-[#071530] lg:flex-row-reverse' : `bg-black ${expressiveUi?.panel === 'left' ? 'lg:flex-row-reverse' : 'lg:flex-row'}`} overflow-hidden`}>
@@ -1847,8 +1848,9 @@ export const LiveAvatarModal: React.FC<LiveAvatarModalProps> = ({
   );
 };
 
-/** Accessibility: the typed answer bar of a live call (no smart board), both languages. */
-function A11yTypedAnswer({ onAnswer }: { onAnswer: (text: string) => void }) {
+/** Accessibility: the typed answer bar of a live call (no smart board), both languages. Week 2: the symbol board above it (set by
+ * the teacher); its sentence is sent as the answer. */
+function A11yTypedAnswer({ onAnswer, typed = true }: { onAnswer: (text: string) => void; typed?: boolean }) {
   const [text, setText] = useState('');
   const send = () => {
     const t = text.trim();
@@ -1857,13 +1859,16 @@ function A11yTypedAnswer({ onAnswer }: { onAnswer: (text: string) => void }) {
     setText('');
   };
   return (
-    <form data-testid="a11y-live-typed" className="flex items-center gap-2 px-4 py-2 bg-slate-800 shrink-0" onSubmit={(e) => { e.preventDefault(); send(); }}>
+    <>
+    <SymbolBoard wrapClass="px-4 pt-2 bg-slate-800 shrink-0" onSend={onAnswer} dark testId="a11y-live-symbol-board" maxHeight="max-h-48" />
+    {typed && <form data-testid="a11y-live-typed" className="flex items-center gap-2 px-4 py-2 bg-slate-800 shrink-0" onSubmit={(e) => { e.preventDefault(); send(); }}>
       <input data-testid="a11y-live-typed-input" value={text} onChange={(e) => setText(e.target.value)} dir="auto"
         aria-label="Type your answer · اكتب إجابتك" placeholder="Type your answer · اكتب إجابتك"
         className="h-10 min-w-0 flex-1 rounded-lg bg-white px-3 text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-teal-300" />
       <button type="submit" data-testid="a11y-live-typed-send" className="h-10 rounded-lg bg-teal-600 px-4 text-sm font-semibold text-white hover:bg-teal-500">
         <span lang="en">Send</span> · <span lang="ar">إرسال</span>
       </button>
-    </form>
+    </form>}
+    </>
   );
 }

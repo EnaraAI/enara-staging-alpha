@@ -54,3 +54,7 @@ html.a11y-rm *::after {
 /* Visual alerts in the live call: a clear banner, gently flashing unless motion is reduced. */
 .a11y-alert { animation: a11y-flash 1s ease-in-out 3; }
 @keyframes a11y-flash { 50% { opacity: 0.35; } }
+
+/* Accessibility week 2 (docs/accessibility/WEEK2_NOTES.md): the reader and voice-command bars float over the page; during a live call
+   (which has its own captions, typed answer and symbol board) they step aside. */
+html.a11y-call-open [data-a11y-float] { display: none !important; }

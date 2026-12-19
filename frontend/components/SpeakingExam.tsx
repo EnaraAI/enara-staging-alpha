@@ -5,6 +5,7 @@ import { classifyMicError, isInFrame } from '../services/micCheck';
 import { toast } from '../services/toastService';
 import { MicProblemNotice, SafariFrameHint, useMicGate } from './MicCheck';
 import { UsageChip } from './UsageChip';
+import { SymbolBoard } from './AccessibilityStudent';
 
 // P4 English speaking exam, voice only. The student records each reply with
 // the microphone; the server transcribes it, the examiner replies and its
@@ -288,10 +289,14 @@ export function SpeakingExam({ assignmentId, attempt, settings, busy, onSubmit }
           <button disabled={busy} onClick={onSubmit} className="px-4 py-2 rounded-lg bg-teal-700 text-white text-sm font-semibold disabled:opacity-50">Submit exam</button>
         </div>
       ) : textMode ? (
+        <>
+        {/* Accessibility week 2 (symbol board, set by the teacher): the board's sentence goes into the typed answer, sent with Send. */}
+        <SymbolBoard wrapClass="px-3 pt-3" onSend={(t) => setTyped((prev) => (prev.trim() ? `${prev.trim()} ${t}` : t))} sendLabel={{ en: 'Add to answer', ar: 'أضف إلى الإجابة' }} testId="a11y-exam-symbol-board" maxHeight="max-h-56" />
         <form className="p-3 border-t border-slate-200 flex gap-2" onSubmit={(e) => { e.preventDefault(); if (!working) sendTyped(); }}>
           <textarea aria-label="Your typed answer (accommodation)" rows={2} className="flex-1 border border-slate-300 rounded-lg p-2.5 text-sm resize-none" value={typed} onChange={(e) => setTyped(e.target.value)} />
           <button type="submit" disabled={!typed.trim() || !!working} className="px-4 rounded-lg bg-teal-700 text-white text-sm font-semibold disabled:opacity-50">Send</button>
         </form>
+        </>
       ) : (
         <div className="p-4 border-t border-slate-200 flex items-center justify-center gap-3">
           {recording ? (

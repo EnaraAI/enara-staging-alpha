@@ -20,6 +20,12 @@ export const LiveAvatarModal: React.FC<Props> = (props) => {
   // Option A (owner, 9 Dec 2026): the page-open wake above also wakes the listening and the live teacher's card (about 70 s cold).
   // The call screen opened: the same wakes again (each at most once a minute on the server).
   useEffect(() => { if (props.isStudent && props.isOpen) void avatarFetch('/warm', { method: 'POST', body: { when: 'call' } }).catch(() => undefined); }, [props.isStudent, props.isOpen]);
+  // Accessibility week 2: the floating reader and voice-command bars step aside while the call is open (accessibility.css).
+  useEffect(() => {
+    const c = document.documentElement.classList;
+    c.toggle('a11y-call-open', props.isOpen);
+    return () => c.remove('a11y-call-open');
+  }, [props.isOpen]);
   if (!opened && !props.isOpen) return null;
   return (
     <React.Suspense fallback={props.isOpen ? <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/80 text-white" aria-busy="true">Loading…</div> : null}>

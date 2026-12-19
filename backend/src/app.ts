@@ -26,7 +26,7 @@ import { demoGuard } from './middleware/demoGuard';
 import cronRoutes from './routes/cron.routes';
 import tutorFacesRoutes from './routes/tutorFaces.routes';
 import learnerAgeBandRoutes from './routes/learnerAgeBand.routes';
-import accessibilityRoutes from './routes/accessibility.routes';
+import accessibilityRoutes, { accessibilityPublicRoutes } from './routes/accessibility.routes';
 import learnerSignalsRoutes from './routes/learnerSignals.routes';
 import batchRoutes from './routes/batch.routes';
 import courseInstanceRoutes from './routes/courseInstance.routes';
@@ -377,6 +377,7 @@ export function createApp() {
   app.use('/api/batches', batchRoutes);
   app.use('/api/age-bands', learnerAgeBandRoutes);
   app.use('/api/accessibility', accessibilityRoutes); // Accessibility week 1: per-student settings set by staff (LMS_ACCESSIBILITY_ENABLED; 404 while off)
+  app.use('/api/accessibility-public', accessibilityPublicRoutes); // Accessibility week 2: lesson pictures by unguessable id (404 while off)
   app.use('/api/learner-signals', learnerSignalsRoutes);
   app.use('/api/course-instances', courseInstanceRoutes);
   app.use('/api/students', studentRoutes);

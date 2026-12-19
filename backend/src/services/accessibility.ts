@@ -7,7 +7,7 @@
 //      (the larger text size and wait, and any switch that is on in one of them);
 //   3. otherwise none (the app looks as before).
 import {
-  AccessibilityProfile, BOOLEAN_FIELDS, NO_SETTINGS, SETTING_FIELDS, TEXT_SIZES, WAIT_SECONDS,
+  AccessibilityProfile, BOOLEAN_FIELDS, NO_SETTINGS, SETTING_FIELDS, TEXT_SIZES, WAIT_SECONDS, WEEK2_FIELDS,
   type AccessibilitySettings, type TextSize, type WaitSeconds,
 } from '../models/AccessibilityProfile';
 import { AppError } from '../middleware/errorHandler';
@@ -20,7 +20,7 @@ export function accessibilityOn(source: NodeJS.ProcessEnv = process.env): boolea
 
 /**
  * The request body { settings: {...} | null }. Every field is required with an exact value (no casing, strings for numbers,
- * or extra keys); null clears the profile.
+ * or extra keys); null clears the profile. Week 2's four switches may be left out (a page saved before week 2): left out = off.
  */
 export function settingsFromBody(body: unknown): AccessibilitySettings | null {
   const bad = (msg: string) => new AppError(msg, 400, 'VALIDATION_ERROR');
@@ -33,7 +33,11 @@ export function settingsFromBody(body: unknown): AccessibilitySettings | null {
   const v = s as Record<string, unknown>;
   if (!(TEXT_SIZES as readonly unknown[]).includes(v.textSize)) throw bad(`textSize must be exactly one of ${TEXT_SIZES.join(', ')}`);
   if (!(WAIT_SECONDS as readonly unknown[]).includes(v.extraWaitSeconds)) throw bad(`extraWaitSeconds must be exactly one of ${WAIT_SECONDS.join(', ')}`);
-  for (const f of BOOLEAN_FIELDS) if (typeof v[f] !== 'boolean') throw bad(`${f} must be true or false`);
+  const optional = new Set<string>(WEEK2_FIELDS);
+  for (const f of BOOLEAN_FIELDS) {
+    if (v[f] === undefined && optional.has(f)) continue;
+    if (typeof v[f] !== 'boolean') throw bad(`${f} must be true or false`);
+  }
   return {
     textSize: v.textSize as TextSize,
     highContrast: v.highContrast as boolean,
@@ -44,10 +48,14 @@ export function settingsFromBody(body: unknown): AccessibilitySettings | null {
     typeInsteadOfSpeaking: v.typeInsteadOfSpeaking as boolean,
     extraWaitSeconds: v.extraWaitSeconds as WaitSeconds,
     noPronunciationMarks: v.noPronunciationMarks as boolean,
+    enaraVoice: v.enaraVoice === true,
+    pictureDescriptions: v.pictureDescriptions === true,
+    voiceCommands: v.voiceCommands === true,
+    symbolBoard: v.symbolBoard === true,
   };
 }
 
-/** Only the nine fields (a stored row may carry Mongo extras). */
+/** Only the known fields (a stored row may carry Mongo extras; a week 1 row lacks week 2's, which read as off). */
 export function cleanSettings(s: Partial<AccessibilitySettings> | null | undefined): AccessibilitySettings | null {
   if (!s) return null;
   const out = { ...NO_SETTINGS };
@@ -107,7 +115,7 @@ export async function studentAccessibility(studentId: string | undefined, instit
 }
 
 /** One field of a student's effective settings (false when the switch is off or nothing is set). */
-export async function studentHas(studentId: string | undefined, institutionId: string | undefined, field: 'typeInsteadOfSpeaking' | 'noPronunciationMarks'): Promise<boolean> {
+export async function studentHas(studentId: string | undefined, institutionId: string | undefined, field: 'typeInsteadOfSpeaking' | 'noPronunciationMarks' | (typeof WEEK2_FIELDS)[number]): Promise<boolean> {
   const eff = await studentAccessibility(studentId, institutionId);
   return eff?.settings?.[field] === true;
 }

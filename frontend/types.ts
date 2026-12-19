@@ -175,6 +175,8 @@ export interface Lesson {
   order: number;
   materials?: string[];
   videoUrl?: string;
+  /** Accessibility week 2: the lesson's pictures with their descriptions (only while LMS_ACCESSIBILITY_ENABLED is on). */
+  pictures?: { id: string; url: string; description: string }[];
   quiz?: {
     questions: Array<{
       id: string;
