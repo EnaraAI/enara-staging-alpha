@@ -1,0 +1,99 @@
+# English essay test (owner go, 19 Dec 2026, marketing channel; branch claude/project-thread-7i7z5l, never merged, no PR).
+# Mishkat 7B r3 and Claude (claude-opus-5-5) mark the same unseen, teacher-marked English essays with the same prompt and rubric:
+# 200 ELLIPSE test essays (English learners, grades 8-12; two raters each) and 100 ASAP 2.0 test essays (holistic 1-6).
+# Corpora are public (CC BY 4.0), cloned on the runner only, never committed. Mishkat runs in ONE ephemeral `modal run` with the live
+# weights (the live `mishkat-allam` app, lms-test and test.enara.app are never called). Budget: under $5 in all
+# (Claude stops starting calls at CLAUDE_LIMIT_USD; the Modal bill is read before and after; the GPU job is skipped past LIMIT_USD).
+#   default push   DRY: download, check, build the 300 requests, print counts. No paid call.
+#   [run]          r3 job + Claude marks + comparison. The artifact holds numbers only, never essay text.
+name: mishkat english test
+on:
+  push:
+    branches: ['claude/project-thread-7i7z5l']
+    paths: ['.github/workflows/mishkat-english.yml', 'scripts/mishkat-english/**']
+permissions:
+  contents: read
+concurrency:
+  group: mishkat-english
+  cancel-in-progress: false
+env:
+  MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+  MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
+  RUN: ${{ contains(github.event.head_commit.message, '[run]') && '1' || '0' }}
+  CLAUDE_LIMIT_USD: '2.80'
+  LIMIT_USD: '25.00'    # sanity stop on the whole Modal workspace's spend today, as in the earlier Mishkat tests
+  JOB_EST_USD: '0.50'
+jobs:
+  test:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q anthropic modal pandas
+      - name: Data (runner only)
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/data"; mkdir -p "$D" "$GITHUB_WORKSPACE/out"
+          git clone -q https://github.com/scrosseye/ELLIPSE-Corpus.git "$D/ellipse"; git -C "$D/ellipse" checkout -q 710963bbf1acf23a28e40643d9f937d06f047dd4
+          git clone -q https://github.com/scrosseye/ASAP_2.0.git "$D/asap2"; git -C "$D/asap2" checkout -q 060ab225ca0984c0bf43ff222bf6bb2bc6195b6f
+          echo "9ecddfcda83f6a99c8a24dda47fb1c30673fedeaf578a0fadac6645fd151a2f8  $D/ellipse/ELLIPSE_Final_github_test.zip" | sha256sum -c -
+          echo "f9c3cede2d54144225e0651af6415137f7da07f2d2955e8f8587896c293d5e85  $D/ellipse/ellipsis_raw_rater_scores_anon_all_essay.zip" | sha256sum -c -
+          echo "1a88bebe7a0777eca6f8243eae6457e72a9270cfca1da0cd35131e03043ec285  $D/asap2/ASAP_2_Final_github_test.zip" | sha256sum -c -
+          python -I scripts/mishkat-english/data.py build "$D/ellipse" "$D/asap2" scripts/mishkat-english/ids.json "$RUNNER_TEMP/sample.json" "$RUNNER_TEMP/requests.jsonl"
+      - name: Bill script
+        if: env.RUN == '1'
+        run: |
+          cat > "$RUNNER_TEMP/bill.py" <<'PY'
+          import collections, json, subprocess, sys
+          r = subprocess.run(["modal", "billing", "report", "--for", "today", "--json", "--resolution", "h"], capture_output=True, text=True)
+          try: d = json.loads(r.stdout); rows = d if isinstance(d, list) else d.get("data", d.get("rows", [])); ok = True
+          except ValueError: rows, ok = [], False; print("no billing report:", r.stderr.strip()[:200])
+          apps = collections.Counter()
+          for row in rows: apps[str(row.get("description") or row.get("object_name") or row.get("app_name") or "")] += float(row.get("cost") or 0)
+          print(f"TOTAL workspace today: ${sum(apps.values()):.4f}; this test's app: ${sum(v for k, v in apps.items() if 'english' in k):.4f}")
+          json.dump({"ok": ok, "apps_today": dict(apps), "workspace_today": sum(apps.values())}, open(sys.argv[1], "w"), indent=1)
+          PY
+      - name: Bill before, and the spend guard
+        if: env.RUN == '1'
+        run: |
+          python "$RUNNER_TEMP/bill.py" "$GITHUB_WORKSPACE/out/bill-before.json"
+          python - <<'PY'
+          import json, os
+          b = json.load(open(os.environ["GITHUB_WORKSPACE"] + "/out/bill-before.json"))
+          go = b["ok"] and b["workspace_today"] + float(os.environ["JOB_EST_USD"]) < float(os.environ["LIMIT_USD"])
+          print("GUARD", "RUN" if go else "STOP (no GPU job started)")
+          open(os.environ["GITHUB_ENV"], "a").write(f"GO={'1' if go else '0'}\n")
+          PY
+      - name: r3 marks (ONE ephemeral modal run; inference only)
+        if: env.RUN == '1' && env.GO == '1'
+        run: |
+          set -o pipefail
+          timeout 1500 modal run scripts/mishkat-english/r3_job.py --requests "$RUNNER_TEMP/requests.jsonl" --out "$GITHUB_WORKSPACE/out/r3.jsonl" 2>&1 \
+            | grep -E "R3_JOB|Error|rror:|disabled|limit|billing" | grep -viE "secret|token" | cut -c1-600 || true
+          test -s "$GITHUB_WORKSPACE/out/r3.jsonl"
+      - name: Claude marks (paid, [run] only)
+        if: env.RUN == '1' && env.GO == '1'
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: set -o pipefail; python -I scripts/mishkat-english/claude_mark.py "$RUNNER_TEMP/requests.jsonl" "$GITHUB_WORKSPACE/out/claude.jsonl" | (grep -E "^CLAUDE|rror" || true) | cut -c1-400
+      - name: Compare (numbers only)
+        if: env.RUN == '1' && env.GO == '1'
+        run: python -I scripts/mishkat-english/compare.py "$RUNNER_TEMP/sample.json" "$GITHUB_WORKSPACE/out/r3.jsonl" "$GITHUB_WORKSPACE/out/claude.jsonl" "$GITHUB_WORKSPACE/out/summary.json"
+      - name: Wait for the billing report
+        if: always() && env.RUN == '1' && env.GO == '1'
+        run: sleep 300
+      - name: Bill after
+        if: always() && env.RUN == '1' && env.GO == '1'
+        run: python "$RUNNER_TEMP/bill.py" "$GITHUB_WORKSPACE/out/bill-after.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mishkat-english-${{ github.run_id }}
+          path: ${{ github.workspace }}/out
+          retention-days: 14
+          if-no-files-found: ignore
