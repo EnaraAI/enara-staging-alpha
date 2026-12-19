@@ -1,0 +1,51 @@
+# Marking bot for teachers (Telegram, lms-test)
+
+A teacher marks exam papers from Telegram with Mishkat, with no ENARA account. Growth idea from the marketing channel (owner, 18-19 Dec
+2026): WhatsApp first, then Telegram because a Meta Business account is not possible yet. Handwriting (photos) comes later.
+
+## What the teacher does
+1. `/start` (or a `t.me/<bot>?start=<source>` link from a teachers' group or an ambassador; the source is kept on the chat).
+2. **New class**: the class name, then the student names, one per line. Each student gets a fixed number (list order).
+3. **New exam**: the class, the question type (Arabic essay / Arabic short answer / English essay / English short answer), the exam's
+   name, the question, the model answer (or skip). Opening an exam closes the one that was open.
+4. Papers: one message or one file (PDF, Word .docx, .txt, up to 5 MB) per student, or several papers in one file separated by a line
+   `-----`. The first line says whose it is (`الاسم: ...` or `رقم: ...`); a single-paper file may be named after the student
+   (`5.pdf`, `أحمد علي.docx`) or carry the name as its caption. When it is unclear, the bot asks with buttons (or the number).
+5. Every result starts with the open exam's name and the student; spelling and punctuation are left to the teacher.
+6. **Close exam** sends the Excel sheet (every student in list order, "لم تُسلَّم" for missing papers). **Marks sheet**, **My exams**
+   and **Student's marks** (one student's history across exams) work any time.
+
+## Keeping exams and students apart (owner's requirement, 19 Dec 2026)
+Papers go only to the exam open when they were sent; a paper waiting for "whose is it?" stays tied to its own exam even if another is
+opened meanwhile. Results are keyed by (exam, student number): re-sending a student's paper in the same exam replaces the old mark (the
+bot says so); the same student in another exam is a separate result.
+
+## Marking
+`backend/src/markingBot/grader.ts`: Mishkat7B alone (no v3b runs), on the assessment engine's language rubric without `mechanics`.
+Flags for the teacher's look: confidence < 0.7, a criterion Mishkat could not read, an essay over 250 words, text aimed at the marker.
+A cold Mishkat (scale to zero) is warmed when an exam opens; a paper waits up to 35 s for it, else the teacher is asked to resend.
+Free limit: 30 marked papers per chat (`LMS_MARKING_BOT_FREE_PAPERS`), then a link to make an account (`LMS_MARKING_BOT_SIGNUP_URL`,
+default `APP_URL`; there is no public teacher sign-up page yet).
+
+## Data kept (collections `marking_bot_*`)
+Chats (step, open exam, papers used, source; expire after 90 days idle), class lists (names), exams (question, model answer), results
+(marks and Mishkat's short reasons). Answer text is not stored, except a paper waiting for "whose is it?" (removed once answered).
+The bot's records are its own: a teacher here has no school, so the platform's institution-scoped classes and students don't fit; they
+can be linked when the teacher makes an account.
+
+## Code
+`backend/src/markingBot/`: `bot.ts` (the channel-agnostic core), `types.ts`, `roster.ts`, `papers.ts`, `grader.ts`, `sheet.ts`,
+`mongoStore.ts`, `config.ts`, and `telegram/` (`api.ts`, `adapter.ts`, `routes.ts`). A WhatsApp adapter can sit next to `telegram/`
+and reuse the core. Route: `POST /api/marking-bot/telegram/webhook`. Tests: `backend/test/markingBot.test.ts`.
+
+## Switching it on (lms-test only; test.enara.app stays frozen)
+Owner steps, never in chat:
+1. In Telegram, open @BotFather, `/newbot`, pick a name and a username; copy the token.
+2. In Vercel, project `enara-lms-test`, Settings > Environment Variables, Production, add as **Sensitive**:
+   - `TELEGRAM_BOT_TOKEN`: the token from BotFather.
+   - `TELEGRAM_WEBHOOK_SECRET`: any random string of 16 to 256 letters, digits, `_` or `-` (e.g. a password manager's generator).
+3. Merge the PR (its `deploy/lms-test.flags.json` entry sets `LMS_MARKING_BOT_ENABLED=true` on the next deploy), and redeploy.
+4. Tell Telegram where to send updates: open this in your own browser once, with your two values in place of the brackets:
+   `https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://lms-test.enara.app/api/marking-bot/telegram/webhook&secret_token=<SECRET>&allowed_updates=["message","callback_query"]`
+   It answers `{"ok":true,...}`.
+Rollback: remove `LMS_MARKING_BOT_ENABLED` (the webhook answers 404), or delete the webhook with `.../bot<TOKEN>/deleteWebhook`.
