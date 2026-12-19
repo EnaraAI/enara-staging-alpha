@@ -34,11 +34,17 @@ P = {int(json.load(open(f))['prompt_id']): json.load(open(f))['prompt_text'] for
 ids = set(json.load(open(sys.argv[1])))
 rows = [r for r in csv.DictReader(open('/tmp/laila/essays_and_scores/all_essays_with_indivdual_rater_scores.csv', encoding='utf-8')) if r['essay_id'] in ids]
 print('laila held-out essays found:', len(rows))
+allrows = list(csv.DictReader(open('/tmp/laila/essays_and_scores/all_essays_with_indivdual_rater_scores.csv', encoding='utf-8')))
+def bucket(t): w = len(t.split()); return '<200 words' if w < 200 else ('200-299' if w < 300 else '300+')
+from collections import Counter
+print('LAILA all essays by length:', dict(Counter(bucket(r['essay']) for r in allrows)))
+print('LAILA held-out by length:', dict(Counter(bucket(r['essay']) for r in rows)))
 def human(r): return {'task_completion': min(2, max(0, round(float(r['relevance'])))), 'grammar_accuracy': b(float(r['grammar'])), 'vocabulary_range': b(float(r['vocabulary'])), 'organisation': b(float(r['organization'])), 'mechanics': b(float(r['mechanics']))}
 urllib.request.urlopen(urllib.request.Request(f'{EP}/warm', b'', {'Authorization': f'Bearer {KEY}'}, method='POST'), timeout=240)
-for name, codes in (('bot rubric (4, no mechanics)', BOT), ('eval rubric (5)', FULL)):
+for name, codes in (('bot rubric (4, no mechanics)', BOT),):
     with ThreadPoolExecutor(16) as ex: preds = list(ex.map(lambda r: grade(P.get(int(r['prompt_id']), ''), r['essay'], codes), rows))
     buckets = {}
+    print('unreadable replies by length:', dict(Counter(bucket(r['essay']) for r, p in zip(rows, preds) if not p or any(p.get(c) is None for c in BOT))))
     for r, p in zip(rows, preds):
         if not p or any(p.get(c) is None for c in BOT): continue
         w = len(r['essay'].split()); k = '<200 words' if w < 200 else ('200-299' if w < 300 else '300+')
@@ -50,11 +56,3 @@ for name, codes in (('bot rubric (4, no mechanics)', BOT), ('eval rubric (5)', F
         x = buckets.get(k)
         if x: print(f"{k}\tn={x['n']}\texact={x['exact']/x['cells']:.2f}\tmean Mishkat /8={x['pred']/x['n']:.2f}\tmean human /8={x['hum']/x['n']:.2f}\tall-top Mishkat={x['alltop']}\tall-top human={x['humtop']}")
 
-d = json.load(open(sys.argv[2]))
-key = {1: (2, 4, 4, 4), 2: (1, 3, 3, 3), 3: (1, 3, 2, 3), 4: (2, 2, 2, 2), 5: (2, 2, 2, 1), 6: (1, 2, 2, 2), 7: (2, 4, 5, 5)}  # relevance, structure, vocabulary, organization (QAES)
-print('\n== 7 test essays (teacher key mapped like LAILA: task, grammar, vocabulary, organisation)')
-for i, p in enumerate(d['papers'][:7], 1):
-    rel, st, vo, org = key[i]; h = [min(2, rel), b(st), b(vo), b(org)]
-    g4 = grade(d['question'], p['answer'], BOT); g5 = grade(d['question'], p['answer'], FULL)
-    f = lambda g: '-' if not g or any(g.get(c) is None for c in BOT) else f"{sum(g[c] for c in BOT)}/8 {[g[c] for c in BOT]}"
-    print(f"{p['paper']}\twords={len(p['answer'].split())}\tkey {sum(h)}/8 {h}\tbot rubric {f(g4)}\teval rubric {f(g5)}")
