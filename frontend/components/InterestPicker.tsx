@@ -6,7 +6,7 @@ import { fetchMe, fetchMemoryProfile, saveMyUiLanguage, updateMemoryProfile } fr
 
 // Interest picker for learners (owner go, 19 Dec 2026; docs/lms/INTEREST_PICKER.md).
 // Calm style (owner, 19 Dec: the first cards looked too childish): plain chips with a thin grey line icon, one blue for the
-// chosen ones, like the Calm tutor chat. A grid of choices: the learner picks 3 to 5 interests from the fixed list of learner memory phase 3
+// chosen ones (icon kept, a check beside the label), like the Calm tutor chat. A grid of choices: the learner picks 3 to 5 interests from the fixed list of learner memory phase 3
 // (backend/src/models/LearnerMemory.ts INTERESTS; no free text, many learners are minors). Saved to the learner's own
 // profile (PUT /api/learning/students/me/profile), the same record a parent or a school admin edits, so the tutor's brief
 // ("Interests (for examples when it fits)") reads it whoever chose. Shown in the new-account product tour (ProductTour) and
@@ -145,8 +145,9 @@ export const InterestGrid: React.FC<{ lang: PickerLang; options: string[]; chose
             data-testid="interest-option" data-code={code}
             className={`inline-flex items-center gap-1.5 h-9 rounded-full border px-3 text-[13px] font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0056D2]/40 ${
               on ? 'border-[#0056D2] bg-[#0056D2]/[0.06] text-[#0056D2]' : blocked ? 'border-slate-100 text-slate-300 cursor-not-allowed' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'}`}>
-            {on ? <Check size={15} strokeWidth={2.25} aria-hidden="true" /> : Icon && <Icon size={15} className={blocked ? 'text-slate-300' : 'text-slate-400'} />}
+            {Icon && <Icon size={15} className={on ? 'text-[#0056D2]' : blocked ? 'text-slate-300' : 'text-slate-400'} />}
             <span>{interestLabel(code, lang)}</span>
+            {on && <Check size={14} strokeWidth={2.5} aria-hidden="true" data-testid="interest-check" />}
           </button>
         );
       })}

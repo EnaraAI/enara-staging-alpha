@@ -82,6 +82,7 @@ test.describe.serial('91 · learner interest picker', () => {
     await pick('music').click({ force: true }); // a tap on a greyed card adds nothing
     await expect(pick('music')).toHaveAttribute('aria-pressed', 'false');
     await expect(card.getByTestId('interests-count')).toContainText('اخترت ٥ من ٥');
+    await page.waitForTimeout(400); // let the chips' colour fade finish before the picture
     await shot(page, '91-interests-tour-ar');
     await pick('animals').click();
     await expect(pick('animals')).toHaveAttribute('aria-pressed', 'false');
@@ -132,6 +133,11 @@ test.describe.serial('91 · learner interest picker', () => {
     await dlg.locator('[data-code="music"]').click();
     await dlg.locator('[data-code="reading"]').click();
     await expect(dlg.getByTestId('interests-count')).toContainText('5 of 5 chosen');
+    // Every chosen chip shows its icon and a check; the one taken off (Games) shows neither blue nor a check.
+    await expect(dlg.locator('[aria-pressed="true"] [data-testid="interest-check"]')).toHaveCount(5);
+    await expect(dlg.locator('[data-code="games"]')).toHaveAttribute('aria-pressed', 'false');
+    await expect(dlg.locator('[data-code="games"] [data-testid="interest-check"]')).toHaveCount(0);
+    await page.waitForTimeout(400); // let the chips' colour fade finish before the picture
     await shot(page, '91-interests-menu-en');
     await dlg.getByTestId('interests-save').click();
     await expect(dlg).toHaveCount(0);
