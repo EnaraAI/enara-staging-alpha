@@ -22,8 +22,15 @@ bot says so); the same student in another exam is a separate result.
 
 ## Marking
 `backend/src/markingBot/grader.ts`: Mishkat7B alone (no v3b runs), on the assessment engine's language rubric without `mechanics`.
-Flags for the teacher's look: confidence < 0.7, a criterion Mishkat could not read, an essay over 250 words, text aimed at the marker.
-A cold Mishkat (scale to zero) is warmed when an exam opens; a paper waits up to 35 s for it, else the teacher is asked to resend.
+Held papers (owner's live test, 19 Dec 2026): a paper gets NO score, only the reason, when Mishkat is unsure (confidence < 0.7), a
+criterion could not be read, the essay is over 250 words, or the text talks to the marker. Held papers are not counted against the free
+papers and show "تحتاج تصحيحك" in the sheet. Why: Mishkat r3 gave all 7 test essays (240-638 words, human 13-29 of 32) the top level of
+every criterion (8/8); the same essays cut to 120 words got 5-6/8, and a 10-word answer 2/8. Its scores on long essays are not usable yet.
+A cold Mishkat (scale to zero) is warmed when an exam opens. A paper Mishkat can't mark now is queued (`queue.ts`, collection
+`marking_bot_queue`, text kept only until marked, gone after 2 days): the teacher is told once "جاري تصحيح ..." and the mark is sent by
+itself when ready (retries at 0.5, 1, 2, 5, 10, then every 15 minutes; after a day the teacher is told the paper got no mark). The bot
+never tells a teacher to try again. One chat's updates run one at a time (an album is several updates at once), and a Telegram 429 is
+retried after the wait Telegram gives.
 Free limit: 30 marked papers per chat (`LMS_MARKING_BOT_FREE_PAPERS`), then a link to make an account (`LMS_MARKING_BOT_SIGNUP_URL`,
 default `APP_URL`; there is no public teacher sign-up page yet).
 

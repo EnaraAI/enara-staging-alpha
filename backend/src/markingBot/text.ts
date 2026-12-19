@@ -75,10 +75,13 @@ export const T = {
   whose: (hint: string, preview: string) => `لمن هذه الورقة؟${hint ? ` (مكتوب: ${hint})` : ''}\n«${preview}»\nاختر الطالب أو اكتب رقمه.`,
   notInList: 'هذا الرقم أو الاسم ليس في قائمة الفصل. اختر من القائمة أو اكتب الرقم.',
   dropped: 'تجاهلت الورقة.',
-  scorerWaking: 'المصحِّح يستعد للعمل (يحتاج دقيقتين في أول استخدام). أعد إرسال هذه الورقة بعد قليل.',
+  // Mishkat waking (owner, 19 Dec 2026): never "try again"; the papers are queued and their marks follow by themselves.
+  queued: (n: number) => (n === 1 ? '⏳ جاري تصحيح الورقة، وسأرسل الدرجة هنا فور جاهزيتها.' : `⏳ جاري تصحيح ${n} أوراق، وسأرسل كل درجة هنا فور جاهزيتها.`),
+  queueGaveUp: (who: string) => `لم أتمكن من تصحيح ورقة ${who} خلال يوم كامل، فلم أضع لها درجة. صحّحها بنفسك.`,
+  failed: 'عذرًا، لم أستطع التعامل مع هذه الرسالة.',
   cap: (free: number, url: string) => `انتهت أوراقك المجانية (${free}). أنشئ حسابك المجاني على إنارا لتكمل وتحتفظ بكل النتائج: ${url}`,
   closed: (e: ExamRec, done: number, total: number, avg: string, review: number) =>
-    `✅ أُغلق «${e.name}». صُحِّحت ${done} من ${total} ورقة، المتوسط ${avg}${review ? `، و${review} ورقة تحتاج مراجعتك` : ''}. كشف الدرجات مرفق.`,
+    `✅ أُغلق «${e.name}». صُحِّحت ${done} من ${total} ورقة، المتوسط ${avg}${review ? `، و${review} ورقة تحتاج تصحيحك` : ''}. كشف الدرجات مرفق.`,
   sheetCaption: (e: ExamRec, done: number, total: number) => `كشف «${e.name}»: ${done} من ${total} طالبًا.`,
   noExams: 'لا توجد امتحانات بعد.',
   pickExam: 'أي امتحان؟',
@@ -92,11 +95,14 @@ export const T = {
 const FLAG_TEXT: Record<string, string> = {
   low_confidence: 'المصحِّح غير متأكد',
   unreadable: 'معيار لم يُقرأ',
-  long_essay: 'مقال أطول من ٢٥٠ كلمة',
+  long_essay: 'المقال أطول من ٢٥٠ كلمة، ومشكاة لا يصحح المقالات الطويلة بدقة بعد',
   integrity: 'في الإجابة كلام موجّه للمصحِّح',
 };
 
+const heldLines = (reasons: string[]) => [`⏸️ لم أضع درجة لهذه الورقة: ${reasons.map((f) => FLAG_TEXT[f] ?? f).join('، ')}.`, 'تحتاج تصحيحك.'];
+
 export function resultText(e: ExamRec, c: ClassRec | null, r: ResultRec, replaced: boolean): string {
+  if (r.held) return [examLine(e, c), `👤 ${r.studentNo}. ${r.studentName}`, ...heldLines(r.flagReasons)].join('\n');
   return [
     examLine(e, c),
     `👤 ${r.studentNo}. ${r.studentName}`,
@@ -108,13 +114,14 @@ export function resultText(e: ExamRec, c: ClassRec | null, r: ResultRec, replace
 }
 
 export function historyText(name: string, rows: { exam: ExamRec; r: ResultRec }[]): string {
-  return [`🧑‍🎓 ${name}`, ...rows.map(({ exam, r }) => `• ${exam.name} (${exam.date}): ${r.points}/${r.max}${r.flagged ? ' ⚠️' : ''}`)].join('\n');
+  return [`🧑‍🎓 ${name}`, ...rows.map(({ exam, r }) => `• ${exam.name} (${exam.date}): ${r.held ? 'تحتاج تصحيحك' : `${r.points}/${r.max}${r.flagged ? ' ⚠️' : ''}`}`)].join('\n');
 }
 
 export function quickResultText(question: string, name: string, m: Extract<MarkOutcome, { status: 'ok' }>): string {
+  const head = [`${T.quickName}${name ? ` · 👤 ${name}` : ''}`, `السؤال: ${question.length > 80 ? `${question.slice(0, 80)}…` : question}`];
+  if (m.held) return [...head, ...heldLines(m.flagReasons)].join('\n');
   return [
-    `${T.quickName}${name ? ` · 👤 ${name}` : ''}`,
-    `السؤال: ${question.length > 80 ? `${question.slice(0, 80)}…` : question}`,
+    ...head,
     `الدرجة: ${m.points} من ${m.max}`,
     ...m.criteria.map((x) => `• ${x.title}: ${x.points}/${x.max}${x.reason ? ` · ${x.reason}` : ''}`),
     '• الإملاء وعلامات الترقيم: يقدّرها المعلم',

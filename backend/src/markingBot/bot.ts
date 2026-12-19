@@ -4,10 +4,11 @@
 // exam and per student number, so one student's papers in several exams never mix. Papers are typed text, PDF, Word or .txt; photos
 // get a "coming soon" (handwriting is not read yet). Quick marking (owner, 19 Dec 2026): with no exam open, a paper that carries its
 // own question at the top is marked at once, with no class list or exam (the question is remembered for the next papers). A paper's text is kept only while the bot waits to hear whose paper it is.
-import type { BotDeps, BotInput, BotOutput, Button, ChatRec, ClassRec, ExamRec, PendingPaper, ResultRec, Student } from './types';
+import type { BotDeps, BotInput, BotOutput, Button, ChatRec, ClassRec, ExamRec, MarkOutcome, PendingPaper, QueuedPaper, ResultRec, Student } from './types';
 import { matchStudent, parseRoster, pickFromReply } from './roster';
 import { MIN_WORDS_WITHOUT_NAME, parseQuick, quickKind, splitChunks, splitPapers, wordCount, type Paper } from './papers';
 import { B, KINDS, T, examLine, historyText, quickResultText, resultText } from './text';
+import { QUEUE_RETRY_MS } from './queue';
 import path from 'path';
 
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
@@ -137,12 +138,15 @@ export async function handle(input: BotInput, deps: BotDeps): Promise<BotOutput[
       await set({ step: 'idle', draft: { quickQuestion: question } });
       const waiting = c.pending.filter((p) => p.examId === QUICK);
       const out: BotOutput[] = [];
+      let queued = 0;
       for (const p of waiting) {
         await deps.store.removePending(key, p.id);
         if (c.papersUsed >= deps.freePapers) { out.push(say(T.cap(deps.freePapers, deps.signupUrl))); break; }
-        out.push(await quickMark(question, p.text, p.hint));
+        const r = await quickMark(question, p.text, p.hint);
+        if (r) out.push(r); else queued++;
       }
       c.pending = c.pending.filter((p) => p.examId !== QUICK);
+      if (queued) out.push(say(T.queued(queued)));
       return out.length ? out : [say(T.quickQuestionSaved)];
     }
     default:
@@ -183,8 +187,9 @@ export async function handle(input: BotInput, deps: BotDeps): Promise<BotOutput[
     await set({ step: 'idle', draft: {}, openExamId: null });
     const cls = await ownClass(e.classId);
     const results = await deps.store.resultsForExam(e.id);
-    const avg = results.length ? `${(results.reduce((n, r) => n + r.points, 0) / results.length).toFixed(1)} من ${results[0].max}` : '-';
-    const out = say(T.closed(e, results.length, cls?.students.length ?? results.length, avg, results.filter((r) => r.flagged).length), menu(c, true));
+    const scored = results.filter((r) => !r.held);
+    const avg = scored.length ? `${(scored.reduce((n, r) => n + r.points, 0) / scored.length).toFixed(1)} من ${scored[0].max}` : '-';
+    const out = say(T.closed(e, scored.length, cls?.students.length ?? results.length, avg, results.length - scored.length), menu(c, true));
     return cls ? [{ ...out, file: await sheetFile(e, cls, results) }] : [out];
   }
 
@@ -266,10 +271,12 @@ export async function handle(input: BotInput, deps: BotDeps): Promise<BotOutput[
       if (m.student) matched.push({ p, s: m.student });
       else unmatched.push({ id: deps.newId(), examId: exam.id, text: p.body.slice(0, MAX_TEXT), hint: p.hint, candidates: m.candidates });
     }
+    let queued = 0;
     for (let i = 0; i < matched.length; i += MARK_CONCURRENCY) {
       const part = await Promise.all(matched.slice(i, i + MARK_CONCURRENCY).map(({ p, s }) => markAndSave(exam, cls, s, p.body)));
-      out.push(...part);
+      for (const r of part) { if (r) out.push(r); else queued++; }
     }
+    if (queued) out.push(say(T.queued(queued)));
     if (unmatched.length) {
       const wasWaiting = c.step === 'pick_student' && c.pending.length > 0;
       await deps.store.pushPending(key, unmatched);
@@ -304,15 +311,16 @@ export async function handle(input: BotInput, deps: BotDeps): Promise<BotOutput[
     let question = c.draft.quickQuestion;
     const out: BotOutput[] = [];
     const waiting: PendingPaper[] = [];
-    let used = c.papersUsed;
+    let queued = 0;
     for (const p of pieces) {
       if (p.question) question = p.question;
       if (!p.answer.trim()) continue;
-      if (used >= deps.freePapers) { out.push(say(T.cap(deps.freePapers, deps.signupUrl))); break; }
+      if (c.papersUsed >= deps.freePapers) { out.push(say(T.cap(deps.freePapers, deps.signupUrl))); break; }
       if (!question) { waiting.push({ id: deps.newId(), examId: QUICK, text: p.answer.slice(0, MAX_TEXT), hint: p.name ?? '', candidates: [] }); continue; }
-      out.push(await quickMark(question, p.answer, p.name ?? ''));
-      used = c.papersUsed;
+      const r = await quickMark(question, p.answer, p.name ?? '');
+      if (r) out.push(r); else queued++;
     }
+    if (queued) out.push(say(T.queued(queued)));
     if (question && question !== c.draft.quickQuestion) await set({ step: c.step, draft: { ...c.draft, quickQuestion: question } });
     if (waiting.length) {
       await deps.store.pushPending(key, waiting);
@@ -323,27 +331,19 @@ export async function handle(input: BotInput, deps: BotDeps): Promise<BotOutput[
     return out.length ? out : [say(T.quickHow)];
   }
 
-  async function quickMark(question: string, answer: string, name: string): Promise<BotOutput> {
-    const { kind, lang } = quickKind(answer);
-    const now = deps.now();
-    const exam: ExamRec = { id: QUICK, chatKey: key, classId: '', name: T.quickName, kind, lang, date: now.toISOString().slice(0, 10), question, status: 'open', createdAt: now };
-    const mark = await deps.grader.mark(exam, answer);
-    if (mark.status !== 'ok') return say(`${T.quickName}${name ? ` · ${name}` : ''}\n${T.scorerWaking}`);
-    c.papersUsed = await deps.store.addPapersUsed(key, 1);
-    return say(quickResultText(question, name, mark), [[B.quickNew, B.exam]]);
+  /** Marks a quick paper; null when Mishkat is not ready (the paper is queued and marked in the background). */
+  async function quickMark(question: string, answer: string, name: string): Promise<BotOutput | null> {
+    const mark = await deps.grader.mark(quickExam(key, question, answer, deps.now()), answer);
+    if (mark.status !== 'ok') { await enqueue(deps, c, { mode: 'quick', question, name, text: answer }); return null; }
+    return quickOutput(deps, c, question, name, mark);
   }
 
-  async function markAndSave(exam: ExamRec, cls: ClassRec, s: Student, body: string): Promise<BotOutput> {
+  /** Marks and saves an exam paper; null when Mishkat is not ready (the paper is queued and marked in the background). */
+  async function markAndSave(exam: ExamRec, cls: ClassRec, s: Student, body: string): Promise<BotOutput | null> {
     if (!body.trim()) return say(`${examLine(exam, cls)}\n👤 ${s.no}. ${s.name}\n${T.emptyPaper}`);
     const mark = await deps.grader.mark(exam, body);
-    if (mark.status !== 'ok') return say(`${examLine(exam, cls)}\n👤 ${s.no}. ${s.name}\n${T.scorerWaking}`);
-    const r: ResultRec = {
-      examId: exam.id, chatKey: key, classId: cls.id, studentNo: s.no, studentName: s.name, points: mark.points, max: mark.max, criteria: mark.criteria,
-      flagged: mark.flagged, flagReasons: mark.flagReasons, words: mark.words, engine: mark.engine, updatedAt: deps.now(),
-    };
-    const replaced = await deps.store.upsertResult(r);
-    c.papersUsed = await deps.store.addPapersUsed(key, 1);
-    return say(resultText(exam, cls, r, replaced));
+    if (mark.status !== 'ok') { await enqueue(deps, c, { mode: 'exam', examId: exam.id, studentNo: s.no, text: body }); return null; }
+    return saveExamMark(deps, c, exam, cls, s, mark);
   }
 
   async function askWhose(p: PendingPaper): Promise<BotOutput> {
@@ -373,6 +373,57 @@ export async function handle(input: BotInput, deps: BotDeps): Promise<BotOutput[
     if (!s) return [say(T.notInList), await askWhose(p)];
     if (c.papersUsed >= deps.freePapers) return next([say(T.cap(deps.freePapers, deps.signupUrl))]);
     // The paper belongs to the exam it was sent under, even if the teacher has opened another one since.
-    return next([await markAndSave(exam, cls, s, p.text)]);
+    const r = await markAndSave(exam, cls, s, p.text);
+    return next([r ?? say(T.queued(1))]);
   }
+}
+
+// --- shared by the conversation and the background queue ---------------------------------------------------------------------
+function quickExam(key: string, question: string, answer: string, now: Date): ExamRec {
+  const { kind, lang } = quickKind(answer);
+  return { id: QUICK, chatKey: key, classId: '', name: T.quickName, kind, lang, date: now.toISOString().slice(0, 10), question, status: 'open', createdAt: now };
+}
+
+/** A held paper (no score) is not counted against the free papers. */
+async function count(deps: BotDeps, c: ChatRec, held: boolean) { if (!held) c.papersUsed = await deps.store.addPapersUsed(c.key, 1); }
+
+async function quickOutput(deps: BotDeps, c: ChatRec, question: string, name: string, mark: Extract<MarkOutcome, { status: 'ok' }>): Promise<BotOutput> {
+  await count(deps, c, mark.held);
+  return { text: quickResultText(question, name, mark), buttons: [[B.quickNew, B.exam]] };
+}
+
+async function saveExamMark(deps: BotDeps, c: ChatRec, exam: ExamRec, cls: ClassRec, s: Student, mark: Extract<MarkOutcome, { status: 'ok' }>): Promise<BotOutput> {
+  const r: ResultRec = {
+    examId: exam.id, chatKey: c.key, classId: cls.id, studentNo: s.no, studentName: s.name, points: mark.held ? 0 : mark.points, max: mark.max,
+    criteria: mark.held ? [] : mark.criteria, flagged: mark.flagged, flagReasons: mark.flagReasons, held: mark.held, words: mark.words, engine: mark.engine, updatedAt: deps.now(),
+  };
+  const replaced = await deps.store.upsertResult(r);
+  await count(deps, c, mark.held);
+  return { text: resultText(exam, cls, r, replaced) };
+}
+
+async function enqueue(deps: BotDeps, c: ChatRec, q: Pick<QueuedPaper, 'mode' | 'examId' | 'studentNo' | 'question' | 'name' | 'text'>) {
+  const now = deps.now();
+  deps.grader.warm();
+  await deps.store.enqueue({ id: deps.newId(), chatKey: c.key, channel: c.channel, chatId: c.chatId, ...q, text: q.text.slice(0, MAX_TEXT), attempts: 0, nextAt: new Date(now.getTime() + QUEUE_RETRY_MS[0]), createdAt: now });
+}
+
+/**
+ * One queued paper, tried again (background queue). The messages to send when it was marked; null when Mishkat is still not ready.
+ * A paper whose exam or class is gone is dropped silently ([]); the free-paper cap was checked when the paper came in.
+ */
+export async function markQueued(q: QueuedPaper, deps: BotDeps): Promise<BotOutput[] | null> {
+  const c = await deps.store.getChat(q.chatKey);
+  if (!c) return [];
+  if (q.mode === 'quick') {
+    const question = q.question ?? '';
+    const mark = await deps.grader.mark(quickExam(q.chatKey, question, q.text, deps.now()), q.text);
+    return mark.status === 'ok' ? [await quickOutput(deps, c, question, q.name ?? '', mark)] : null;
+  }
+  const exam = q.examId ? await deps.store.getExam(q.examId) : null;
+  const cls = exam ? await deps.store.getClass(exam.classId) : null;
+  const s = cls?.students.find((x) => x.no === q.studentNo);
+  if (!exam || exam.chatKey !== q.chatKey || !cls || !s) return [];
+  const mark = await deps.grader.mark(exam, q.text);
+  return mark.status === 'ok' ? [await saveExamMark(deps, c, exam, cls, s, mark)] : null;
 }

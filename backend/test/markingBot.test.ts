@@ -1,4 +1,6 @@
 import express from 'express';
+import { readFileSync } from 'fs';
+import { resolve } from 'path';
 import request from 'supertest';
 import { describe, expect, it, beforeEach } from 'vitest';
 import { handle } from '../src/markingBot/bot';
@@ -7,21 +9,28 @@ import { fileNameId, headerId, parseQuick, quickKind, splitPapers } from '../src
 import { botRubric, mishkatGrader, toMark } from '../src/markingBot/grader';
 import { sheetRows, buildSheet } from '../src/markingBot/sheet';
 import { parseUpdate } from '../src/markingBot/telegram/adapter';
-import { processUpdate, telegramWebhookRouter } from '../src/markingBot/telegram/routes';
-import type { BotDeps, BotInput, BotOutput, BotStore, ChatRec, ClassRec, ExamRec, Grader, ResultRec } from '../src/markingBot/types';
-import type { TelegramApi } from '../src/markingBot/telegram/api';
+import { processUpdate, runQueueOnce, telegramWebhookRouter } from '../src/markingBot/telegram/routes';
+import { QUEUE_MAX_AGE_MS } from '../src/markingBot/queue';
+import { T as TEXT } from '../src/markingBot/text';
+import type { BotDeps, BotInput, BotOutput, BotStore, ChatRec, ClassRec, ExamRec, Grader, QueuedPaper, ResultRec } from '../src/markingBot/types';
+import { telegramApi, type TelegramApi } from '../src/markingBot/telegram/api';
 
 // Marking bot (docs/marking-bot/MARKING_BOT.md): the core against an in-memory store and a stand-in scorer, the Telegram adapter, and
 // the webhook's guards. Nothing here calls Telegram or Mishkat.
 
-function memoryStore(): BotStore & { results: ResultRec[]; chats: Map<string, ChatRec> } {
+function memoryStore(): BotStore & { results: ResultRec[]; chats: Map<string, ChatRec>; queue: QueuedPaper[] } {
   const chats = new Map<string, ChatRec>();
+  const queue: QueuedPaper[] = [];
   const classes: ClassRec[] = [];
   const exams: ExamRec[] = [];
   const results: ResultRec[] = [];
   const copy = <T>(x: T): T => structuredClone(x);
   return {
-    chats, results,
+    chats, results, queue,
+    async enqueue(q) { queue.push(copy(q)); },
+    async claimDue(now, limit) { return queue.filter((q) => q.nextAt.getTime() <= now.getTime()).slice(0, limit).map(copy); },
+    async retryQueued(id, attempts, nextAt) { const q = queue.find((x) => x.id === id)!; q.attempts = attempts; q.nextAt = nextAt; },
+    async removeQueued(id) { const i = queue.findIndex((x) => x.id === id); if (i >= 0) queue.splice(i, 1); },
     async getChat(k) { const c = chats.get(k); return c ? copy(c) : null; },
     async createChat(c) { if (!chats.has(c.key)) chats.set(c.key, copy(c)); },
     async saveChat(k, f) { const c = chats.get(k)!; c.step = f.step; c.draft = copy(f.draft); if (f.openExamId === null) delete c.openExamId; else if (f.openExamId !== undefined) c.openExamId = f.openExamId; },
@@ -210,13 +219,17 @@ describe('marking bot: conversation', () => {
     await setupClassAndExam();
     const out = await send(file('class.txt', 'رقم: 1\nالماء\n-----\nرقم: 2\nUNSURE الماء'));
     expect(out).toHaveLength(2);
-    expect(text(out)).toContain('⚠️ تحتاج مراجعتك: المصحِّح غير متأكد');
+    // An unsure paper gets no score (owner, 19 Dec 2026), only the reason; it is not counted against the free papers.
+    expect(text(out[1] ? [out[1]] : [])).toContain('⏸️ لم أضع درجة لهذه الورقة: المصحِّح غير متأكد');
+    expect(text([out[1]])).not.toContain('الدرجة');
+    expect(store.chats.get('telegram:42')!.papersUsed).toBe(1);
     expect(text(await send({ photo: true }))).toContain('قادم قريبًا');
     expect(text(await send(file('scan.png', 'x')))).toContain('PDF');
     const named = await send(file('منى خالد.txt', 'الماء سر الحياة'));
     expect(text(named)).toContain('👤 4. منى خالد');
     const closed = await send({ action: 'm:close' });
-    expect(text(closed)).toContain('صُحِّحت 3 من 4');
+    expect(text(closed)).toContain('صُحِّحت 2 من 4');
+    expect(text(closed)).toContain('و1 ورقة تحتاج تصحيحك');
     expect(closed[0].file?.name).toMatch(/\.xlsx$/);
     expect(closed[0].file!.body.subarray(0, 2).toString()).toBe('PK');
     expect(store.chats.get('telegram:42')!.openExamId).toBeUndefined();
@@ -233,13 +246,49 @@ describe('marking bot: conversation', () => {
     expect(text(await send({ text: 'رقم: 4\nالماء مهم جدا للإنسان' }))).toContain('https://lms-test.enara.app');
   });
 
-  it('says the scorer is starting when Mishkat is not up, and counts nothing', async () => {
+  it('when Mishkat is not up: no score and no "try again"; the paper is queued and its mark follows by itself', async () => {
+    const real = grader.mark;
     grader.mark = async () => ({ status: 'unavailable', reason: 'timeout' });
     await setupClassAndExam();
-    const out = await send({ text: 'رقم: 1\nالماء مهم جدا للإنسان والحيوان' });
-    expect(text(out)).toContain('يستعد للعمل');
+    const out = await send(file('class.txt', 'رقم: 1\nالماء مهم\n-----\nرقم: 2\nالماء سر الحياة'));
+    expect(out).toHaveLength(1);
+    expect(text(out)).toContain('⏳ جاري تصحيح 2 أوراق');
+    expect(text(out)).not.toMatch(/الدرجة|حاول|أعد إرسال/);
     expect(store.results).toHaveLength(0);
+    expect(store.queue).toHaveLength(2);
     expect(store.chats.get('telegram:42')!.papersUsed).toBe(0);
+    // Still down: nothing is sent, the papers wait for a later try.
+    const a = { sent: [] as string[], async sendMessage(_c: string, t: string) { a.sent.push(t); }, async answerCallback() {}, async download() { return Buffer.from(''); }, async sendDocument() {} };
+    deps.now = () => new Date('2026-12-19T10:01:00Z');
+    expect(await runQueueOnce(a, deps)).toBe(0);
+    expect(a.sent).toHaveLength(0);
+    expect(store.queue.map((q) => q.attempts)).toEqual([1, 1]);
+    // Mishkat is back: each paper's real mark is saved and sent to the same chat, and the queue is empty.
+    grader.mark = real;
+    deps.now = () => new Date('2026-12-19T10:10:00Z');
+    expect(await runQueueOnce(a, deps)).toBe(2);
+    expect(a.sent.join('\n')).toContain('👤 1. أحمد علي حسن');
+    expect(a.sent.join('\n')).toContain('👤 2. سارة محمد');
+    expect(store.results.map((r) => r.engine)).toEqual(['mishkat7b@r3', 'mishkat7b@r3']);
+    expect(store.queue).toHaveLength(0);
+    expect(store.chats.get('telegram:42')!.papersUsed).toBe(2);
+  });
+
+  it('a paper Mishkat never marks within a day is dropped with a message and no score', async () => {
+    grader.mark = async () => ({ status: 'unavailable', reason: 'timeout' });
+    await setupClassAndExam();
+    await send({ text: 'رقم: 3\nالماء مهم جدا للإنسان والحيوان' });
+    const a = { sent: [] as string[], async sendMessage(_c: string, t: string) { a.sent.push(t); }, async answerCallback() {}, async download() { return Buffer.from(''); }, async sendDocument() {} };
+    deps.now = () => new Date(new Date('2026-12-19T10:00:00Z').getTime() + QUEUE_MAX_AGE_MS + 1);
+    await runQueueOnce(a, deps);
+    expect(a.sent).toEqual([TEXT.queueGaveUp('الطالب رقم 3')]);
+    expect(store.queue).toHaveLength(0);
+    expect(store.results).toHaveLength(0);
+  });
+
+  it('no message the bot can send tells the teacher to try again or send the paper again', () => {
+    const source = ['text.ts', 'telegram/routes.ts', 'bot.ts', 'queue.ts'].map((f) => readFileSync(resolve(__dirname, '../src/markingBot', f), 'utf8')).join('\n');
+    expect(source).not.toMatch(/حاول|أعد إرسال|مرة أخرى/);
   });
 
   it('ignores a short message that is not a paper, and never touches another teacher\'s exam', async () => {
@@ -372,5 +421,75 @@ describe('marking bot: quick marking (no class, no exam)', () => {
     const out = await send({ text: 'رقم: 2\nالماء مهم جدا للإنسان والحيوان' });
     expect(text(out)).toContain('📝 تعبير نوفمبر');
     expect(store.results).toHaveLength(1);
+  });
+});
+
+describe('marking bot: the owner\'s live test (19 Dec 2026)', () => {
+  // Mishkat r3's real replies for two of the 7 test essays (probe on lms-test's service, levels and confidences as it gave them):
+  // every criterion at its top level, so 8/8 for essays the human markers gave 13 and 29 of 32.
+  const probe = (conf: number[]) => async (exam: ExamRec, answer: string) => toMark(exam, answer, {
+    status: 'ok', version: 'mishkat-r3', criteria: botRubric(exam).map((c, i) => ({ id: c.id, level: c.maxPoints, reason: 'وصف المستوى الأعلى', confidence: conf[i] })),
+  });
+  const essay = (words: number) => Array.from({ length: words }, (_, i) => (i % 7 ? 'التواصل' : 'الهاتف')).join(' ');
+
+  it('an unsure full-marks reply (paper 6: 240 words, human 13/32) shows no score', async () => {
+    grader.mark = probe([0.91, 0.56, 0.59, 0.68]);
+    await setupClassAndExam();
+    const out = text(await send({ text: `الاسم: سارة محمد\n${essay(240)}` }));
+    expect(out).toContain('⏸️ لم أضع درجة');
+    expect(out).toContain('المصحِّح غير متأكد');
+    expect(out).not.toMatch(/الدرجة|8 من 8|2\/2/);
+    expect(store.results[0]).toMatchObject({ held: true, points: 0, criteria: [] });
+  });
+
+  it('a sure full-marks reply on a long essay (paper 7: 638 words, human 29/32) shows no score either', async () => {
+    grader.mark = probe([1, 0.89, 0.99, 0.98]);
+    await setupClassAndExam();
+    const out = text(await send({ text: `الاسم: سارة محمد\n${essay(638)}` }));
+    expect(out).toContain('المقال أطول من ٢٥٠ كلمة');
+    expect(out).not.toContain('الدرجة');
+    const closed = await send({ action: 'm:close' });
+    expect(text(closed)).toContain('صُحِّحت 0 من 4');
+    expect(store.chats.get('telegram:42')!.papersUsed).toBe(0);
+  });
+
+  it('a confident reply on a short answer still shows its score', async () => {
+    grader.mark = probe([0.99, 0.9, 0.9, 0.9]);
+    await setupClassAndExam();
+    expect(text(await send({ text: `الاسم: سارة محمد\n${essay(120)}` }))).toContain('الدرجة: 8 من 8');
+  });
+
+  it('an album of 8 files (one sent twice) runs one at a time, with no error message and each paper once in order', async () => {
+    await setupClassAndExam();
+    let running = 0;
+    let most = 0;
+    const real = grader.mark.bind(grader);
+    grader.mark = async (e, a) => { running++; most = Math.max(most, running); await new Promise((r) => setTimeout(r, 5)); running--; return real(e, a); };
+    const names = ['أحمد علي حسن', 'سارة محمد', 'أحمد سمير', 'منى خالد', 'سارة محمد'];
+    const a = { sent: [] as string[], async sendMessage(_c: string, t: string) { a.sent.push(t); }, async answerCallback() {}, async download() { return Buffer.from(''); }, async sendDocument() {} };
+    const docs = names.map((nm, i) => ({ message: { chat: { id: 42, type: 'private' }, document: { file_id: `f${i}`, file_name: `${i}.docx`, file_size: 50 } } }));
+    a.download = async () => Buffer.from('');
+    let i = 0;
+    deps.readText = async () => `الاسم: ${names[i++]}\nالماء مهم`;
+    await Promise.all(docs.map((d) => processUpdate(d, a, deps)));
+    expect(most).toBe(1);
+    expect(a.sent.join('\n')).not.toContain(TEXT.failed);
+    expect(a.sent).toHaveLength(5);
+    expect(a.sent[4]).toContain('بدلًا من درجته السابقة');
+    expect(store.results).toHaveLength(4);
+  });
+
+  it('Telegram "too many requests": waits as long as Telegram says, then sends', async () => {
+    const waits: number[] = [];
+    let calls = 0;
+    const fetchImpl = (async () => {
+      calls++;
+      return calls === 1
+        ? new Response(JSON.stringify({ ok: false, parameters: { retry_after: 3 } }), { status: 429 })
+        : new Response(JSON.stringify({ ok: true, result: {} }), { status: 200 });
+    }) as unknown as typeof fetch;
+    await telegramApi('t', fetchImpl, async (ms) => { waits.push(ms); }).sendMessage('1', 'hi');
+    expect(waits).toEqual([3000]);
+    expect(calls).toBe(2);
   });
 });

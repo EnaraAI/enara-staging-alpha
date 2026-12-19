@@ -6,6 +6,7 @@ import { connectDB } from './config/db';
 import { closePostgres, connectPostgres } from './config/postgres';
 import { getConfig } from './config/env';
 import { logger, serializeError } from './utils/logging';
+import { startMarkingBotQueue } from './markingBot/telegram/routes';
 
 let server: http.Server | undefined;
 let shuttingDown = false;
@@ -51,6 +52,8 @@ async function start() {
       localUploadsServed: config.serveLocalUploads,
     });
   });
+  // Marking bot: papers waiting for Mishkat are marked in the background (markingBot/queue.ts); off unless the bot is on.
+  startMarkingBotQueue();
 }
 
 process.on('SIGTERM', () => {

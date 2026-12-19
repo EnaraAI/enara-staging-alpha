@@ -87,9 +87,28 @@ export interface ResultRec {
   criteria: CriterionMark[];
   flagged: boolean;
   flagReasons: string[];
+  /** No score shown or counted (owner, 19 Dec 2026): Mishkat was unsure, the essay is long, or the answer talks to the marker. */
+  held?: boolean;
   words: number;
   engine: string;
   updatedAt: Date;
+}
+
+/** A paper waiting for Mishkat (it scales to zero): marked by the background queue, and its result sent when ready. Text removed then. */
+export interface QueuedPaper {
+  id: string;
+  chatKey: string;
+  channel: Channel;
+  chatId: string;
+  mode: 'exam' | 'quick';
+  examId?: string;
+  studentNo?: number;
+  question?: string;
+  name?: string;
+  text: string;
+  attempts: number;
+  nextAt: Date;
+  createdAt: Date;
 }
 
 /** Persistence (Mongo in production, a Map in tests). */
@@ -112,10 +131,16 @@ export interface BotStore {
   upsertResult(r: ResultRec): Promise<boolean>;
   resultsForExam(examId: string): Promise<ResultRec[]>;
   resultsForStudent(chatKey: string, classId: string, studentNo: number): Promise<ResultRec[]>;
+  enqueue(q: QueuedPaper): Promise<void>;
+  /** Takes up to `limit` papers that are due (each is locked for a few minutes so no other run takes it). */
+  claimDue(now: Date, limit: number): Promise<QueuedPaper[]>;
+  /** Puts a paper back for a later try. */
+  retryQueued(id: string, attempts: number, nextAt: Date): Promise<void>;
+  removeQueued(id: string): Promise<void>;
 }
 
 export type MarkOutcome =
-  | { status: 'ok'; points: number; max: number; criteria: CriterionMark[]; flagged: boolean; flagReasons: string[]; words: number; engine: string }
+  | { status: 'ok'; points: number; max: number; criteria: CriterionMark[]; flagged: boolean; flagReasons: string[]; held: boolean; words: number; engine: string }
   | { status: 'unavailable'; reason: string };
 
 export interface Grader {

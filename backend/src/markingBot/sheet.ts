@@ -16,6 +16,7 @@ export function sheetRows(exam: ExamRec, cls: ClassRec, results: ResultRec[]): C
   const body = cls.students.map((st): Cell[] => {
     const r = byNo.get(st.no);
     if (!r) return [n(st.no), s(st.name), ...crit.map(() => null), null, null, s('لم تُسلَّم')];
+    if (r.held) return [n(st.no), s(st.name), ...crit.map(() => null), null, null, s('تحتاج تصحيحك')];
     return [n(st.no), s(st.name), ...crit.map((c) => { const x = r.criteria.find((y) => y.id === c.id); return x ? n(x.points) : null; }), n(r.points), null, s(r.flagged ? 'تحتاج مراجعة' : '')];
   });
   return [[s(`${exam.name} · ${cls.name} · ${exam.date}`, true)], head, ...body];
