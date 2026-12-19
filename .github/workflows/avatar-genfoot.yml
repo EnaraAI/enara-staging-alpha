@@ -1,0 +1,137 @@
+# Generated training footage of the live teacher (avatar-hybrid/genfoot.py). A push of avatar-hybrid/genfoot.json to
+# claude/lms-avatar-gen-footage runs its "stage" as an ephemeral Modal app (never a deploy; the live app
+# avatar-live-body is not touched). The factory's hyb/wan.py is fetched read-only at genfoot.json "factory_sha".
+# Budget guard: Modal's own bill for today's avatar-genfoot apps must leave room for the run's estimate under the cap.
+# Only small outputs come back (montage, contact sheet, json); the clips stay on the volume. No secret is printed.
+name: Avatar generated footage
+on:
+  push:
+    branches: ['claude/lms-avatar-gen-footage']
+    paths: ['avatar-hybrid/genfoot.json']
+permissions:
+  contents: read
+concurrency:
+  group: avatar-genfoot
+  cancel-in-progress: false
+jobs:
+  run:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 140
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      PYTHONUNBUFFERED: '1'
+    defaults:
+      run:
+        shell: bash -eo pipefail {0}
+    steps:
+      - uses: actions/checkout@v4
+      - name: factory sources (pinned, read only)
+        run: |
+          sha=$(jq -r .factory_sha avatar-hybrid/genfoot.json)
+          git fetch -q --depth 1 origin "$sha"
+          mkdir -p ext && git archive "$sha" avatar-hybrid/hyb/wan.py | tar -x -C ext
+          ls ext/avatar-hybrid/hyb
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - name: budget guard (Modal bill today for avatar-genfoot apps + this run's estimate <= task cap)
+        run: |
+          mkdir -p out
+          modal billing report --for today --json > bill0.json 2> /dev/null || echo '[]' > bill0.json
+          python3 - <<'PY'
+          import json
+          c = json.load(open("avatar-hybrid/genfoot.json"))
+          try:
+              d = json.load(open("bill0.json"))
+          except Exception:
+              d = []
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          mine = sum(float(r.get("cost") or 0) for r in rows if str(r.get("description") or r.get("object_name") or "").startswith("avatar-genfoot"))
+          tot = sum(float(r.get("cost") or 0) for r in rows)
+          print(f"BILL today: avatar-genfoot apps ${mine:.3f}; whole workspace ${tot:.2f}")
+          json.dump({"genfoot_today_usd": round(mine, 3), "workspace_today_usd": round(tot, 2)}, open("out/bill_before.json", "w"))
+          full = c["stage"].startswith("full")
+          chunk = float(c["full"]["chunk_cap_usd"] if full else c["pilot"]["cap_usd"])
+          spent = max(mine, float(c.get("task_spent_usd", 0)))  # "today" restarts at midnight UTC: the json keeps the total
+          print(f"BUDGET task spent ${spent:.2f} + this run's cap ${chunk:.2f} vs task cap ${c.get('task_cap_usd', 60)}")
+          if c["stage"] != "preflight" and spent + chunk > float(c.get("task_cap_usd", 60)):
+              print("BUDGET_STOP"); raise SystemExit(1)
+          PY
+      - name: run on Modal
+        timeout-minutes: 110
+        run: |
+          export GF_STAGE=$(jq -r .stage avatar-hybrid/genfoot.json)
+          case "$GF_STAGE" in full*) export GF_APP=avatar-genfoot-full;; *) export GF_APP=avatar-genfoot-pilot;; esac
+          echo "stage $GF_STAGE"
+          modal run avatar-hybrid/genfoot.py --out out 2>&1 | grep --line-buffered -viE "token|secret|password"
+      - name: stop the app (no warm containers)
+        if: always()
+        run: |
+          modal app stop avatar-genfoot-pilot 2>/dev/null || true
+          modal app stop avatar-genfoot-full 2>/dev/null || true
+      - name: Modal bill after the run
+        if: always()
+        run: |
+          sleep 60
+          modal billing report --for today --json > bill1.json 2> /dev/null || echo '[]' > bill1.json
+          python3 - <<'PY'
+          import json
+          try:
+              d = json.load(open("bill1.json"))
+          except Exception:
+              d = []
+          rows = d if isinstance(d, list) else d.get("data", d.get("rows", []))
+          per = {}
+          for r in rows:
+              n = str(r.get("description") or r.get("object_name") or "")
+              if n.startswith("avatar-genfoot"):
+                  per[n] = per.get(n, 0) + float(r.get("cost") or 0)
+          print("BILL after:", json.dumps(per))
+          json.dump(per, open("out/bill_after.json", "w"))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: genfoot-out, path: out, retention-days: 7, if-no-files-found: ignore }
+  progress:
+    # Live evidence while the run job works (job logs are only readable after a job ends): every 5 min, the files on
+    # the volume (speech wavs, talking / listening mp4s, LongCat work dirs) and whether the Modal app is up, posted as
+    # the commit status "genfoot-progress" (gh api repos/.../commits/<sha>/statuses) and kept as an artifact.
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 140
+    permissions:
+      contents: read
+      statuses: write
+      actions: read
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - name: progress every 5 min
+        run: |
+          mkdir -p prog
+          st=$(jq -r .stage avatar-hybrid/genfoot.json)
+          case "$st" in full*) R=$(jq -r .full.root avatar-hybrid/genfoot.json); APP=avatar-genfoot-full;; *) R=$(jq -r .pilot.root avatar-hybrid/genfoot.json); APP=avatar-genfoot-pilot;; esac
+          V=${R#/work}
+          cnt() { modal volume ls avatar-hybrid-work "$1" 2>/dev/null | grep -cE "$2" || true; }
+          for i in $(seq 1 27); do
+            sleep $([ $i = 1 ] && echo 120 || echo 300)
+            a=$(cnt "$V/audio" '\.wav'); t=$(cnt "$V/talk" 'c[0-9]+\.mp4'); l=$(cnt "$V/listen" '\.mp4')
+            w=$(cnt /longcat/out 'gf_c[0-9]+'); up=$(modal app list 2>/dev/null | grep "$APP" | grep -vic stopped || true)
+            run=$(gh api repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs --jq '.jobs[] | select(.name=="run") | .status' 2>/dev/null || echo "?")
+            d="$(TZ=Africa/Cairo date '+%I:%M %p') wav $a, talk mp4 $t, LongCat working $w, listen mp4 $l, app up $up, run $run"
+            echo "$d" | tee -a prog/progress.txt
+            gh api -X POST repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA -f state=pending -f context=genfoot-progress -f description="$d" >/dev/null 2>&1 || echo "status post failed"
+            [ "$run" = completed ] && break
+          done
+          gh api -X POST repos/$GITHUB_REPOSITORY/statuses/$GITHUB_SHA -f state=success -f context=genfoot-progress -f description="done: $(tail -1 prog/progress.txt)" >/dev/null 2>&1 || true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: genfoot-progress, path: prog, retention-days: 7, if-no-files-found: ignore }

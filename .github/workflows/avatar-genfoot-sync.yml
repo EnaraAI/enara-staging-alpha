@@ -1,0 +1,82 @@
+# Lip sync (SyncNet, CPU on the runner) of the generated talking clips on the volume (avatar-hybrid-work
+# /genfoot/<run>/talk/<tag>.mp4, the clip's own wav muxed in when the mp4 has no audio track). Same scorer and
+# job layout as the live HD check (claude/lms-avatar-sync-run: deploy/lms-test/musetalk/syncjobs.py + syncnet_eval.py,
+# fetched read only at a pinned commit). No Modal compute (volume reads only), nothing secret printed.
+# Gate (owner, 7 Dec): LSE-C >= 5.0 and |offset| <= 2 frames on the whole clip.
+name: Avatar genfoot lip sync
+on:
+  push:
+    branches: ['claude/lms-avatar-gen-footage']
+    paths: ['avatar-hybrid/genfoot_sync.json']
+permissions:
+  contents: read
+jobs:
+  sync:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - name: scorer (pinned) + SyncNet model
+        run: |
+          sha=$(jq -r .scorer_sha avatar-hybrid/genfoot_sync.json)
+          git fetch -q --depth 1 origin "$sha"
+          mkdir -p sc && git archive "$sha" deploy/lms-test/musetalk/syncjobs.py deploy/lms-test/musetalk/syncnet_eval.py | tar -x -C sc
+          sudo apt-get -qq update >/dev/null && sudo apt-get -qq install -y ffmpeg >/dev/null
+          SN="$RUNNER_TEMP/sn"; mkdir -p "$SN"
+          pip install -q modal
+          pip install -q torch==2.4.1 --index-url https://download.pytorch.org/whl/cpu
+          pip install -q opencv-python-headless==4.10.0.84 python_speech_features==0.6 scipy==1.13.1 numpy==1.26.4
+          git clone -q https://github.com/joonson/syncnet_python "$SN/syncnet_python"
+          curl -sfL -o "$SN/syncnet_v2.model" https://www.robots.ox.ac.uk/~vgg/software/lipsync/data/syncnet_v2.model
+          curl -sfL -o "$SN/sfd_face.pth" https://www.robots.ox.ac.uk/~vgg/software/lipsync/data/sfd_face.pth
+      - name: SyncNet per clip
+        run: |
+          mkdir -p out; SN="$RUNNER_TEMP/sn"; S=$PWD/sc/deploy/lms-test/musetalk
+          for row in $(jq -r '.clips[] | "\(.name)=\(.video)=\(.wav // "")"' avatar-hybrid/genfoot_sync.json); do
+            name=${row%%=*}; rest=${row#*=}; vid=${rest%%=*}; wav=${rest#*=}
+            d="$RUNNER_TEMP/c/$name"; mkdir -p "$d"
+            modal volume get --force avatar-hybrid-work "$vid" "$d/src.mp4" 2>&1 | grep -viE "token|secret" || true
+            [ -s "$d/src.mp4" ] || { echo "$name: no video on the volume"; continue; }
+            na=$(ffprobe -v error -select_streams a -show_entries stream=index -of csv=p=0 "$d/src.mp4" | wc -l)
+            if [ "$na" = 0 ] && [ -n "$wav" ]; then
+              modal volume get --force avatar-hybrid-work "$wav" "$d/src.wav" 2>&1 | grep -viE "token|secret" || true
+              ffmpeg -loglevel error -y -i "$d/src.mp4" -i "$d/src.wav" -map 0:v -map 1:a -c:v copy -c:a aac -shortest "$d/lesson.mp4"
+              echo "$name: audio muxed from the wav"
+            else
+              cp "$d/src.mp4" "$d/lesson.mp4"; echo "$name: audio from the mp4 ($na track)"
+            fi
+            dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$d/lesson.mp4")
+            echo "{\"stream_seconds\": $dur, \"stream_size\": \"clip\"}" > "$d/video.json"
+            ( cd "$S" && python syncjobs.py "$d" ) | sed "s|^|$name |"
+            adv=$(jq -r '.audio_advance_s // 0' avatar-hybrid/genfoot_sync.json)
+            if [ "$adv" != 0 ]; then  # extra row: the same clip with the audio advanced (LongCat's constant offset removed)
+              jq --argjson a "$adv" '.evals += [{"label": ("whole, audio advanced " + (($a*1000)|floor|tostring) + " ms"), "src": "live", "audio_a": $a}]' "$d/sync_jobs.json" > "$d/j.json" && mv "$d/j.json" "$d/sync_jobs.json"
+            fi
+            ( cd "$S" && python -I syncnet_eval.py "$SN" "$d/sync_jobs.json" "$d/sync.json" ) > "$d/sync.txt" || { echo "$name syncnet failed"; continue; }
+            sed "s|^|$name |" "$d/sync.txt" | tee -a "$GITHUB_STEP_SUMMARY"
+            cp "$d/sync.json" "out/sync_$name.json"; cp "$d/sync.txt" "out/sync_$name.txt"
+            cp "$d"/work/crop_*.jpg "out/" 2>/dev/null || true
+          done
+      - name: gate
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import json, glob
+          g = json.load(open("avatar-hybrid/genfoot_sync.json"))["gate"]
+          for f in sorted(glob.glob("out/sync_*.json")):
+              rows = json.load(open(f))
+              w = [r for r in rows if r.get("label", "").endswith("whole recording")][0]
+              ok = w["lse_c"] >= g["lse_c_min"] and abs(w["offset_frames"]) <= g["offset_max"]
+              print(f"GATE {f[9:-5]}: LSE-C {w['lse_c']} offset {w['offset_frames']:+d} LSE-D {w['lse_d']} (at 0: LSE-C {w['lse_c_at0']}) -> {'PASS' if ok else 'FAIL'}")
+              for r in rows:
+                  if "advanced" in r.get("label", ""):
+                      print(f"SHIFTED {f[9:-5]}: {r['label']}: LSE-C {r['lse_c']} offset {r['offset_frames']:+d} LSE-D {r['lse_d']} (at 0: LSE-C {r['lse_c_at0']})")
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: genfoot-sync, path: out, retention-days: 7, if-no-files-found: ignore }

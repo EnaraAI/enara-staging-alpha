@@ -1,0 +1,38 @@
+# probe 7 Dec 9:52 PM: checks that Actions starts new runs after the outage
+# Copies the generated pilot clips (talk + listen) from the Modal volume avatar-hybrid-work into a run artifact.
+# Read only: no app runs, no GPU. No secret is printed.
+name: Avatar genfoot fetch clips
+on:
+  push:
+    branches: ['claude/lms-avatar-gen-footage']
+    paths: ['.github/workflows/avatar-genfoot-fetch.yml']
+permissions:
+  contents: read
+jobs:
+  fetch:
+    if: github.repository == 'EnaraAI/enara-staging-alpha'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+    steps:
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q modal
+      - name: get clips
+        run: |
+          mkdir -p clips
+          # 8 Dec: inventory for the backup / move (names and sizes only)
+          modal volume list --json 2>/dev/null | python3 -c "import json,sys;[print('VOL',v.get('Name') or v.get('name')) for v in json.load(sys.stdin)]" || true
+          for v in avatar-hybrid-work mishkat-7b-ft mishkat-bundles; do
+            for d in / /mtft/ckpt /mtw /livebody /genfoot/full /ft /ft/r3 /avbody2; do
+              modal volume ls --json $v $d 2>/dev/null | python3 -c "import json,sys
+try:
+  rows=json.load(sys.stdin)
+except Exception: sys.exit()
+for r in rows: print('$v', r.get('Filename') or r.get('filename'), r.get('Type') or r.get('type'), r.get('Size') or r.get('size'))" || true
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: genfoot-speak, path: clips }
