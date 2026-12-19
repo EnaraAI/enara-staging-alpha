@@ -5,7 +5,8 @@ import {
 import { fetchMe, fetchMemoryProfile, saveMyUiLanguage, updateMemoryProfile } from '../services/apiService';
 
 // Interest picker for learners (owner go, 19 Dec 2026; docs/lms/INTEREST_PICKER.md).
-// A Reddit-style grid of icon cards: the learner picks 3 to 5 interests from the fixed list of learner memory phase 3
+// Calm style (owner, 19 Dec: the first cards looked too childish): plain chips with a thin grey line icon, one blue for the
+// chosen ones, like the Calm tutor chat. A grid of choices: the learner picks 3 to 5 interests from the fixed list of learner memory phase 3
 // (backend/src/models/LearnerMemory.ts INTERESTS; no free text, many learners are minors). Saved to the learner's own
 // profile (PUT /api/learning/students/me/profile), the same record a parent or a school admin edits, so the tutor's brief
 // ("Interests (for examples when it fits)") reads it whoever chose. Shown in the new-account product tour (ProductTour) and
@@ -26,23 +27,23 @@ const Football: React.FC<{ size?: number; className?: string }> = ({ size = 24, 
 );
 
 type Icon = React.FC<{ size?: number; className?: string }>;
-export const INTEREST_INFO: Record<string, { en: string; ar: string; icon: Icon; tone: string }> = {
-  animals: { en: 'Animals', ar: 'الحيوانات', icon: PawPrint, tone: 'bg-amber-100 text-amber-700' },
-  football: { en: 'Football', ar: 'كرة القدم', icon: Football, tone: 'bg-emerald-100 text-emerald-700' },
-  sports: { en: 'Sports', ar: 'الرياضة', icon: Dumbbell, tone: 'bg-orange-100 text-orange-700' },
-  music: { en: 'Music', ar: 'الموسيقى', icon: Music, tone: 'bg-pink-100 text-pink-700' },
-  art: { en: 'Art and drawing', ar: 'الرسم والفن', icon: Palette, tone: 'bg-fuchsia-100 text-fuchsia-700' },
-  cooking: { en: 'Cooking', ar: 'الطبخ', icon: ChefHat, tone: 'bg-red-100 text-red-700' },
-  games: { en: 'Games', ar: 'الألعاب', icon: Gamepad2, tone: 'bg-violet-100 text-violet-700' },
-  science: { en: 'Science', ar: 'العلوم', icon: FlaskConical, tone: 'bg-teal-100 text-teal-700' },
-  space: { en: 'Space', ar: 'الفضاء', icon: Rocket, tone: 'bg-indigo-100 text-indigo-700' },
-  cars: { en: 'Cars', ar: 'السيارات', icon: Car, tone: 'bg-slate-200 text-slate-700' },
-  travel: { en: 'Travel', ar: 'السفر', icon: Plane, tone: 'bg-sky-100 text-sky-700' },
-  reading: { en: 'Reading', ar: 'القراءة', icon: BookOpen, tone: 'bg-yellow-100 text-yellow-800' },
-  films: { en: 'Films', ar: 'الأفلام', icon: Clapperboard, tone: 'bg-rose-100 text-rose-700' },
-  nature: { en: 'Nature', ar: 'الطبيعة', icon: Trees, tone: 'bg-lime-100 text-lime-800' },
-  technology: { en: 'Technology', ar: 'التكنولوجيا', icon: Cpu, tone: 'bg-blue-100 text-blue-700' },
-  fashion: { en: 'Fashion', ar: 'الأزياء', icon: Shirt, tone: 'bg-purple-100 text-purple-700' },
+export const INTEREST_INFO: Record<string, { en: string; ar: string; icon: Icon }> = {
+  animals: { en: 'Animals', ar: 'الحيوانات', icon: PawPrint },
+  football: { en: 'Football', ar: 'كرة القدم', icon: Football },
+  sports: { en: 'Sports', ar: 'الرياضة', icon: Dumbbell },
+  music: { en: 'Music', ar: 'الموسيقى', icon: Music },
+  art: { en: 'Art and drawing', ar: 'الرسم والفن', icon: Palette },
+  cooking: { en: 'Cooking', ar: 'الطبخ', icon: ChefHat },
+  games: { en: 'Games', ar: 'الألعاب', icon: Gamepad2 },
+  science: { en: 'Science', ar: 'العلوم', icon: FlaskConical },
+  space: { en: 'Space', ar: 'الفضاء', icon: Rocket },
+  cars: { en: 'Cars', ar: 'السيارات', icon: Car },
+  travel: { en: 'Travel', ar: 'السفر', icon: Plane },
+  reading: { en: 'Reading', ar: 'القراءة', icon: BookOpen },
+  films: { en: 'Films', ar: 'الأفلام', icon: Clapperboard },
+  nature: { en: 'Nature', ar: 'الطبيعة', icon: Trees },
+  technology: { en: 'Technology', ar: 'التكنولوجيا', icon: Cpu },
+  fashion: { en: 'Fashion', ar: 'الأزياء', icon: Shirt },
 };
 export const interestLabel = (code: string, lang: PickerLang) => INTEREST_INFO[code]?.[lang] ?? code.replace(/_/g, ' ');
 
@@ -121,12 +122,12 @@ export function useLearnerLang(): [PickerLang, () => void] {
 
 export const LangButton: React.FC<{ lang: PickerLang; onToggle: () => void }> = ({ lang, onToggle }) => (
   <button type="button" onClick={onToggle} data-testid="interests-lang" lang={lang === 'en' ? 'ar' : 'en'} aria-label={PICKER_TEXT[lang].switchTo}
-    className="min-w-[40px] min-h-[32px] px-2.5 rounded-full border border-slate-300 text-sm font-semibold text-slate-700 hover:bg-slate-50">
+    className="min-w-[36px] h-8 px-2.5 rounded-full border border-slate-200 text-xs font-semibold text-slate-600 hover:bg-slate-50">
     {lang === 'en' ? 'ع' : 'EN'}
   </button>
 );
 
-// ---------- the grid of cards
+// ---------- the chips
 export const InterestGrid: React.FC<{ lang: PickerLang; options: string[]; chosen: string[]; onChange: (next: string[]) => void }> = ({ lang, options, chosen, onChange }) => {
   const full = chosen.length >= PICK_MAX;
   const toggle = (code: string) => {
@@ -134,20 +135,18 @@ export const InterestGrid: React.FC<{ lang: PickerLang; options: string[]; chose
     else if (!full) onChange([...chosen, code]);
   };
   return (
-    <div role="group" aria-label={PICKER_TEXT[lang].title} className="grid grid-cols-3 sm:grid-cols-4 gap-2" data-testid="interests-grid">
+    <div role="group" aria-label={PICKER_TEXT[lang].title} className="flex flex-wrap gap-2" data-testid="interests-grid">
       {options.map((code) => {
-        const info = INTEREST_INFO[code];
-        const Icon = info?.icon;
+        const Icon = INTEREST_INFO[code]?.icon;
         const on = chosen.includes(code);
         const blocked = full && !on;
         return (
           <button key={code} type="button" onClick={() => toggle(code)} aria-pressed={on} aria-disabled={blocked || undefined}
             data-testid="interest-option" data-code={code}
-            className={`relative flex flex-col items-center justify-center gap-1.5 rounded-xl border-2 px-1.5 py-2.5 min-h-[84px] text-center transition-colors motion-reduce:transition-none ${
-              on ? 'border-[#0056D2] bg-blue-50' : blocked ? 'border-slate-100 bg-white opacity-50' : 'border-slate-200 bg-white hover:border-slate-300'}`}>
-            {on && <span className="absolute top-1 end-1 w-5 h-5 rounded-full bg-[#0056D2] text-white flex items-center justify-center" aria-hidden="true"><Check size={13} strokeWidth={3} /></span>}
-            {Icon && <span className={`w-9 h-9 rounded-full flex items-center justify-center ${info.tone}`} aria-hidden="true"><Icon size={19} /></span>}
-            <span className="text-[13px] leading-tight font-semibold text-slate-800">{interestLabel(code, lang)}</span>
+            className={`inline-flex items-center gap-1.5 h-9 rounded-full border px-3 text-[13px] font-medium transition-colors motion-reduce:transition-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0056D2]/40 ${
+              on ? 'border-[#0056D2] bg-[#0056D2]/[0.06] text-[#0056D2]' : blocked ? 'border-slate-100 text-slate-300 cursor-not-allowed' : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'}`}>
+            {on ? <Check size={15} strokeWidth={2.25} aria-hidden="true" /> : Icon && <Icon size={15} className={blocked ? 'text-slate-300' : 'text-slate-400'} />}
+            <span>{interestLabel(code, lang)}</span>
           </button>
         );
       })}
@@ -159,7 +158,7 @@ export const InterestGrid: React.FC<{ lang: PickerLang; options: string[]; chose
 export const PickerHint: React.FC<{ lang: PickerLang; n: number }> = ({ lang, n }) => {
   const t = PICKER_TEXT[lang];
   return (
-    <p className="mt-2 text-xs text-slate-500" aria-live="polite" data-testid="interests-count">
+    <p className="mt-3 text-xs text-slate-400" aria-live="polite" data-testid="interests-count">
       {t.count(n)}{n < PICK_MIN ? ` · ${t.need(PICK_MIN - n)}` : n >= PICK_MAX ? ` · ${t.full}` : ''}
     </p>
   );
@@ -202,17 +201,17 @@ export const InterestsDialog: React.FC = () => {
     try { await saveMyInterests(chosen); setOpen(false); } catch { setError(true); } finally { setBusy(false); }
   };
   return (
-    <div className="fixed inset-0 z-[210] flex items-center justify-center p-3 bg-[#071530]/55">
+    <div className="fixed inset-0 z-[210] flex items-center justify-center p-3 bg-[#071530]/40">
       <div ref={cardRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="interests-title" dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang}
-        data-testid="interests-dialog" className="w-full max-w-[560px] max-h-[92vh] overflow-y-auto bg-white rounded-2xl shadow-2xl p-5 outline-none">
+        data-testid="interests-dialog" className="w-full max-w-[520px] max-h-[92vh] overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-xl p-5 outline-none">
         <div className="flex items-start justify-between gap-3">
-          <h2 id="interests-title" className="text-lg font-bold text-slate-900">{t.title}</h2>
+          <h2 id="interests-title" className="text-base font-semibold text-slate-900">{t.title}</h2>
           <div className="flex items-center gap-2">
             <LangButton lang={lang} onToggle={toggleLang} />
             <button type="button" onClick={() => setOpen(false)} aria-label={t.cancel} className="p-1 text-slate-400 hover:text-slate-700"><X size={18} /></button>
           </div>
         </div>
-        <p className="mt-1 mb-3 text-sm text-slate-600 leading-relaxed">{t.body}</p>
+        <p className="mt-1 mb-4 text-[13px] text-slate-500 leading-relaxed">{t.body}</p>
         <InterestGrid lang={lang} options={state.options} chosen={chosen} onChange={(next) => { setChosen(next); setError(false); }} />
         <PickerHint lang={lang} n={chosen.length} />
         {error && <p role="alert" className="mt-2 text-sm text-red-700">{t.error}</p>}

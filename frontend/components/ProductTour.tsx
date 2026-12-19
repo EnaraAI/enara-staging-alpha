@@ -190,9 +190,9 @@ export const ProductTour: React.FC = () => {
       try { await saveMyInterests(picked); setInterests({ ...interests, chosen: picked }); next(); } catch { setSaveError(true); } finally { setSaving(false); }
     };
     return (
-      <div className="fixed inset-0 z-[200] flex items-center justify-center p-3 bg-[#071530]/55" aria-live="polite">
+      <div className="fixed inset-0 z-[200] flex items-center justify-center p-3 bg-[#071530]/40" aria-live="polite">
         <div ref={cardRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="tour-title" dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang}
-          data-testid="tour-interests" className="w-full max-w-[560px] max-h-[94vh] overflow-y-auto bg-white rounded-2xl shadow-2xl p-5 outline-none">
+          data-testid="tour-interests" className="w-full max-w-[520px] max-h-[94vh] overflow-y-auto bg-white rounded-2xl border border-slate-200 shadow-xl p-5 outline-none">
           <div className="flex items-start justify-between gap-3">
             <div className="flex items-center gap-2">
               <EnaraMark className="w-6 h-6 text-[#071530]" />
@@ -203,8 +203,8 @@ export const ProductTour: React.FC = () => {
               <button onClick={finish} aria-label={t.closeTour} className="p-1 -m-1 text-slate-400 hover:text-slate-700"><X size={18} /></button>
             </div>
           </div>
-          <h2 id="tour-title" className="mt-3 text-lg font-bold text-slate-900">{t.title}</h2>
-          <p className="mt-1 mb-3 text-sm text-slate-600 leading-relaxed">{t.body}</p>
+          <h2 id="tour-title" className="mt-3 text-base font-semibold text-slate-900">{t.title}</h2>
+          <p className="mt-1 mb-4 text-[13px] text-slate-500 leading-relaxed">{t.body}</p>
           <InterestGrid lang={lang} options={interests.options} chosen={picked} onChange={(v) => { setPicked(v); setSaveError(false); }} />
           <PickerHint lang={lang} n={picked.length} />
           {saveError && <p role="alert" className="mt-2 text-sm text-red-700">{t.error}</p>}

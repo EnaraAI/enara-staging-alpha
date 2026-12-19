@@ -3,6 +3,7 @@
 Owner go: 19 Dec 2026 ("ابنيها"). lms-test only; test.enara.app is frozen until Mohamed reopens it.
 
 ## What it is
+- Look (owner, 19 Dec: the first icon cards looked too childish): calm chips like the Calm tutor chat: white, a thin grey line icon, one blue for chosen ones (a check replaces the icon), no coloured circles.
 - In the new-account product tour (`frontend/components/ProductTour.tsx`), right after Welcome, a learner sees a grid of icon cards (Reddit style) and picks **3 to 5** interests. "Save" stays off below 3; a 6th card cannot be added; "Not now" moves on without saving; "Skip tour" ends the tour as before.
 - Later, the learner changes them from the account menu, **My interests** (classic header and Spark shell), in a dialog with the same grid.
 - One language on screen at a time: the learner's screen language (`uiLanguage`), Arabic (fusha, right to left) or English, with a ع / EN button that saves the choice (the same setting as the Assignments page's button).
