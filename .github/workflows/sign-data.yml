@@ -1,4 +1,4 @@
-# sign-data: one-off data job for the sign-language track (research/sign-language/modal_data.py). Downloads the KArSL-100 raw
+# sign-data: one-off data job for the sign-language track (research/sign-language/modal_data.py). Downloads the KArSL-100
 # RGB frames (signs 0071-0170; raw videos with --karsl raw) and the Isharah public sample from public Google Drive folders into the Modal Volume "enara-sign-data"
 # (MODAL2 workspace) and turns each clip into hand and body position data with MediaPipe Holistic. CPU only, no GPU, no training.
 # Runs on a push to its own branch only. Secrets: MODAL2_TOKEN_ID / MODAL2_TOKEN_SECRET. Nothing secret is printed; only counts
