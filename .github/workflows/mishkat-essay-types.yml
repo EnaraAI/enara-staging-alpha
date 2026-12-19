@@ -114,7 +114,16 @@ jobs:
           for i in $(seq 1 120); do curl -sf 127.0.0.1:8080/health > /dev/null && break; sleep 5; done
           curl -sf 127.0.0.1:8080/health; tail -5 server.log | cut -c1-300
       - name: Mark this shard
-        run: python -I scripts/mishkat-essay-types/cpu_mark.py req/requests.jsonl model/tokenizer-fast ${{ matrix.shard }} 20 out-${{ matrix.shard }}.jsonl
+        run: |
+          python -I scripts/mishkat-essay-types/cpu_mark.py req/requests.jsonl model/tokenizer-fast ${{ matrix.shard }} 20 out-${{ matrix.shard }}.jsonl > mark.log 2>&1 || FAIL=1
+          python - <<'PY'
+          import re
+          enc = lambda s: s.replace('%', '%25').replace('\r', '').replace('\n', '%0A')
+          m = open('mark.log', errors='replace').read()[-3000:]; sv = open('server.log', errors='replace').read()
+          sv = '\n'.join(l for l in sv.splitlines() if re.search(r'error|lora|adapter|n_ctx|model|fail', l, re.I))[-2500:]
+          print('::notice title=shard ${{ matrix.shard }} log::' + enc(m)); print('::notice title=shard ${{ matrix.shard }} server::' + enc(sv))
+          PY
+          test -z "${FAIL:-}"
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: 'marks-${{ matrix.shard }}', path: 'out-${{ matrix.shard }}.jsonl', retention-days: 7 }
