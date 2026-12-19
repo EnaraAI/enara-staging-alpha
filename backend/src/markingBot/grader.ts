@@ -4,6 +4,8 @@
 // photos are read, a reading mistake must never cost the student a mark. A paper is flagged for the teacher's own look when the
 // scorer is unsure (confidence < 0.7 or a criterion it could not read), the essay is over 250 words (long essays go to the teacher,
 // as in the platform), or the answer may hold instructions to the marker.
+// Every paper gets its mark (owner, 19 Dec 2026: «لازم نصحح كله»); a flag is a note for the teacher, never a reason to hold the mark.
+// Cold start: the request path does not wait (the paper is queued, the teacher told once, and the queue waits for the scorer).
 import { gradeWithMishkat7b, waitForMishkat7b, warmMishkat7b, type Mishkat7bResult } from '../assessment/grading-engine/mishkat7b/client';
 import { rubricFor } from '../assessment/rubrics/templates';
 import { findInjection } from '../services/injectionCheck';
@@ -13,8 +15,8 @@ import { wordCount } from './papers';
 export const CONFIDENCE_FLAG = 0.7;
 export const LONG_ESSAY_WORDS = 250;
 export const TEACHER_CRITERIA = ['mechanics'];
-/** How long a paper waits for a cold scorer (it scales to zero and needs 2-3 minutes); the function has 60 s in all. */
-export const COLD_WAIT_MS = 35_000;
+/** How long the background queue waits for a cold scorer (it scales to zero and needs 2-3 minutes). */
+export const COLD_WAIT_MS = 180_000;
 
 export function botRubric(exam: Pick<ExamRec, 'kind' | 'lang'>) {
   const r = rubricFor('language', exam.kind, exam.lang);
@@ -48,6 +50,7 @@ export function toMark(exam: ExamRec, answer: string, reply: Extract<Mishkat7bRe
     criteria,
     flagged: flagReasons.size > 0,
     flagReasons: [...flagReasons],
+    held: false, // owner, 19 Dec 2026: every paper gets its mark ("لازم نصحح كله"); flags stay as a note
     words,
     engine: `mishkat7b@${reply.version}`,
   };
@@ -68,10 +71,11 @@ export function mishkatGrader(opts: MishkatGraderOptions = {}): Grader {
         answer,
       };
       let reply = await grade(req);
-      if (reply.status === 'unavailable' && reply.reason !== 'not_configured' && reply.reason !== 'bad_response') {
+      if (reply.status === 'unavailable' && reply.reason !== 'not_configured' && reply.reason !== 'bad_response' && (opts.coldWaitMs ?? COLD_WAIT_MS) > 0) {
         const ready = await waitReady({ totalMs: opts.coldWaitMs ?? COLD_WAIT_MS });
         if (ready.ready) reply = await grade(req);
       }
+      if (reply.status !== 'ok' && (opts.coldWaitMs ?? COLD_WAIT_MS) === 0) void warm().catch(() => false);
       return reply.status === 'ok' ? toMark(exam, answer, reply) : { status: 'unavailable', reason: reply.reason };
     },
   };

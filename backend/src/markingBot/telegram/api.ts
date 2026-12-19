@@ -8,6 +8,8 @@ export const TELEGRAM_API = 'https://api.telegram.org';
 export const TELEGRAM_MAX_DOWNLOAD = 20 * 1024 * 1024;
 const TIMEOUT_MS = 15_000;
 const MAX_TEXT = 4000;
+const MAX_429_RETRIES = 4;
+const MAX_429_WAIT_S = 30;
 
 export interface TelegramApi {
   sendMessage(chatId: string, text: string, buttons?: Button[][]): Promise<void>;
@@ -18,11 +20,18 @@ export interface TelegramApi {
 
 const keyboard = (buttons?: Button[][]) => (buttons?.length ? { inline_keyboard: buttons.map((r) => r.map((b) => ({ text: b.label, callback_data: b.id }))) } : undefined);
 
-export function telegramApi(token: string, fetchImpl: typeof fetch = fetch): TelegramApi {
+export function telegramApi(token: string, fetchImpl: typeof fetch = fetch, sleep: (ms: number) => Promise<void> = (ms) => new Promise((r) => setTimeout(r, ms))): TelegramApi {
   const call = async (method: string, body: unknown): Promise<unknown> => {
-    const res = await fetchImpl(`${TELEGRAM_API}/bot${token}/${method}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(TIMEOUT_MS),
-    });
+    let res: Response | null = null;
+    // Too many messages at once (Telegram allows about one a second per chat): wait as long as Telegram says, then send again.
+    for (let attempt = 0; ; attempt++) {
+      res = await fetchImpl(`${TELEGRAM_API}/bot${token}/${method}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
+      if (res.status !== 429 || attempt >= MAX_429_RETRIES) break;
+      const after = await res.json().then((b) => (b as { parameters?: { retry_after?: number } })?.parameters?.retry_after).catch(() => undefined);
+      await sleep(Math.min(MAX_429_WAIT_S, Math.max(1, Number(after) || 1)) * 1000);
+    }
     if (!res.ok) { logger.warn('marking_bot.telegram_call_failed', { method, status: res.status }); throw new Error(`telegram ${method} ${res.status}`); }
     return ((await res.json()) as { result?: unknown }).result;
   };
