@@ -13,8 +13,12 @@ import { shot } from '../lib/state';
 // sentence to the tutor. Nothing leaves the stack: the voice's audio is stood in for in the browser (the server has no voice here
 // and answers 503, which is checked too), and there is no picture-reading model. Settings and pictures are removed at the end.
 // (Number 91: 85 is week 1; 86-90 are taken.)
-const STUDENT = 'LT-S-A05'; // group 7A, School A
-const STUDENT_KEY = 'lt-s-a05';
+// The student: a School A learner the class's teacher sees in English 7A (other scenarios move some learners between classes), the
+// live-call learner first (scenario 85 clears its settings at the end). Chosen in the first test.
+const CANDIDATES = ['LT-S-A03', 'LT-S-A01', 'LT-S-A07', 'LT-S-A06', 'LT-S-A04', 'LT-S-A02'];
+let STUDENT = '';
+let STUDENT_KEY = '';
+let OTHER_KEY = ''; // a learner with no accessibility settings
 const CLASS = 'LT-C-ENG-7A'; // taught by teacher.a1; curriculum "English A1 (fake course)", first lesson "Greetings"
 const FIXTURE = path.join(E2E_DIR, '..', 'frontend', 'public', 'nafs-forms', 'zhpbzrhn', '04.png');
 const DESCRIPTION = 'A rectangle drawn on a grid, 6 squares long and 4 squares wide.';
@@ -38,7 +42,7 @@ let pictureId = '';
 test.describe.serial('91 · Accessibility week 2: ENARA voice, picture descriptions, voice commands, symbol board', () => {
   test.afterAll(async () => {
     const admin = await login('admin.a');
-    await enaraApi.put(`/api/accessibility/students/${STUDENT}`, admin, { settings: null }).catch(() => undefined);
+    if (STUDENT) await enaraApi.put(`/api/accessibility/students/${STUDENT}`, admin, { settings: null }).catch(() => undefined);
     const ctx = await pwRequest.newContext({ baseURL: ENARA, ignoreHTTPSErrors: true });
     for (const id of added) await ctx.delete(`/api/accessibility/pictures/${id}`, { headers: { Authorization: `Bearer ${admin}` } }).catch(() => undefined);
     await ctx.dispose();
@@ -47,6 +51,13 @@ test.describe.serial('91 · Accessibility week 2: ENARA voice, picture descripti
   test('the teacher turns on the new settings and describes a new lesson picture (flagged until described)', async ({ browser }) => {
     test.setTimeout(4 * 60_000);
     const teacher = await login('teacher.a1');
+    const roster = await enaraApi.get('/api/accessibility', teacher);
+    type Row = { id: string; classIds: string[]; effective: { source: string } };
+    const inClass = (id: string) => roster.students.some((s: Row) => s.id === id && s.classIds.includes(CLASS) && s.effective.source === 'none');
+    STUDENT = CANDIDATES.find(inClass) ?? '';
+    expect(STUDENT, `a learner of ${CLASS} with no settings, seen by teacher.a1: ${JSON.stringify(roster.students.map((s: Row) => [s.id, s.classIds]))}`).not.toBe('');
+    STUDENT_KEY = STUDENT.toLowerCase();
+    OTHER_KEY = (roster.students as Row[]).find((s) => s.id !== STUDENT && /^LT-S-A\d\d$/.test(s.id) && s.effective.source === 'none')?.id.toLowerCase() ?? '';
     const before = await enaraApi.get('/api/accessibility/pictures', teacher);
     const cls = before.classes.find((c: { id: string }) => c.id === CLASS);
     expect(cls, 'teacher.a1 sees class 7A in the pictures list').toBeTruthy();
@@ -121,7 +132,7 @@ test.describe.serial('91 · Accessibility week 2: ENARA voice, picture descripti
     const speech = await enaraApi.post('/api/me/accessibility/speech', await login(STUDENT_KEY), { text: 'Hello.', lang: 'en' }, [503]);
     expect(speech.error?.code).toBe('VOICE_UNAVAILABLE');
     // A student without the setting is refused.
-    await enaraApi.post('/api/me/accessibility/speech', await login('lt-s-a06'), { text: 'Hello.', lang: 'en' }, [403]);
+    if (OTHER_KEY) await enaraApi.post('/api/me/accessibility/speech', await login(OTHER_KEY), { text: 'Hello.', lang: 'en' }, [403]);
     expect(await enaraApi.get('/api/me/accessibility', await login(STUDENT_KEY))).toMatchObject({ settings: WEEK2 });
   });
 
@@ -159,7 +170,7 @@ test.describe.serial('91 · Accessibility week 2: ENARA voice, picture descripti
 
     await page.getByRole('button', { name: 'My learning', exact: true }).click();
     await page.getByRole('button', { name: /English/ }).first().click();
-    await page.getByRole('button', { name: /Greetings/ }).first().click();
+    await page.getByRole('button', { name: /Greetings/ }).filter({ visible: true }).first().click();
     await expect(page.getByRole('heading', { name: 'Greetings', exact: true })).toBeVisible({ timeout: 60_000 });
 
     // The picture: the description is its alt text, and is shown under it.
