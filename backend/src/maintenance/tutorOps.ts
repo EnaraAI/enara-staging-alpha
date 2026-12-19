@@ -7,7 +7,7 @@ export const tutorOpsRouter = Router();
 const router = tutorOpsRouter;
 
 /** The paths this router serves (stagingSeed.ts lets exactly these through to it). */
-export const TUTOR_OPS_PATHS = ['/method-bandit/settle', '/method-bandit/report', '/outcome-map/run', '/outcome-map/report', '/outcome-map/qmatrix', '/outcome-map/objectives', '/self-evolve/run', '/self-evolve/report', '/self-evolve/practice-sets', '/self-evolve/explain-cards'] as const;
+export const TUTOR_OPS_PATHS = ['/method-bandit/settle', '/method-bandit/report', '/outcome-map/run', '/outcome-map/report', '/outcome-map/qmatrix', '/outcome-map/objectives', '/self-evolve/run', '/self-evolve/report', '/self-evolve/practice-sets', '/self-evolve/explain-cards', '/prediction/report'] as const;
 
 // methodBandit (owner approved 18 Dec 2026, shadow only; docs/tutor/METHOD_BANDIT_PLAN.md steps 2-3). settle: fill rewards on one school's
 // open shadow rows from stored turn markers (writes only the bandit's own collections; no AI, $0). report: shadow stats for one school or
@@ -82,6 +82,23 @@ router.post('/outcome-map/qmatrix', async (req, res, next) => {
     if (b.institutionId !== undefined && (typeof b.institutionId !== 'string' || !OM_ID.test(b.institutionId))) { res.status(400).json({ error: 'institutionId: letters, digits and _.:@- only' }); return; }
     const { runQmatrix } = await import('../services/outcomeMap/qmatrix');
     res.json(await runQmatrix({ institutionId: b.institutionId as string | undefined, minAnswers: typeof b.minAnswers === 'number' ? b.minAnswers : undefined, dryRun: typeof b.dryRun === 'boolean' ? b.dryRun : true }));
+  } catch (e) { next(e); }
+});
+// prediction (owner approved 18 Dec 2026; docs/tutor/PREDICTION_PLAN.md §5): calibration of the frozen predictions against released
+// results, for one school or all: MAE, bias, 80%-range coverage per assessment and per skill, the last-3-scores and running-accuracy
+// baselines (?modelVersion= picks one model's rows). Reads
+// only; counts and rates, no learner ids. 409 while the switch is off.
+router.get('/prediction/report', async (req, res, next) => {
+  try {
+    const { predictionOn, calibrationReport } = await import('../services/prediction/predictionService');
+    if (!predictionOn()) { res.status(409).json({ error: 'prediction is switched off', code: 'PREDICTION_OFF' }); return; }
+    const q = req.query.institutionId;
+    const institutionId = typeof q === 'string' && /^[A-Za-z0-9_.:@-]{1,128}$/.test(q) ? q : undefined;
+    if (typeof q === 'string' && !institutionId) { res.status(400).json({ error: 'institutionId: letters, digits and _.:@- only' }); return; }
+    const mv = req.query.modelVersion;
+    const modelVersion = typeof mv === 'string' && /^[A-Za-z0-9_.-]{1,40}$/.test(mv) ? mv : undefined;
+    if (typeof mv === 'string' && !modelVersion) { res.status(400).json({ error: 'modelVersion: letters, digits and _.- only' }); return; }
+    res.json(await calibrationReport({ institutionId, modelVersion }));
   } catch (e) { next(e); }
 });
 // Self-evolving ENARA (owner go, 18 Dec 2026; docs/tutor/SELF_EVOLVING_PLAN.md): run the capture jobs now (the same jobs the daily cron

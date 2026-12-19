@@ -18,7 +18,7 @@ The diagram's source is [algorithms-diagram.svg](algorithms-diagram.svg).
 5. **Reward** from the learner's next graded answers, now and at the next spaced review.
 6. **Update** the method's counts for this learner and their cluster; back to step 3 next time.
 
-**Prediction (planned):** knowledge tracing (KT) per skill and outcome gives each learner a predicted
+**Prediction (switch `prediction`, built on lms-test, option (a) with the Eedi blend):** knowledge tracing (KT) per skill and outcome gives each learner a predicted
 score with a range for the next assessment. It drives an **early warning** to the teacher (who is
 heading below their target, and on which outcomes), and its expected chance of a right answer is the
 bandit's **p_hat**.
@@ -38,11 +38,12 @@ the bandit and more evidence for KT.
 - reward: g = y - p_hat;  r = 0.6 * (1 + g_now)/2 + 0.4 * (1 + g_later)/2
 - update: S += r, F += 1 - r (learner and cluster)
 
-**Prediction** (plan):
+**Prediction** (`services/prediction/predictMath.ts`):
 - skill level at date t: p_s(t) = l0 + (p_s - l0) * 2^(-(t - last)/H), range from
   Beta(p * m_s, (1 - p) * m_s), m_s = 2 + min(evidence, 20)
 - outcome level: M_O = sum of w_Os * p_s(t) over the outcome's skills
-- item: q_i = G_i + (1 - G_i) * sigmoid(beta * theta_i + alpha - b_i), theta_i = logit of the item's skill level
+- item (the Eedi blend, `EEDI_SIM_REPORT.md`): logit(q_i) = -0.72 + 0.44 logit(P_KT) + 0.93 logit(question right rate in
+  the school) + 0.71 logit(learner's running right rate), P_KT = P(L)(1 - S) + (1 - P(L)) G; no skill = no KT term
 - next assessment: expected score = sum of pts_i * q_i; 80% range = 10th-90th percentile of 2,000 simulated sittings
 
 ## What is live and what is planned
@@ -51,17 +52,18 @@ the bandit and more evidence for KT.
 |---|---|
 | `panelContext` (panel gets course and lesson) | Live on lms-test |
 | `methodBandit` shadow (logs only, students see no change) | In review, PR #399 |
-| Score and outcome prediction, early warning | Planned, not built |
+| Score and outcome prediction, early warning (read-only teacher view, calibration log); score from boosted trees `pred-gbdt-v1` (trained offline on Eedi), the Eedi blend as fallback | Built behind `prediction` (lms-test), draft PR #403 |
 | `outcomeMap` (objectives to NAFS outcomes, Q-matrix flags; maintenance routes only) | Live on lms-test (switch on) |
 | Knowledge tracing | Live on lms-test: used in teaching in every school since 18 Dec 2026 (owner); was LT-SCHOOL-A and SA-RIYADH-DEMO only |
 | Method picker vs rules page (ENARA admins: Learning data, "Method picker vs rules") | Built; shown while `methodBandit` is on (read-only, `GET /api/method-compare/report`) |
 
-Any live share of the bandit, and every prediction step, waits for Mohamed's go.
+Any live share of the bandit waits for Mohamed's go. Prediction steps built so far are listed at the end of PREDICTION_PLAN.md; the rest waits for his go.
 
 ## Detailed docs
 
 - [PREDICTION_PLAN.md](PREDICTION_PLAN.md): level per skill and outcome, next-assessment score and
-  range, early warning, 90/90 tracking, mapping gaps.
+  range, early warning, 90/90 tracking, mapping gaps; what is built is at its end. Routes: teacher
+  `GET /api/learning/classes/:classId/predictions`, maintenance `GET /prediction/report` (409 while the switch is off).
 - [METHOD_BANDIT_PLAN.md](METHOD_BANDIT_PLAN.md): the method picker, its formulas, shadow logging and
   offline report. The tuned values above are in the PR #399 version of this doc.
 - [PANEL_LESSON_PLAN.md](PANEL_LESSON_PLAN.md): giving the floating panel the course and lesson.

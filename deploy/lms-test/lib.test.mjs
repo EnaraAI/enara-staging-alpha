@@ -50,7 +50,10 @@ test('ENARA_ENGINE_V2 may be a longer comma list of switch names, but nothing el
   assert.throws(() => manifestFlags(m('a, b')), /short plain string/);
   assert.throws(() => manifestFlags(m('a:b')), /short plain string/);
   assert.ok(manifestFlags(m('x'.repeat(401))).ENARA_ENGINE_V2.length === 401); // raised to 1000 (21 Nov: the tutor switch list passed 400)
-  assert.throws(() => manifestFlags(m('x'.repeat(1001))), /short plain string/);
+  assert.ok(manifestFlags(m('x'.repeat(1001))).ENARA_ENGINE_V2.length === 1001); // raised to 1500 (18 Dec: the list reached 81 names)
+  assert.throws(() => manifestFlags(m('x'.repeat(1501))), /short plain string/);
+  assert.ok(manifestFlags(m(Array.from({ length: 120 }, (_, i) => `n${i}`).join(','))).ENARA_ENGINE_V2.split(',').length === 120);
+  assert.throws(() => manifestFlags(m(Array.from({ length: 121 }, (_, i) => `n${i}`).join(','))), /short plain string/);
   assert.throws(() => manifestFlags({ ...m('a'), features: [{ name: 'y', flags: { LMS_X_ENABLED: 'a'.repeat(201) } }] }), /short plain string/);
 });
 
@@ -73,7 +76,7 @@ test('the flags manifest accepts exactly ENARA_ENGINE_V2 (tutor engine, comma li
   // Owner "go" for LIT_REVIEW_GAP_PLAN (20 Nov): switchMove,spellingPattern,l1Lexical,childShort,reviewFirst,childRule,adaptiveSpacing,mixedReview,realChat,kidsAudioVisual,avatarSpeaking,kidsSpeaking,modelFallback,gradeAllSubjects,ragRewrite,ragReuse,groundedRefusal,topicMemory,methodFromEvidence,repairOnce,injectionCheck on after its PR passed E2E.
   // Brought up to date with the manifest (30 Nov 2026): modelFallback off (owner, 23 Nov, ae8910d02); assess*, mishkatSplit,
   // anamNoRecording and live* switched on by their own PRs after E2E.
-  assert.equal(real, 'wrongAnswer,closing,selfCheck,clarity,hints,strandLog,levelExplicit,esl5,planner2,workOn,sessionMemory,learnerProfile,whatWorks,moodleQuiz,workOnTrusted,oneTaskMethod,spacedReview,ruleOnWrong,switchMove,spellingPattern,l1Lexical,childShort,reviewFirst,childRule,adaptiveSpacing,mixedReview,realChat,kidsAudioVisual,avatarSpeaking,kidsSpeaking,gradeAllSubjects,ragRewrite,ragReuse,groundedRefusal,topicMemory,methodFromEvidence,repairOnce,injectionCheck,assessTypesV1,assessGrading,assessSubjects,assessMedia,assessGen,dsGradeFirst,dsAnswerCheck,dsExamples,dsReplyChecks,dsTuning,dsFast,liveParallelGrade,mishkatSplit,mishkat7b,anamNoRecording,liveMute,liveCaptions,liveTimeUsed,liveExpressive,teach2,kidsPack,loadCaps,avatarSentences,avatarTeach,arabicRegister,avatarLiveTutor,avatarGestures,smartScreen,fushaTashkeel,mainWake,ourVoice,ourListen,ourListenEn,ourListenLangDetect,avatarSources,lessonScope,liveJoinSpeech,tutorReactions,panelContext,methodBandit,outcomeMap,selfEvolve');
+  assert.equal(real, 'wrongAnswer,closing,selfCheck,clarity,hints,strandLog,levelExplicit,esl5,planner2,workOn,sessionMemory,learnerProfile,whatWorks,moodleQuiz,workOnTrusted,oneTaskMethod,spacedReview,ruleOnWrong,switchMove,spellingPattern,l1Lexical,childShort,reviewFirst,childRule,adaptiveSpacing,mixedReview,realChat,kidsAudioVisual,avatarSpeaking,kidsSpeaking,gradeAllSubjects,ragRewrite,ragReuse,groundedRefusal,topicMemory,methodFromEvidence,repairOnce,injectionCheck,assessTypesV1,assessGrading,assessSubjects,assessMedia,assessGen,dsGradeFirst,dsAnswerCheck,dsExamples,dsReplyChecks,dsTuning,dsFast,liveParallelGrade,mishkatSplit,mishkat7b,anamNoRecording,liveMute,liveCaptions,liveTimeUsed,liveExpressive,teach2,kidsPack,loadCaps,avatarSentences,avatarTeach,arabicRegister,avatarLiveTutor,avatarGestures,smartScreen,fushaTashkeel,mainWake,ourVoice,ourListen,ourListenEn,ourListenLangDetect,avatarSources,lessonScope,liveJoinSpeech,tutorReactions,panelContext,methodBandit,outcomeMap,selfEvolve,prediction');
   // Owner (5 Dec 2026): the teaching systems are installed in full on the tutor chat and the live avatar: teach2, kidsPack, loadCaps,
   // avatarSentences, avatarTeach and arabicRegister on. graderV2 (not validated) and "all" stay off.
   for (const off of ['all', 'graderV2']) assert.ok(!real.split(',').includes(off), off);

@@ -103,7 +103,7 @@ const KT_VALUES = {
 const FORBIDDEN_IN_NAME = /(KEY|KEK|SECRET|TOKEN|PASSWORD|URI|URL|DSN|CREDENTIAL|PRIVATE|MOCK)/;
 const FLAG_VALUE = /^[A-Za-z0-9_,.:-]{0,200}$/;
 // ENARA_ENGINE_V2 is a comma list of switch names only (no other characters); it may be longer than other flags.
-const ENGINE_FLAG_VALUE = /^[A-Za-z0-9]+(,[A-Za-z0-9]+){0,79}$/; // up to 80 names; the whole value is also capped at 1000 characters
+const ENGINE_FLAG_VALUE = /^[A-Za-z0-9]+(,[A-Za-z0-9]+){0,119}$/; // up to 120 names; the whole value is also capped at 1500 characters (18 Dec 2026: the list reached 81 names)
 // Saudi pack (docs/saudi/SAUDI_PACK.md): LMS_SA_<FEATURE>_SCHOOLS lists the school ids the feature is on for (per school, like
 // KT_ENGINE_ON_SCHOOLS); exactly a list of school ids, nothing else.
 const SA_SCHOOLS_FLAG = /^LMS_SA_[A-Z]{2,20}_SCHOOLS$/;
@@ -112,7 +112,7 @@ const SCHOOL_LIST_FLAGS = ['LMS_EXAM_INTEGRITY_SCHOOLS'];
 // AI_UNPAUSED_SCHOOLS (Saudi pack PR 9): school ids for which AI runs while the site is paused, each with an optional daily cap in USD
 // (`SA-RIYADH-DEMO:5`, at most 999.99); backend/src/services/aiBudget.ts unpausedSchool. Nothing else.
 const UNPAUSED_VALUE = /^[A-Za-z0-9_-]{1,64}(:\d{1,3}(\.\d{1,2})?)?(,[A-Za-z0-9_-]{1,64}(:\d{1,3}(\.\d{1,2})?)?){0,19}$/;
-const flagValueOk = (key, value) => (key === 'AVATAR_GATEWAY_USD_PER_HOUR' || key === 'ENARA_VOICE_USD_PER_HOUR' ? USD_PER_HOUR_VALUE.test(value) && Number(value) > 0 : key === 'ENARA_LISTEN_URL' ? ENARA_LISTEN_URL_VALUE.test(value) : key === 'MISHKAT7B_ENDPOINT' ? MISHKAT7B_ENDPOINT_VALUE.test(value) : key === 'MISHKAT_EMBED_ENDPOINT' ? MISHKAT_EMBED_ENDPOINT_VALUE.test(value) : key === 'ENARA_VOICE_URL' ? ENARA_VOICE_URL_VALUE.test(value) : key === 'AVATAR_FACTORY_URL' ? AVATAR_FACTORY_URL_VALUE.test(value) : key === 'AVATAR_GATEWAY_URL' ? AVATAR_GATEWAY_URL_VALUE.test(value) : key === 'MONGO_MAX_POOL_SIZE' ? POOL_SIZE_VALUE.test(value) : key === 'AI_UNPAUSED_SCHOOLS' ? UNPAUSED_VALUE.test(value) : key === 'ENARA_ENGINE_V2' ? value.length <= 1000 && ENGINE_FLAG_VALUE.test(value) : key in TUTOR_LLM_VALUES ? TUTOR_LLM_VALUES[key].test(value) : key in KT_VALUES ? KT_VALUES[key].test(value) : SA_SCHOOLS_FLAG.test(key) || SCHOOL_LIST_FLAGS.includes(key) ? KT_VALUES.KT_ENGINE_ON_SCHOOLS.test(value) : FLAG_VALUE.test(value));
+const flagValueOk = (key, value) => (key === 'AVATAR_GATEWAY_USD_PER_HOUR' || key === 'ENARA_VOICE_USD_PER_HOUR' ? USD_PER_HOUR_VALUE.test(value) && Number(value) > 0 : key === 'ENARA_LISTEN_URL' ? ENARA_LISTEN_URL_VALUE.test(value) : key === 'MISHKAT7B_ENDPOINT' ? MISHKAT7B_ENDPOINT_VALUE.test(value) : key === 'MISHKAT_EMBED_ENDPOINT' ? MISHKAT_EMBED_ENDPOINT_VALUE.test(value) : key === 'ENARA_VOICE_URL' ? ENARA_VOICE_URL_VALUE.test(value) : key === 'AVATAR_FACTORY_URL' ? AVATAR_FACTORY_URL_VALUE.test(value) : key === 'AVATAR_GATEWAY_URL' ? AVATAR_GATEWAY_URL_VALUE.test(value) : key === 'MONGO_MAX_POOL_SIZE' ? POOL_SIZE_VALUE.test(value) : key === 'AI_UNPAUSED_SCHOOLS' ? UNPAUSED_VALUE.test(value) : key === 'ENARA_ENGINE_V2' ? value.length <= 1500 && ENGINE_FLAG_VALUE.test(value) : key in TUTOR_LLM_VALUES ? TUTOR_LLM_VALUES[key].test(value) : key in KT_VALUES ? KT_VALUES[key].test(value) : SA_SCHOOLS_FLAG.test(key) || SCHOOL_LIST_FLAGS.includes(key) ? KT_VALUES.KT_ENGINE_ON_SCHOOLS.test(value) : FLAG_VALUE.test(value));
 
 /**
  * Reads deploy/lms-test.flags.json: every feature's flags, merged. Refuses a

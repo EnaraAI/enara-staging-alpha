@@ -28,6 +28,7 @@ import { ParentEmailSend } from '../models/ParentEmailSend';
 import { ParentInvite } from '../models/ParentInvite';
 import { PedagogicalDecision } from '../models/PedagogicalDecision';
 import { MethodBanditLog, MethodBanditStat } from '../models/MethodBandit';
+import { erasePredictionRows } from '../models/PredictionCalibration';
 import { ExplainEvent, ExplainOffer, MishkatLabel } from '../models/SelfEvolve';
 import { HybridAnchorSet, HybridShadowResult } from '../models/HybridShadowResult';
 import { ReminderLog } from '../models/ReminderLog';
@@ -277,6 +278,9 @@ export async function permanentlyDeleteStudent(s: StudentDoc, actor: Actor): Pro
   // Parents school app (b3): the school's receipt files for this child, deleted with the files below.
   const receiptKeys = (await SchoolInstalment.find({ studentId: sid, receiptKey: { $exists: true } }).select('receiptKey').lean()).map((r) => r.receiptKey!).filter(Boolean);
   for (const [name, model] of DELETE_BY_STUDENT_ID) removed[name] = (await model.deleteMany({ studentId: sid })).deletedCount;
+  // prediction: the learner's frozen predictions (append-only, so deleted through their own raw writer); counted only when there are any.
+  const predictionRows = await erasePredictionRows(sid);
+  if (predictionRows) removed.prediction_calibration = predictionRows;
   // Saudi pack: the learner leaves group plans and import records (the rows keep no name).
   removed.sa_plan_memberships = (await SaPlan.updateMany({ studentIds: sid }, { $pull: { studentIds: sid } })).modifiedCount;
   removed.sa_import_rows = (await SaImport.updateMany({ 'rows.studentId': sid }, { $pull: { rows: { studentId: sid } } })).modifiedCount;

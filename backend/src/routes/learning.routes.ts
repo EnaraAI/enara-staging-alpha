@@ -25,6 +25,7 @@ import {
 } from '../controllers/learningInterventions.controller';
 import { getTtuAnalytics, listStrategies } from '../controllers/learningPedagogy.controller';
 import { getClassInsights, getPathway, getRecommendations, getRetention, listClasses } from '../controllers/learningInsights.controller';
+import { getClassPredictions } from '../controllers/prediction.controller';
 import {
   approveObjective,
   createObjective,
@@ -146,6 +147,8 @@ router.get('/students/:studentId/retention', anyRole, requireFeature('learning_i
 const insights = [requireRole('teacher', 'admin', 'enara-admin'), requireFeature('learning_intelligence_enabled'), requireFeature('teacher_learning_insights_enabled')];
 router.get('/classes', ...insights, listClasses);
 router.get('/classes/:classId/insights', ...insights, getClassInsights);
+// Prediction (ENARA_ENGINE_V2 prediction; 409 when off): per learner skill/outcome levels and the next assessment's score and range.
+router.get('/classes/:classId/predictions', ...insights, getClassPredictions);
 
 router.get('/curricula/:id/processing', ...staff, getCurriculumProcessing);
 router.post('/curricula/:id/process', ...staff, processCurriculum);
