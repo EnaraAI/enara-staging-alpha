@@ -78,7 +78,8 @@ test.describe.serial('91 · learner interest picker', () => {
     await expect(save).toBeEnabled();
     await expect(pick('space')).toHaveAttribute('aria-pressed', 'true');
     // A 6th cannot be added; tapping a chosen one removes it.
-    await pick('music').click();
+    await expect(pick('music')).toHaveAttribute('aria-disabled', 'true');
+    await pick('music').click({ force: true }); // a tap on a greyed card adds nothing
     await expect(pick('music')).toHaveAttribute('aria-pressed', 'false');
     await expect(card.getByTestId('interests-count')).toContainText('اخترت ٥ من ٥');
     await shot(page, '91-interests-tour-ar');
