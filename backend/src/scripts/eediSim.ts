@@ -47,6 +47,15 @@
 // models are kept and stay in every table. The improved live-feature trees replace the export only if they beat the old ones on
 // test students.
 //
+// Cold start (report section "Improvements", cold-start rows; eediClass.ts): class features from the OTHER students of the
+// question's class (GroupId), only their answers strictly before the prediction time (DateAnswered; the student left out, checked
+// by brute force on sampled answers): class accuracy overall / per top-level topic / per skill with counts, the classmates' mean
+// overall rating (a separate rating pass over all students) and how many answered, and the student's accuracy shrunk toward the
+// class's ((right + k class rate) / (n + k), k by a small grid on training students). Added to the improved trees, the improved
+// live-feature trees and the direct test-score models as new "cold-start" models (the others stay); the cold-start live-feature
+// trees take the export only if they beat the current choice on held-out training students. Report rows by the student's earlier
+// answers (0-19, 20-99, 100+) and for first quiz attempts.
+//
 // Skills: each question's deepest subject in Eedi's tree (level 3 = leaf in the public files) or --skill-level 2. Top-level
 // topic: the question's level-1 subject. Eedi has no prerequisite links, so T and L0 are not prerequisite-scaled.
 //
@@ -57,6 +66,7 @@
 //          training students)] [--quiz-rows 300000 (part-B quiz attempts)]
 //          [--tune-rows 400000 (part-A rows for the settings search)] [--tune-seconds 45 (cap per searched setting)]
 //          [--gb2-rounds 300] [--gb2-seconds 360 (time cap of the improved trees' fit; the live-feature ones get half)]
+//          [--gb3-seconds 180 (time cap of the cold-start correction trees; the cold-start live-feature ones get half)]
 //          [--assist-metrics <assist_sim_metrics.json from assistSim.ts; its section is added to the report if the file exists>]
 //        or: npx tsx src/scripts/eediSim.ts --report-only <eedi_sim_metrics.json> [--out <folder>] (re-writes the report)
 // Files used (found anywhere under --data): train_task_1_2.csv, answer_metadata_task_1_2.csv,
@@ -70,13 +80,14 @@ import { applyEvidence, guessEffective, masteryNow, type SkillState } from '../s
 import { guessFor, resolveParams, KT_BOUNDS, KT_PARAM_VERSION, type KtParams } from '../services/kt/params';
 import { ktTuning, ruleFor } from '../services/kt/config';
 import { ITEM_FORMAT_SEED } from '../data/kt/itemFormats';
-import { fitGbdt, gbdtProb, gbdtRaw, rng32, scoreStats, type Gbdt } from './eediGbdt';
+import { fitGbdt, gbdtProb, gbdtRaw, rng32, scoreStats, stackGbdt, type Gbdt } from './eediGbdt';
 import { DECAY, RATING_K, decayFactor, directPredict, easinessOf, fitDirect, fitEasiness, kOf, ownEasinessSums, tuneGbdt, type Easiness, type TuneConfig } from './eediBoost';
+import { ClassIndex, OwnTally, checkClassIndex, classFeat, fitShrinkK, shrunk, type ClassCount, type ClassEvents, type ClassFeat } from './eediClass';
 import { AssessStore, GH, GH_POINTS, HIST_EDGES, RangeRec, clip100, distSummary, fitSigmaTable, histLabel, residualQuantiles, sampleForFit, shiftDist, sigmaOf, storedMedian, type SigmaTable } from './eediRange';
 
 // ------------------------------------------------------------------------------------------------ options
 
-interface Opts { data: string; out: string; seed: number; testShare: number; maxTest: number; skillLevel: 'leaf' | '3' | '2'; fitCap: number; blendRows: number; gbdtRows: number; gbdtRounds: number; quizShare: number; quizRows: number; tuneRows: number; tuneSeconds: number; gb2Rounds: number; gb2Seconds: number; assistMetrics: string | null }
+interface Opts { data: string; out: string; seed: number; testShare: number; maxTest: number; skillLevel: 'leaf' | '3' | '2'; fitCap: number; blendRows: number; gbdtRows: number; gbdtRounds: number; quizShare: number; quizRows: number; tuneRows: number; tuneSeconds: number; gb2Rounds: number; gb2Seconds: number; gb3Seconds: number; assistMetrics: string | null }
 
 function parseArgs(argv: string[]): Opts {
   const get = (k: string, d?: string) => { const i = argv.indexOf(`--${k}`); return i >= 0 && argv[i + 1] ? argv[i + 1] : d; };
@@ -101,6 +112,7 @@ function parseArgs(argv: string[]): Opts {
     tuneSeconds: Number(get('tune-seconds', '45')),
     gb2Rounds: Number(get('gb2-rounds', '300')),
     gb2Seconds: Number(get('gb2-seconds', '360')),
+    gb3Seconds: Number(get('gb3-seconds', '180')),
     assistMetrics: get('assist-metrics') ? path.resolve(get('assist-metrics')!) : null,
   };
 }
@@ -633,6 +645,45 @@ const EXT_HOW: Record<number, string> = {
 };
 const LIVE2_HOW = (i: number) => (i < NF ? LIVE_FEAT_HOW[i] : EXT_HOW[i]);
 const live2MaxTrees = (info: { improved: { liveBoostedTrees: { maxRounds: number } } }) => info.improved.liveBoostedTrees.maxRounds;
+/**
+ * Cold-start features (eediClass.ts; report section "Improvements", "Cold start"), appended after the improvement features: from
+ * the answers of OTHER students in the question's class (Eedi GroupId) strictly before the prediction time (the student left out):
+ * the class's smoothed accuracy overall, in the question's top-level topic and on its skill, with the count behind each, the
+ * classmates' mean ability rating and how many classmates answered; and the student's own accuracy (overall, and in the topic)
+ * shrunk toward the class's, (right + k class rate) / (n + k), k fitted on training students. A student with few answers then
+ * leans on the class.
+ */
+const CLASS_NAMES = [
+  'class accuracy (classmates, earlier)', 'class answers (classmates, earlier)', 'class topic accuracy (classmates)', 'class topic answers (classmates)',
+  'class skill accuracy (classmates)', 'class skill answers (classmates)', 'class mean ability rating (classmates)', 'classmates seen',
+  'student accuracy shrunk to class', 'student topic accuracy shrunk to class topic',
+] as const;
+const NC = CLASS_NAMES.length;
+/** Row width of the feature buffers: old 29, improvement 15, cold-start 10 (each model reads its own first columns). */
+const NW = NX + NC;
+const ALL3_NAMES = [...ALL_FEAT_NAMES, ...CLASS_NAMES] as const;
+/** Cold-start live-feature model: the improved live features plus every class feature (ENARA can compute class averages live). */
+const LIVE3_FEATS = [...LIVE2_FEATS, ...Array.from({ length: NC }, (_, k) => NX + k)];
+const NLF3 = LIVE3_FEATS.length;
+const toLive3 = (x: Float32Array, o: number, out: Float32Array, oo = 0) => { for (let i = 0; i < NLF3; i += 1) out[oo + i] = x[o + LIVE3_FEATS[i]]; return out; };
+const CLASS_HOW: Record<number, string> = {
+  [NX + 0]: 'logit((R + 5 g0) / (N + 5)): R right out of N answers given by the OTHER students of the question\'s class strictly before now (the student\'s own answers removed). ENARA can keep these class totals live (class = the teaching group the assignment was set to).',
+  [NX + 1]: 'ln(1 + N), N as above.',
+  [NX + 2]: 'same as the class accuracy, counting only classmates\' answers in the question\'s top-level topic.',
+  [NX + 3]: 'ln(1 + classmates\' earlier answers in the topic).',
+  [NX + 4]: 'same as the class accuracy, counting only classmates\' answers on the question\'s skill.',
+  [NX + 5]: 'ln(1 + classmates\' earlier answers on the skill).',
+  [NX + 6]: 'mean over the classmates who answered before now of their latest overall rating theta: a separate rating per student, theta += K(n) (y - sigmoid(c + b_q + theta)) after each answer, K(n) = max(0.05, 0.6 / (1 + n / 20)), b_q the question easiness, c = logit(g0); 0 if no classmate yet.',
+  [NX + 7]: 'ln(1 + number of classmates who answered before now).',
+  [NX + 8]: 'logit((r + k p) / (n + k)): r right out of n of the student\'s own earlier answers (all classes), p the class accuracy above as a share, k fitted on training students (kShrink in this file).',
+  [NX + 9]: 'logit((r + k p) / (n + k)) over the student\'s earlier answers in the question\'s top-level topic toward the class topic accuracy, k = kShrinkTopic in this file.',
+};
+const LIVE3_HOW = (i: number) => (i < NX ? LIVE2_HOW(i) : CLASS_HOW[i]);
+/** Test-level cold-start features for the cold-start direct test-score models (appended after ASSESS_FEAT_NAMES). */
+const ASSESS3_EXTRA = [
+  'cold-start trees: mean P(correct)', 'cold-start trees: median score', 'cold-start trees: score spread', 'class accuracy (test class)', 'class answers (test class)',
+  'class accuracy (main topic)', 'class mean ability rating', 'classmates seen', 'student accuracy shrunk to class', 'mean class skill accuracy over test questions',
+] as const;
 const DF_FAST = decayFactor(DECAY.fastAnswers); const DF_SLOW = decayFactor(DECAY.slowAnswers); const DF_TOPIC = decayFactor(DECAY.topicAnswers); const DF_RES = decayFactor(DECAY.residualAnswers);
 
 /** Assessment-level features for the direct test-score models (quizzes and built tests); scores in points 0-100. */
@@ -647,6 +698,8 @@ const ASSESS_FEAT_NAMES = [
   'earlier attempts at this quiz', 'last score on this quiz',
 ] as const;
 const NAS = ASSESS_FEAT_NAMES.length;
+const NAS3 = NAS + ASSESS3_EXTRA.length;
+const ASSESS3_NAMES = [...ASSESS_FEAT_NAMES, ...ASSESS3_EXTRA] as const;
 
 const QUIZ_FEAT_NAMES = [
   'boosted trees: mean P(correct)', 'boosted trees: median score', 'boosted trees: score spread', 'rich logistic: mean P(correct)',
@@ -663,6 +716,8 @@ interface FeatCtx {
   g0: number;
   /** Ability-adjusted question easiness (eediBoost.ts), fitted on training students. */
   ez: Easiness;
+  /** Cold start (eediClass.ts): class index over every student's answers, and the shrink weights (fitted on training students). */
+  cls: { ix: ClassIndex; k: number; kTopic: number } | null;
 }
 type Own = { q: Map<number, [number, number]>; quiz: Map<number, [number, number]>; ez?: Map<number, [number, number]> };
 interface Acc { r: number; n: number; last: number }
@@ -686,7 +741,21 @@ class FeatState {
   dF: [number, number] = [0, 0]; dS: [number, number] = [0, 0]; dLast = NaN;
   tpEw = new Map<number, [number, number]>();
   q3: number[] = [];
+  // Cold start: the student's own answers per class (left out of the class numbers), the current attempt's class, and the inputs
+  // of the two shrunk features at the last features() call (for fitting k on training rows).
+  ot = new OwnTally(); curGroup = -1;
+  private cc: ClassCount = { n: 0, r: 0, rat: 0, users: 0 };
+  cf: ClassFeat = { acc: 0, n: 0, tAcc: 0, tN: 0, sAcc: 0, sN: 0, rating: 0, users: 0 };
+  shrinkIn = new Float32Array(6);
   constructor(private ctx: FeatCtx, private own: Own | null) {}
+
+  /** Class numbers of class g for question q at time t (own answers before t left out); defaults when there is no class. */
+  classAt(g: number, topic: number, skill: number, t: number): ClassFeat {
+    const c = this.ctx.cls;
+    if (!c || g < 0) { const f = this.cf; f.acc = this.ctx.g0; f.n = 0; f.tAcc = this.ctx.g0; f.tN = 0; f.sAcc = this.ctx.g0; f.sN = 0; f.rating = 0; f.users = 0; return f; }
+    this.ot.flush(t);
+    return classFeat(c.ix, this.ot, g, topic, skill, t, this.ctx.g0, this.cc, this.cf);
+  }
 
   easeOf(q: number) { return easinessOf(this.ctx.ez, q, this.own?.ez); }
   /** Logit of the ratings' P(right) for question q (easiness b). */
@@ -698,7 +767,7 @@ class FeatState {
     return [(this.dF[0] * fF + g0) / (this.dF[1] * fF + 1), (this.dS[0] * fS + g0) / (this.dS[1] * fS + 1)];
   }
 
-  beginAttempt(quiz: number, len: number) { this.curQuiz = quiz; this.curLen = len; this.aSeen = 0; this.aRight = 0; }
+  beginAttempt(quiz: number, len: number, group = -1) { this.curQuiz = quiz; this.curLen = len; this.aSeen = 0; this.aRight = 0; this.curGroup = group; }
 
   endAttempt(t: number) {
     if (!this.aSeen) return;
@@ -735,7 +804,7 @@ class FeatState {
    * Writes the NF features of question q at time t into out[o..]. frozen: as at the attempt start (nothing of it seen).
    * quizCtx: the quiz the question belongs to and its length, when it is not the current attempt's (longer built tests).
    */
-  features(q: number, t: number, out: Float32Array, o: number, frozen: boolean, quizCtx?: { quiz: number; len: number }) {
+  features(q: number, t: number, out: Float32Array, o: number, frozen: boolean, quizCtx?: { quiz: number; len: number; group?: number }) {
     const g0 = this.ctx.g0;
     const curQuiz = quizCtx ? quizCtx.quiz : this.curQuiz; const curLen = quizCtx ? quizCtx.len : this.curLen;
     const [pL, pc] = this.kt(q, t);
@@ -768,6 +837,27 @@ class FeatState {
       tp ? l1p((t - tp.last) / 3.6e6) : -1,
     ];
     for (let i = 0; i < NE; i += 1) out[o + NF + i] = x[i];
+    // Cold-start features (classmates' answers strictly before t; the student left out).
+    const g = quizCtx?.group ?? this.curGroup;
+    const cf = this.classAt(g, tk, skk, t); const k = this.ctx.cls?.k ?? 10; const kT = this.ctx.cls?.kTopic ?? 10;
+    const tR = tp?.r ?? 0; const tN = tp?.n ?? 0;
+    const si = this.shrinkIn; si[0] = this.right; si[1] = this.seen; si[2] = cf.acc; si[3] = tR; si[4] = tN; si[5] = cf.tAcc;
+    const c = [logit(cf.acc), l1p(cf.n), logit(cf.tAcc), l1p(cf.tN), logit(cf.sAcc), l1p(cf.sN), cf.rating, l1p(cf.users), shrunk(this.right, this.seen, cf.acc, k), shrunk(tR, tN, cf.tAcc, kT)];
+    for (let i = 0; i < NC; i += 1) out[o + NX + i] = c[i];
+  }
+
+  /**
+   * Test-level cold-start features (ASSESS3_EXTRA) of a test of questions items in class g as at time t (frozen), from the
+   * cold-start trees' per-question P(right) gb3.
+   */
+  assess3Features(t: number, items: number[], g: number, gb3: number[], out: Float32Array, o: number) {
+    const st = scoreStats(gb3); const n = items.length;
+    const tc = new Map<number, number>(); for (const q of items) { const k2 = this.ctx.qTopic.get(q); if (k2 !== undefined) tc.set(k2, (tc.get(k2) ?? 0) + 1); }
+    const mainT = [...tc.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? -1;
+    let sk = 0; for (const q of items) sk += this.classAt(g, -1, this.ctx.qSkill.get(q)!, t).sAcc;
+    const cf = this.classAt(g, mainT, -1, t);
+    const v = [st.mean, st.median, Math.sqrt(st.variance), 100 * cf.acc, l1p(cf.n), 100 * cf.tAcc, cf.rating, l1p(cf.users), 100 * sigmoid(shrunk(this.right, this.seen, cf.acc, this.ctx.cls?.k ?? 10)), (100 * sk) / n];
+    for (let i = 0; i < ASSESS3_EXTRA.length; i += 1) out[o + i] = v[i];
   }
 
   /**
@@ -814,8 +904,10 @@ class FeatState {
     for (let i = 0; i < NQF; i += 1) out[o + i] = v[i];
   }
 
-  update(q: number, t: number, y: number) {
+  /** After an answer at time t; g: its class (-1 none), rat: the student's overall rating after it (the separate rating pass). */
+  update(q: number, t: number, y: number, g = -1, rat = 0) {
     const sk = this.ctx.qSkill.get(q)!;
+    this.ot.push(g, t, y, this.ctx.qTopic.get(q) ?? -1, sk, rat);
     {
       // Ratings (before the counts move), decayed accuracies, residual.
       const b = this.easeOf(q); const tk = this.ctx.qTopic.get(q) ?? -1;
@@ -857,8 +949,8 @@ function fitRichLr(X: Float32Array, y: Uint8Array, n: number, S: number = NF): R
 const richLrProb = (m: RichLr, x: Float32Array, o: number) => { let z = m.w[0]; for (let f = 0; f < NF; f += 1) z += (m.w[f + 1] * (x[o + f] - m.mu[f])) / m.sd[f]; return sigmoid(z); };
 
 /** Answer arrays of one student group (test rows or training rows): question, right, time, quiz; and question -> top-level topic. */
-interface RowArrays { Q: ArrayLike<number>; Y: ArrayLike<number>; T: ArrayLike<number>; QZ: ArrayLike<number>; topicOf: Map<number, number> }
-interface WinOut { N: number; gbPs: number[]; livePs: number[]; blPs: number[]; qPs: number[]; gb2Ps: number[]; live2Ps: number[]; items: number[]; right: number; lastT: number; quizzes: number }
+interface RowArrays { Q: ArrayLike<number>; Y: ArrayLike<number>; T: ArrayLike<number>; QZ: ArrayLike<number>; G: ArrayLike<number>; topicOf: Map<number, number> }
+interface WinOut { N: number; gbPs: number[]; livePs: number[]; blPs: number[]; qPs: number[]; gb2Ps: number[]; live2Ps: number[]; gb3Ps: number[]; live3Ps: number[]; items: number[]; right: number; lastT: number; quizzes: number; group: number }
 
 /**
  * Longer built tests starting at a quiz start (position s in the student's time-ordered rows, time t0): for each N in
@@ -866,7 +958,7 @@ interface WinOut { N: number; gbPs: number[]; livePs: number[]; blPs: number[]; 
  * previous built test in that topic (windowEnd). Every question is predicted from the state frozen at t0 (each keeps its own
  * quiz context). Used on test students (report) and on part-B training students (range fits).
  */
-function builtWindowsAt(fs: FeatState, rows: ArrayLike<number>, s: number, t0: number, topic: number, A: RowArrays, attLenAt: Int32Array, windowEnd: Map<string, number>, m: { gb: Gbdt; gbLive: Gbdt; gb2: Gbdt; gbLive2: Gbdt; blend: (pKt: number, qa: number, run: number) => number }, tried: Map<number, number> | null, buf: { b: Float32Array }, lbuf: Float32Array, lbuf2: Float32Array): WinOut[] {
+function builtWindowsAt(fs: FeatState, rows: ArrayLike<number>, s: number, t0: number, topic: number, A: RowArrays, attLenAt: Int32Array, windowEnd: Map<string, number>, m: { gb: Gbdt; gbLive: Gbdt; gb2: Gbdt; gbLive2: Gbdt; gb3c: Gbdt; gbLive3c: Gbdt | null; blend: (pKt: number, qa: number, run: number) => number }, tried: Map<number, number> | null, buf: { b: Float32Array }, lbuf: Float32Array, lbuf2: Float32Array, lbuf3: Float32Array): WinOut[] {
   const out: WinOut[] = [];
   for (const N of WINDOW_NS) {
     const key = `${N}:${topic}`;
@@ -881,19 +973,21 @@ function builtWindowsAt(fs: FeatState, rows: ArrayLike<number>, s: number, t0: n
     if (pick.length < N) continue;
     const last = rows[pick[pick.length - 1]];
     windowEnd.set(key, A.T[last]);
-    if (N * NX > buf.b.length) buf.b = new Float32Array(N * NX);
+    if (N * NW > buf.b.length) buf.b = new Float32Array(N * NW);
     const wb = buf.b;
-    const gbPs: number[] = []; const livePs: number[] = []; const blPs: number[] = []; const qPs: number[] = []; const gb2Ps: number[] = []; const live2Ps: number[] = []; const items: number[] = [];
+    const gbPs: number[] = []; const livePs: number[] = []; const blPs: number[] = []; const qPs: number[] = []; const gb2Ps: number[] = []; const live2Ps: number[] = []; const gb3Ps: number[] = []; const live3Ps: number[] = []; const items: number[] = [];
     const run0 = fs.runAcc(); let right = 0; const qz = new Set<number>();
     pick.forEach((x, k) => {
       const i = rows[x]; const q = A.Q[i];
-      fs.features(q, t0, wb, k * NX, true, { quiz: A.QZ[i], len: attLenAt[x] });
-      gbPs.push(gbdtProb(m.gb, wb, k * NX)); livePs.push(gbdtProb(m.gbLive, toLive(wb, k * NX, lbuf), 0));
-      gb2Ps.push(gbdtProb(m.gb2, wb, k * NX)); live2Ps.push(gbdtProb(m.gbLive2, toLive2(wb, k * NX, lbuf2), 0)); items.push(q);
+      fs.features(q, t0, wb, k * NW, true, { quiz: A.QZ[i], len: attLenAt[x], group: A.G[i] });
+      gbPs.push(gbdtProb(m.gb, wb, k * NW)); livePs.push(gbdtProb(m.gbLive, toLive(wb, k * NW, lbuf), 0));
+      const z2 = gbdtRaw(m.gb2, wb, k * NW); const zl2 = gbdtRaw(m.gbLive2, toLive2(wb, k * NW, lbuf2), 0);
+      gb2Ps.push(sigmoid(z2)); live2Ps.push(sigmoid(zl2)); items.push(q);
+      gb3Ps.push(sigmoid(z2 + gbdtRaw(m.gb3c, wb, k * NW))); if (m.gbLive3c) live3Ps.push(sigmoid(zl2 + gbdtRaw(m.gbLive3c, toLive3(wb, k * NW, lbuf3), 0)));
       const qa = fs.qAccOf(q)[0]; qPs.push(qa); blPs.push(m.blend(fs.kt(q, t0)[1], qa, run0));
       right += A.Y[i]; qz.add(A.QZ[i]);
     });
-    out.push({ N, gbPs, livePs, blPs, qPs, gb2Ps, live2Ps, items, right, lastT: A.T[last], quizzes: qz.size });
+    out.push({ N, gbPs, livePs, blPs, qPs, gb2Ps, live2Ps, gb3Ps, live3Ps, items, right, lastT: A.T[last], quizzes: qz.size, group: A.G[rows[s]] });
   }
   return out;
 }
@@ -912,7 +1006,7 @@ function attemptLengths(rows: ArrayLike<number>, QZ: ArrayLike<number>): Int32Ar
   return out;
 }
 
-interface NewModelOpts { seed: number; gbdtRows: number; gbdtRounds: number; quizShare: number; quizRows: number; tuneRows: number; tuneSeconds: number; gb2Rounds: number; gb2Seconds: number; log: (m: string) => void }
+interface NewModelOpts { seed: number; gbdtRows: number; gbdtRounds: number; quizShare: number; quizRows: number; tuneRows: number; tuneSeconds: number; gb2Rounds: number; gb2Seconds: number; gb3Seconds: number; log: (m: string) => void }
 
 /** Boosted-tree settings tried by the small search (learning rate 0.2, as in the final fit, which keeps at most 300 trees so that
  * scoring every test answer, quiz and built test stays inside the runner's time). */
@@ -938,7 +1032,7 @@ function attemptsOf(rows: Int32Array, rQuiz: Int32Array): [number, number][] {
  *   part B (a seeded share of training students): quiz attempts scored by the part-A models (out of sample), used to fit the
  *   direct quiz-score model (median, 10th and 90th percentile boosted trees) and to calibrate its 80% range (split conformal).
  */
-function trainNewModels(ctx: FeatCtx, csr: { users: number[]; off: Int32Array; order: Int32Array; cnt: number[] }, rQ: Int32Array, rY: Uint8Array, rTime: Float64Array, rQuiz: Int32Array, blend: (pKt: number, qa: number, run: number) => number, o: NewModelOpts) {
+function trainNewModels(ctx: FeatCtx, csr: { users: number[]; off: Int32Array; order: Int32Array; cnt: number[] }, rQ: Int32Array, rY: Uint8Array, rTime: Float64Array, rQuiz: Int32Array, cg: { G: Int32Array; R: Float32Array }, blend: (pKt: number, qa: number, run: number) => number, o: NewModelOpts) {
   const { users, off, order, cnt } = csr; const log = o.log;
   const t0 = Date.now();
   const U = users.length;
@@ -963,31 +1057,39 @@ function trainNewModels(ctx: FeatCtx, csr: { users: number[]; off: Int32Array; o
     if (isValid(u)) { if (nVa < validCap) { validU.push(u); nVa += cnt[u]; } } else if (nTr < o.gbdtRows) { trainU.push(u); nTr += cnt[u]; }
     if (nTr >= o.gbdtRows && nVa >= validCap) break;
   }
+  // Cold start: the inputs of the two shrunk features per row (student right, answers, class rate; same in the topic), to fit k.
   const collect = (us: number[], n: number) => {
-    const X = new Float32Array(n * NX); const y = new Uint8Array(n); let m = 0;
+    const X = new Float32Array(n * NW); const y = new Uint8Array(n); const sh = new Float32Array(n * 6); let m = 0;
     for (const u of us) {
       const rows = rowsOf(u); const fs = new FeatState(ctx, ownOf(rows, u));
       for (const [s, e] of attemptsOf(rows, rQuiz)) {
-        fs.beginAttempt(rQuiz[rows[s]], e - s);
-        for (let x = s; x < e; x += 1) { const j = rows[x]; fs.features(rQ[j], rTime[j], X, m * NX, false); y[m] = rY[j]; m += 1; fs.update(rQ[j], rTime[j], rY[j]); }
+        fs.beginAttempt(rQuiz[rows[s]], e - s, cg.G[rows[s]]);
+        for (let x = s; x < e; x += 1) { const j = rows[x]; fs.features(rQ[j], rTime[j], X, m * NW, false); sh.set(fs.shrinkIn, m * 6); y[m] = rY[j]; m += 1; fs.update(rQ[j], rTime[j], rY[j], cg.G[j], cg.R[j]); }
         fs.endAttempt(rTime[rows[e - 1]]);
       }
     }
-    return { X, y, n: m };
+    return { X, y, n: m, sh };
   };
   const tr = collect(trainU, nTr); const va = collect(validU, nVa);
+  // Cold start: k of the two shrunk features by log-loss on the part-A training rows, then those two columns are rewritten.
+  const shCol = (d: { sh: Float32Array; n: number }, a: number) => { const v = new Float32Array(d.n); for (let i = 0; i < d.n; i += 1) v[i] = d.sh[i * 6 + a]; return v; };
+  const kAll = fitShrinkK(shCol(tr, 0), shCol(tr, 1), shCol(tr, 2), tr.y, tr.n); const kTop = fitShrinkK(shCol(tr, 3), shCol(tr, 4), shCol(tr, 5), tr.y, tr.n);
+  if (ctx.cls) { ctx.cls.k = kAll.k; ctx.cls.kTopic = kTop.k; }
+  for (const d of [tr, va]) for (let i = 0; i < d.n; i += 1) { const b = i * 6; d.X[i * NW + NX + 8] = shrunk(d.sh[b], d.sh[b + 1], d.sh[b + 2], kAll.k); d.X[i * NW + NX + 9] = shrunk(d.sh[b + 3], d.sh[b + 4], d.sh[b + 5], kTop.k); }
+  tr.sh = new Float32Array(0); va.sh = new Float32Array(0);
+  log(`cold start: shrink k = ${kAll.k} (overall), ${kTop.k} (topic); log-loss by k ${JSON.stringify(kAll.logLoss)} / ${JSON.stringify(kTop.logLoss)}`);
   log(`new models: part A ${tr.n.toLocaleString('en-US')} training rows (${trainU.length} students), ${va.n.toLocaleString('en-US')} early-stopping rows (${validU.length} students); features ${((Date.now() - t0) / 1000).toFixed(0)}s`);
 
   const tLr = Date.now();
   const lrN = Math.min(tr.n, 2_000_000);
-  const lr = fitRichLr(tr.X, tr.y, lrN, NX);
+  const lr = fitRichLr(tr.X, tr.y, lrN, NW);
   log(`new models: rich logistic on ${lrN.toLocaleString('en-US')} rows, ${lr.iterations} Newton steps, train log-loss ${lr.trainLogLoss.toFixed(4)} (${((Date.now() - tLr) / 1000).toFixed(0)}s)`);
 
   const yF = Float32Array.from(tr.y); const yV = Float32Array.from(va.y);
-  const gb = fitGbdt(tr.X, yF, tr.n, NF, { X: va.X, y: yV, n: va.n }, { loss: { kind: 'logloss' }, rounds: o.gbdtRounds, learningRate: 0.1, maxDepth: 6, minLeaf: 200, lambda: 1, maxBins: 64, bagging: 0.7, patience: 20, seed: o.seed + 7, stride: NX }, log);
+  const gb = fitGbdt(tr.X, yF, tr.n, NF, { X: va.X, y: yV, n: va.n }, { loss: { kind: 'logloss' }, rounds: o.gbdtRounds, learningRate: 0.1, maxDepth: 6, minLeaf: 200, lambda: 1, maxBins: 64, bagging: 0.7, patience: 20, seed: o.seed + 7, stride: NW }, log);
   log(`new models: boosted trees ${gb.bestRound} trees kept (${gb.seconds}s), valid log-loss ${gb.validLoss[gb.bestRound - 1]?.toFixed(4)}`);
   // Restricted model on the live features only (exported for ENARA): capped at 150 trees of depth 5 to keep the file small.
-  const sub = (d: { X: Float32Array; n: number }) => { const X = new Float32Array(d.n * NLF); for (let i = 0; i < d.n; i += 1) toLive(d.X, i * NX, X, i * NLF); return X; };
+  const sub = (d: { X: Float32Array; n: number }) => { const X = new Float32Array(d.n * NLF); for (let i = 0; i < d.n; i += 1) toLive(d.X, i * NW, X, i * NLF); return X; };
   const liveOpts = { loss: { kind: 'logloss' as const }, rounds: Math.min(150, o.gbdtRounds), learningRate: 0.2, maxDepth: 5, minLeaf: 200, lambda: 1, maxBins: 64, bagging: 0.7, patience: 20, seed: o.seed + 13 };
   const gbLive = fitGbdt(sub(tr), yF, tr.n, NLF, { X: sub(va), y: yV, n: va.n }, liveOpts, log);
   log(`new models: live-feature boosted trees ${gbLive.bestRound} trees kept (${gbLive.seconds}s), valid log-loss ${gbLive.validLoss[gbLive.bestRound - 1]?.toFixed(4)}`);
@@ -997,19 +1099,19 @@ function trainNewModels(ctx: FeatCtx, csr: { users: number[]; off: Int32Array; o
   // the new trees with the best settings, and the new live-feature trees.
   const tTune = Date.now();
   const tuneN = Math.min(tr.n, o.tuneRows); const tvN = Math.min(va.n, Math.max(50_000, Math.round(o.tuneRows / 4)));
-  const trS = { X: tr.X.subarray(0, tuneN * NX), y: yF.subarray(0, tuneN), n: tuneN }; const vaS = { X: va.X.subarray(0, tvN * NX), y: yV.subarray(0, tvN), n: tvN };
+  const trS = { X: tr.X.subarray(0, tuneN * NW), y: yF.subarray(0, tuneN), n: tuneN }; const vaS = { X: va.X.subarray(0, tvN * NW), y: yV.subarray(0, tvN), n: tvN };
   const baseT = { loss: { kind: 'logloss' as const }, rounds: 400, maxBins: 64, patience: 20, seed: o.seed + 31, maxSeconds: o.tuneSeconds };
-  const tuneOld = tuneGbdt(trS, vaS, NF, NX, [TUNE_CONFIGS[0]], baseT, 'old 29 features', log);
-  const tuneNew = tuneGbdt(trS, vaS, NX, NX, TUNE_CONFIGS, baseT, `with the ${NE} improvement features`, log);
+  const tuneOld = tuneGbdt(trS, vaS, NF, NW, [TUNE_CONFIGS[0]], baseT, 'old 29 features', log);
+  const tuneNew = tuneGbdt(trS, vaS, NX, NW, TUNE_CONFIGS, baseT, `with the ${NE} improvement features`, log);
   const bestT = [...tuneNew].sort((a, b) => a.validLoss - b.validLoss)[0];
-  const tuneOldBest = bestT.name === TUNE_CONFIGS[0].name ? tuneOld : tuneGbdt(trS, vaS, NF, NX, [TUNE_CONFIGS.find((c) => c.name === bestT.name)!], baseT, 'old 29 features', log);
+  const tuneOldBest = bestT.name === TUNE_CONFIGS[0].name ? tuneOld : tuneGbdt(trS, vaS, NF, NW, [TUNE_CONFIGS.find((c) => c.name === bestT.name)!], baseT, 'old 29 features', log);
   const leafScale = Math.sqrt(Math.max(1, tr.n / Math.max(1, tuneN)));
   const minLeaf2 = Math.round(bestT.minLeaf * leafScale);
-  const gb2Opts = { loss: { kind: 'logloss' as const }, rounds: o.gb2Rounds, learningRate: 0.2, maxDepth: bestT.maxDepth, minLeaf: minLeaf2, lambda: bestT.lambda, maxBins: 64, bagging: bestT.bagging, patience: 20, seed: o.seed + 17, stride: NX, maxSeconds: o.gb2Seconds };
+  const gb2Opts = { loss: { kind: 'logloss' as const }, rounds: o.gb2Rounds, learningRate: 0.2, maxDepth: bestT.maxDepth, minLeaf: minLeaf2, lambda: bestT.lambda, maxBins: 64, bagging: bestT.bagging, patience: 20, seed: o.seed + 17, stride: NW, maxSeconds: o.gb2Seconds };
   const tuneSeconds = Math.round((Date.now() - tTune) / 1000);
   const gb2 = fitGbdt(tr.X, yF, tr.n, NX, { X: va.X, y: yV, n: va.n }, gb2Opts, log);
   log(`new models: improved boosted trees (${NX} features, ${bestT.name}, min leaf ${minLeaf2}) ${gb2.bestRound} trees kept (${gb2.seconds}s), valid log-loss ${gb2.validLoss[gb2.bestRound - 1]?.toFixed(4)}; search ${tuneSeconds}s`);
-  const sub2 = (d: { X: Float32Array; n: number }) => { const X = new Float32Array(d.n * NLF2); for (let i = 0; i < d.n; i += 1) toLive2(d.X, i * NX, X, i * NLF2); return X; };
+  const sub2 = (d: { X: Float32Array; n: number }) => { const X = new Float32Array(d.n * NLF2); for (let i = 0; i < d.n; i += 1) toLive2(d.X, i * NW, X, i * NLF2); return X; };
   const live2Opts = { loss: { kind: 'logloss' as const }, rounds: Math.min(150, o.gb2Rounds), learningRate: 0.2, maxDepth: Math.min(6, bestT.maxDepth), minLeaf: minLeaf2, lambda: bestT.lambda, maxBins: 64, bagging: bestT.bagging, patience: 20, seed: o.seed + 19, maxSeconds: Math.round(o.gb2Seconds / 2) };
   const gbLive2 = fitGbdt(sub2(tr), yF, tr.n, NLF2, { X: sub2(va), y: yV, n: va.n }, live2Opts, log);
   // The improved live-feature trees replace the export when they beat the old ones on the held-out training students (decided
@@ -1017,23 +1119,45 @@ function trainNewModels(ctx: FeatCtx, csr: { users: number[]; off: Int32Array; o
   const live2Valid = gbLive2.validLoss[gbLive2.bestRound - 1] ?? Infinity; const liveValid = gbLive.validLoss[gbLive.bestRound - 1] ?? Infinity;
   const useLive2 = live2Valid < liveValid - 1e-4;
   log(`new models: improved live-feature boosted trees (${NLF2} features) ${gbLive2.bestRound} trees kept (${gbLive2.seconds}s), valid log-loss ${live2Valid.toFixed(4)} (old ${liveValid.toFixed(4)}): ${useLive2 ? 'replaces' : 'does not replace'} the export`);
+  // Cold start: the improved trees and the improved live-feature trees go on with the class features. Correction trees on all
+  // features start from the improved model's scores (same depth and leaf settings, learning rate 0.1, early stopping on the held-out
+  // training students, time-capped) and are stacked on it, so the cold-start model is the improved model plus what the class
+  // features add: a gain or loss against it comes from the class features, not from a different number of trees. The cold-start
+  // live-feature trees take the export only if they beat the current choice on the held-out training students (decided here).
+  const margins = (m: Gbdt, X: Float32Array, n: number, stride: number) => { const z = new Float64Array(n); for (let i = 0; i < n; i += 1) z[i] = gbdtRaw(m, X, i * stride); return z; };
+  const gb2Valid = gb2.validLoss[gb2.bestRound - 1] ?? Infinity;
+  const corrOpts = { ...gb2Opts, rounds: 150, learningRate: 0.1, seed: o.seed + 23, maxSeconds: o.gb3Seconds };
+  const gb3c = fitGbdt(tr.X, yF, tr.n, NW, { X: va.X, y: yV, n: va.n }, { ...corrOpts, init: { train: margins(gb2, tr.X, tr.n, NW), valid: margins(gb2, va.X, va.n, NW) } }, log);
+  const gb3 = stackGbdt(gb2, gb3c); const gb3Valid = gb3c.bestRound ? gb3c.validLoss[gb3c.bestRound - 1] : gb2Valid;
+  log(`new models: cold-start boosted trees (${NW} features): improved trees + ${gb3c.bestRound} correction trees (${gb3c.seconds}s), valid log-loss ${gb3Valid.toFixed(4)} (improved ${gb2Valid.toFixed(4)})`);
+  const sub3 = (d: { X: Float32Array; n: number }) => { const X = new Float32Array(d.n * NLF3); for (let i = 0; i < d.n; i += 1) toLive3(d.X, i * NW, X, i * NLF3); return X; };
+  const live3Opts = { ...live2Opts, rounds: 100, learningRate: 0.1, seed: o.seed + 29, maxSeconds: Math.round(o.gb3Seconds / 2) };
+  const tr3 = sub3(tr); const va3 = sub3(va);
+  const gbLive3c = fitGbdt(tr3, yF, tr.n, NLF3, { X: va3, y: yV, n: va.n }, { ...live3Opts, init: { train: margins(gbLive2, tr3, tr.n, NLF3), valid: margins(gbLive2, va3, va.n, NLF3) } }, log);
+  const gbLive3 = stackGbdt(gbLive2, gbLive3c);
+  const live3Valid = gbLive3c.bestRound ? gbLive3c.validLoss[gbLive3c.bestRound - 1] : live2Valid;
+  const exportKind: 'live' | 'live2' | 'live3' = live3Valid < Math.min(liveValid, useLive2 ? live2Valid : liveValid) - 1e-4 ? 'live3' : useLive2 ? 'live2' : 'live';
+  log(`new models: cold-start live-feature boosted trees (${NLF3} features): improved live-feature trees + ${gbLive3c.bestRound} correction trees (${gbLive3c.seconds}s), valid log-loss ${live3Valid.toFixed(4)}: export ${exportKind}`);
   tr.X = new Float32Array(0); va.X = new Float32Array(0);
 
   // Part B quiz attempts (each student's second attempt onward), scored by the part-A models.
   const tB = Date.now();
   const bOrder = Array.from({ length: U }, (_, i) => i).filter(isB).sort((a, b) => hash32(users[a], o.seed + 8) - hash32(users[b], o.seed + 8));
   const QX: number[] = []; const QY: number[] = []; const QS: number[] = []; // quiz features, actual score, student index (for the split)
-  const buf = new Float32Array(64 * NX); let bStudents = 0;
+  const buf = new Float32Array(64 * NW); let bStudents = 0;
   // Direct test-score models (ideas 2 and 3): assessment features of part-B quiz attempts and built tests.
   const AQX: number[] = []; const AQY: number[] = []; const AQS: number[] = []; const AQG: number[] = [];
   const AWX: number[] = []; const AWY: number[] = []; const AWS: number[] = []; const AWG: number[] = [];
   const afb = new Float32Array(NAS); const lb2 = new Float32Array(NLF2);
+  // Cold start: the same assessments with the test-level class features appended (cold-start direct models).
+  const AQX3: number[] = []; const AWX3: number[] = []; const af3 = new Float32Array(ASSESS3_EXTRA.length); const lb3 = new Float32Array(NLF3);
+  const withLive3 = exportKind === 'live3';
   // Range fits (see eediRange.ts): part-B quiz attempts and built tests with the per-question probabilities of the boosted trees,
   // the live-feature trees and the KT + difficulty blend, all out of sample for the answer models.
-  const RM = [...RANGE_MODELS] as string[];
+  const RM = [...RANGE_MODELS, ...(withLive3 ? ['live3'] : [])] as string[];
   const quizStore = new AssessStore(RM); const winStore = new AssessStore(RM);
-  const A: RowArrays = { Q: rQ, Y: rY, T: rTime, QZ: rQuiz, topicOf: ctx.qTopic };
-  const wb = { b: new Float32Array(64 * NX) }; const lb = new Float32Array(NLF);
+  const A: RowArrays = { Q: rQ, Y: rY, T: rTime, QZ: rQuiz, G: cg.G, topicOf: ctx.qTopic };
+  const wb = { b: new Float32Array(64 * NW) }; const lb = new Float32Array(NLF);
   for (const u of bOrder) {
     if (QY.length >= o.quizRows) break;
     bStudents += 1;
@@ -1042,17 +1166,19 @@ function trainNewModels(ctx: FeatCtx, csr: { users: number[]; off: Int32Array; o
     const attLenAt = attemptLengths(rows, rQuiz); const windowEnd = new Map<string, number>();
     for (let a = 0; a < atts.length; a += 1) {
       const [s, e] = atts[a]; const len = e - s;
-      fs.beginAttempt(rQuiz[rows[s]], len);
+      fs.beginAttempt(rQuiz[rows[s]], len, cg.G[rows[s]]);
       if (a >= 1) {
-        const t = rTime[rows[s]]; const items: number[] = []; const gbPs: number[] = []; const lrPs: number[] = []; const blPs: number[] = []; const livePs: number[] = []; const gb2Ps: number[] = []; const live2Ps: number[] = [];
-        const fb = len * NX > buf.length ? new Float32Array(len * NX) : buf;
+        const t = rTime[rows[s]]; const items: number[] = []; const gbPs: number[] = []; const lrPs: number[] = []; const blPs: number[] = []; const livePs: number[] = []; const gb2Ps: number[] = []; const live2Ps: number[] = []; const gb3Ps: number[] = []; const live3Ps: number[] = [];
+        const fb = len * NW > buf.length ? new Float32Array(len * NW) : buf;
         for (let x = 0; x < len; x += 1) {
           const q = rQ[rows[s + x]]; items.push(q);
-          fs.features(q, t, fb, x * NX, true);
-          gbPs.push(gbdtProb(gb, fb, x * NX)); lrPs.push(richLrProb(lr, fb, x * NX));
-          blPs.push(blend(sigmoid(fb[x * NX]), sigmoid(fb[x * NX + 2]), sigmoid(fb[x * NX + 4])));
-          livePs.push(gbdtProb(gbLive, toLive(fb, x * NX, lb), 0));
-          gb2Ps.push(gbdtProb(gb2, fb, x * NX)); live2Ps.push(gbdtProb(gbLive2, toLive2(fb, x * NX, lb2), 0));
+          fs.features(q, t, fb, x * NW, true);
+          gbPs.push(gbdtProb(gb, fb, x * NW)); lrPs.push(richLrProb(lr, fb, x * NW));
+          blPs.push(blend(sigmoid(fb[x * NW]), sigmoid(fb[x * NW + 2]), sigmoid(fb[x * NW + 4])));
+          livePs.push(gbdtProb(gbLive, toLive(fb, x * NW, lb), 0));
+          const z2 = gbdtRaw(gb2, fb, x * NW); const zl2 = gbdtRaw(gbLive2, toLive2(fb, x * NW, lb2), 0);
+          gb2Ps.push(sigmoid(z2)); live2Ps.push(sigmoid(zl2));
+          gb3Ps.push(sigmoid(z2 + gbdtRaw(gb3c, fb, x * NW))); if (withLive3) live3Ps.push(sigmoid(zl2 + gbdtRaw(gbLive3c, toLive3(fb, x * NW, lb3), 0)));
         }
         const qf = new Float32Array(NQF); fs.quizFeatures(t, items, gbPs, lrPs, blPs, qf, 0);
         for (let i = 0; i < NQF; i += 1) QX.push(qf[i]);
@@ -1060,19 +1186,21 @@ function trainNewModels(ctx: FeatCtx, csr: { users: number[]; off: Int32Array; o
         QY.push((100 * right) / len); QS.push(users[u]);
         fs.assessFeatures(t, items, { gb2: gb2Ps, gb: gbPs, live2: live2Ps, bl: blPs }, rQuiz[rows[s]], afb, 0);
         for (let i = 0; i < NAS; i += 1) AQX.push(afb[i]);
+        fs.assess3Features(t, items, cg.G[rows[s]], gb3Ps, af3, 0); for (let i = 0; i < NAS; i += 1) AQX3.push(afb[i]); for (const v of af3) AQX3.push(v);
         AQY.push((100 * right) / len); AQS.push(users[u]); AQG.push(lenBucket(len));
-        quizStore.add(fs.seen, right, { gb: gbPs, live: livePs, blend: blPs, live2: live2Ps }, len);
+        quizStore.add(fs.seen, right, { gb: gbPs, live: livePs, blend: blPs, live2: live2Ps, live3: live3Ps }, len);
         const topic = mainTopic(Array.from(rows.subarray(s, e)), A);
         if (topic !== undefined) {
-          for (const w of builtWindowsAt(fs, rows, s, t, topic, A, attLenAt, windowEnd, { gb, gbLive, gb2, gbLive2, blend }, null, wb, lb, lb2)) {
-            winStore.add(fs.seen, w.right, { gb: w.gbPs, live: w.livePs, blend: w.blPs, live2: w.live2Ps }, w.N);
+          for (const w of builtWindowsAt(fs, rows, s, t, topic, A, attLenAt, windowEnd, { gb, gbLive, gb2, gbLive2, gb3c, gbLive3c: withLive3 ? gbLive3c : null, blend }, null, wb, lb, lb2, lb3)) {
+            winStore.add(fs.seen, w.right, { gb: w.gbPs, live: w.livePs, blend: w.blPs, live2: w.live2Ps, live3: w.live3Ps }, w.N);
             fs.assessFeatures(t, w.items, { gb2: w.gb2Ps, gb: w.gbPs, live2: w.live2Ps, bl: w.blPs }, null, afb, 0);
             for (let i = 0; i < NAS; i += 1) AWX.push(afb[i]);
+            fs.assess3Features(t, w.items, w.group, w.gb3Ps, af3, 0); for (let i = 0; i < NAS; i += 1) AWX3.push(afb[i]); for (const v of af3) AWX3.push(v);
             AWY.push((100 * w.right) / w.N); AWS.push(users[u]); AWG.push(w.N);
           }
         }
       }
-      for (let x = s; x < e; x += 1) { const j = rows[x]; fs.update(rQ[j], rTime[j], rY[j]); }
+      for (let x = s; x < e; x += 1) { const j = rows[x]; fs.update(rQ[j], rTime[j], rY[j], cg.G[j], cg.R[j]); }
       fs.endAttempt(rTime[rows[e - 1]]);
     }
   }
@@ -1100,13 +1228,18 @@ function trainNewModels(ctx: FeatCtx, csr: { users: number[]; off: Int32Array; o
     return { point, range: [Math.max(0, lo), Math.min(100, hi)] };
   };
   // Direct test-score models on the improved features (same 70/10/20 split by student as the old direct quiz model).
-  const fitD = (X: number[], Y: number[], S2: number[], G: number[], seed: number, minLeaf: number, minGroup: number) => {
+  const fitD = (X: number[], Y: number[], S2: number[], G: number[], seed: number, minLeaf: number, minGroup: number, F: number = NAS, names: readonly string[] = ASSESS_FEAT_NAMES, maxSeconds = 120) => {
     const n = Y.length; const pa = new Uint8Array(n); for (let i = 0; i < n; i += 1) pa[i] = part(S2[i]);
-    return fitDirect(Float32Array.from(X), Float32Array.from(Y), n, NAS, pa, Int32Array.from(G), ASSESS_FEAT_NAMES, { seed, minLeaf, minGroup, maxSeconds: 120, maxFitRows: 150_000 }, log);
+    return fitDirect(Float32Array.from(X), Float32Array.from(Y), n, F, pa, Int32Array.from(G), names, { seed, minLeaf, minGroup, maxSeconds, maxFitRows: 150_000 }, log);
   };
   const quizDirect2 = fitD(AQX, AQY, AQS, AQG, o.seed + 40, 100, 200);
   const winDirect = AWY.length >= 200 ? fitD(AWX, AWY, AWS, AWG, o.seed + 50, 50, 100) : null;
   if (!winDirect) log(`new models: only ${AWY.length} part-B built tests: no direct built-test model`);
+  // Cold-start direct test-score models: the same split and settings, with the test-level class features (time cap 90 s each).
+  const tD3 = Date.now();
+  const quizDirect3 = fitD(AQX3, AQY, AQS, AQG, o.seed + 60, 100, 200, NAS3, ASSESS3_NAMES, 90);
+  const winDirect3 = AWY.length >= 200 ? fitD(AWX3, AWY, AWS, AWG, o.seed + 70, 50, 100, NAS3, ASSESS3_NAMES, 90) : null;
+  log(`new models: cold-start direct test-score models (${NAS3} features) ${Math.round((Date.now() - tD3) / 1000)}s`);
   const imp = (m: Gbdt, names: readonly string[]) => { const tot = m.gainByFeature.reduce((a, b) => a + b, 0) || 1; return m.gainByFeature.map((g, i) => ({ feature: names[i], share: g / tot })).sort((a, b) => b.share - a.share); };
   const info = {
     partA: { trainRows: tr.n, trainStudents: trainU.length, earlyStopRows: va.n, earlyStopStudents: validU.length },
@@ -1124,9 +1257,18 @@ function trainNewModels(ctx: FeatCtx, csr: { users: number[]; off: Int32Array; o
       directQuiz: { attempts: AQY.length, ...quizDirect2.info },
       directBuiltTest: winDirect ? { tests: AWY.length, ...winDirect.info } : { tests: AWY.length, notFitted: true },
     },
+    coldStart: {
+      classFeatures: CLASS_NAMES, assessFeatures: ASSESS3_EXTRA, shrinkK: { overall: kAll.k, topic: kTop.k, logLossByK: { overall: kAll.logLoss, topic: kTop.logLoss } },
+      how: 'improved model + correction trees on all features (class features included), fitted from the improved model\'s scores (learning rate 0.1, early stopping on held-out training students, time cap); stacked into one model',
+      boostedTrees: { trees: gb3.bestRound, correctionTrees: gb3c.bestRound, maxCorrectionRounds: corrOpts.rounds, learningRate: corrOpts.learningRate, maxDepth: gb2Opts.maxDepth, correctionMaxDepth: corrOpts.maxDepth, minLeaf: gb2Opts.minLeaf, seconds: gb3c.seconds, secondsCap: o.gb3Seconds, validLogLoss: gb3Valid, improvedValidLogLoss: gb2Valid, featureGainShare: imp(gb3c, ALL3_NAMES).slice(0, 15), gainShareOf: 'the correction trees' },
+      liveBoostedTrees: { trees: gbLive3.bestRound, correctionTrees: gbLive3c.bestRound, maxRounds: live2Opts.rounds + live3Opts.rounds, learningRate: `${live2Opts.learningRate} (improved part), ${live3Opts.learningRate} (correction trees)`, maxDepth: live2Opts.maxDepth, correctionMaxDepth: live3Opts.maxDepth, minLeaf: live3Opts.minLeaf, seconds: gbLive3c.seconds, validLogLoss: live3Valid, improvedValidLogLoss: live2Valid, oldValidLogLoss: liveValid, features: LIVE3_FEATS.map((i) => ALL3_NAMES[i]), featureGainShare: imp(gbLive3c, LIVE3_FEATS.map((i) => ALL3_NAMES[i])).slice(0, 12), gainShareOf: 'the correction trees' },
+      directQuiz: { attempts: AQY.length, ...quizDirect3.info },
+      directBuiltTest: winDirect3 ? { tests: AWY.length, ...winDirect3.info } : { tests: AWY.length, notFitted: true },
+      exportKind,
+    },
     seconds: Math.round((Date.now() - t0) / 1000),
   };
-  return { gb, gbLive, lr, directPredict, info, quizStore, winStore, gb2, gbLive2, quizDirect2, winDirect, useLive2 };
+  return { gb, gbLive, lr, directPredict, info, quizStore, winStore, gb2, gbLive2, quizDirect2, winDirect, useLive2, gb3, gbLive3, gb3c, gbLive3c, quizDirect3, winDirect3, exportKind };
 }
 
 // ------------------------------------------------------------------------------------------------ noise floor
@@ -1203,12 +1345,12 @@ function noiseFloor(att: AttRec, attErr: Record<QModel, number[]>, gbPs: number[
 
 // ------------------------------------------------------------------------------------------------ range fix (fits)
 
-/** Models with a shared-shift sigma table; live2 (the improved live-feature trees) only when they replace the export. */
+/** Models with a shared-shift sigma table; live2 / live3 (improved / cold-start live-feature trees) only when they take the export. */
 const RANGE_MODELS = ['gb', 'live', 'blend', 'live2'] as const;
-type RangeModel = (typeof RANGE_MODELS)[number];
+type RangeModel = (typeof RANGE_MODELS)[number] | 'live3';
 type RangeKind = 'quiz' | 'window';
 interface RangeFits {
-  sigma: Record<RangeKind, Record<'gb' | 'live' | 'blend', SigmaTable> & { live2?: SigmaTable }>;
+  sigma: Record<RangeKind, Record<'gb' | 'live' | 'blend', SigmaTable> & { live2?: SigmaTable; live3?: SigmaTable }>;
   residual: { quiz: { length: string; min: number; max: number; lo: number; hi: number; count: number; heldOutCoverage: number; fallback: boolean }[]; window: { questions: number; lo: number; hi: number; count: number; heldOutCoverage: number }[] };
   fitAssessments: { quizAttempts: number; quizAttemptsUsedForSigma: number; builtTests: Record<string, number>; builtTestsUsedForSigma: number };
   seconds: number;
@@ -1220,7 +1362,7 @@ interface RangeFits {
  * maximum likelihood (eediRange.ts); and residual quantiles around the boosted trees' median score, by quiz length bucket and by
  * built-test length.
  */
-function fitRanges(qs: AssessStore, ws: AssessStore, log: (m: string) => void, withLive2: boolean): RangeFits {
+function fitRanges(qs: AssessStore, ws: AssessStore, log: (m: string) => void, exportKind: 'live' | 'live2' | 'live3'): RangeFits {
   const t0 = Date.now();
   const allQ = qs.len.map((_, i) => i);
   const qIdx = sampleForFit(qs, allQ, 120_000);
@@ -1231,8 +1373,8 @@ function fitRanges(qs: AssessStore, ws: AssessStore, log: (m: string) => void, w
     for (let k = 0; k < Math.min(cap, idx.length); k += 1) wIdx.push(idx[Math.floor(k * step)]);
   }
   const sigma = { quiz: {}, window: {} } as RangeFits['sigma'];
-  for (const m of RANGE_MODELS) {
-    if (m === 'live2' && !withLive2) continue;
+  for (const m of [...RANGE_MODELS, 'live3'] as RangeModel[]) {
+    if ((m === 'live2' || m === 'live3') && m !== exportKind) continue;
     const sq = fitSigmaTable(qs, m, 'one sitting (quiz)', qIdx);
     const sw = ws.size ? fitSigmaTable(ws, m, 'over days (built test)', wIdx) : fitSigmaTable(qs, m, 'over days (no built tests: quiz values)', qIdx);
     sigma.quiz[m] = sq; sigma.window[m] = sw;
@@ -1258,13 +1400,14 @@ function fitRanges(qs: AssessStore, ws: AssessStore, log: (m: string) => void, w
  * boosted trees (median and mean) with (a) the independent range, (b) the shared-shift range, (c) residual quantiles; the blend
  * and the live-feature trees with (a) and (b); and the running-accuracy baseline (point only).
  */
-function rangeEntries(rf: RangeFits, kind: RangeKind, hist: number, ps: Record<RangeModel, number[]>, run: number, resid: { lo: number; hi: number }) {
+function rangeEntries(rf: RangeFits, kind: RangeKind, hist: number, ps: Record<string, number[]>, run: number, resid: { lo: number; hi: number }) {
   // (a) keeps the old range rule ('tails'); (b) uses the range whose mass is nearest 80% ('nearest', see distSummary).
   const S = (m: RangeModel, sg: number | null) => { const z = Float64Array.from(ps[m], logit); return distSummary(shiftDist(z, 0, z.length, sg ?? 0), sg === null ? 'tails' : 'nearest'); };
   const gI = S('gb', null); const gS = S('gb', sigmaOf(rf.sigma[kind].gb, hist));
   const bI = S('blend', null); const bS = S('blend', sigmaOf(rf.sigma[kind].blend, hist));
   const lI = S('live', null); const lS = S('live', sigmaOf(rf.sigma[kind].live, hist));
   const l2 = rf.sigma[kind].live2; const l2I = l2 ? S('live2', null) : null; const l2S = l2 ? S('live2', sigmaOf(l2, hist)) : null;
+  const l3 = rf.sigma[kind].live3; const l3I = l3 ? S('live3', null) : null; const l3S = l3 ? S('live3', sigmaOf(l3, hist)) : null;
   const R = (d: ReturnType<typeof distSummary>): [number, number] => [d.lo, d.hi];
   return {
     gbMedInd: { point: gI.median, range: R(gI), mass: gI.mass },
@@ -1277,6 +1420,7 @@ function rangeEntries(rf: RangeFits, kind: RangeKind, hist: number, ps: Record<R
     liveInd: { point: lI.median, range: R(lI), mass: lI.mass },
     liveShift: { point: lS.median, range: R(lS), mass: lS.mass },
     ...(l2I && l2S ? { live2Ind: { point: l2I.median, range: R(l2I), mass: l2I.mass }, live2Shift: { point: l2S.median, range: R(l2S), mass: l2S.mass } } : {}),
+    ...(l3I && l3S ? { live3Ind: { point: l3I.median, range: R(l3I), mass: l3I.mass }, live3Shift: { point: l3S.median, range: R(l3S), mass: l3S.mass } } : {}),
     running: { point: 100 * run },
   };
 }
@@ -1284,9 +1428,9 @@ function rangeEntries(rf: RangeFits, kind: RangeKind, hist: number, ps: Record<R
 // ------------------------------------------------------------------------------------------------ main
 
 /** Models scored on every answer (and, from their per-question probabilities, on quiz scores). */
-const MODELS = ['kt', 'ktFit', 'ktFitDiff', 'lrRich', 'gbdt', 'gbdtLive', 'gbdt2', 'gbdtLive2', 'runningAccuracy', 'questionAccuracy', 'lastQuiz'] as const;
+const MODELS = ['kt', 'ktFit', 'ktFitDiff', 'lrRich', 'gbdt', 'gbdtLive', 'gbdt2', 'gbdtLive2', 'gbdt3', 'gbdtLive3', 'runningAccuracy', 'questionAccuracy', 'lastQuiz'] as const;
 /** Models scored on quiz scores only. */
-const QUIZ_ONLY = ['gbdtMedian', 'quizDirect', 'gbdt2Median', 'quizDirect2'] as const;
+const QUIZ_ONLY = ['gbdtMedian', 'quizDirect', 'gbdt2Median', 'quizDirect2', 'gbdt3Median', 'quizDirect3'] as const;
 const QUIZ_MODELS = [...MODELS, ...QUIZ_ONLY] as const;
 type Model = (typeof MODELS)[number];
 type QModel = (typeof QUIZ_MODELS)[number];
@@ -1304,6 +1448,10 @@ const MODEL_LABEL: Record<QModel, string> = {
   gbdtLive2: 'Improved: boosted trees, live features only',
   gbdt2Median: 'Improved: boosted trees, median score',
   quizDirect2: 'Improved: direct test-score model',
+  gbdt3: 'Cold start: boosted trees (+ class features)',
+  gbdtLive3: 'Cold start: boosted trees, live features only (+ class features)',
+  gbdt3Median: 'Cold start: boosted trees, median score',
+  quizDirect3: 'Cold start: direct test-score model',
   runningAccuracy: 'Baseline 1: student running accuracy',
   questionAccuracy: 'Baseline 2: question accuracy (train students)',
   lastQuiz: 'Baseline 3: student last quiz score',
@@ -1312,10 +1460,14 @@ const LEN_BUCKETS: [number, number, string][] = [[1, 4, '1-4'], [5, 9, '5-9'], [
 const HYPO_LENGTHS = [5, 10, 15, 20, 40];
 
 /** Models scored on the longer built tests (Eedi windows) and the ASSISTments assignments. */
-const LONG_MODELS = ['ktFitDiff', 'gbdt', 'gbdtMedian', 'gbdtLive', 'gbdt2', 'gbdt2Median', 'gbdtLive2', 'runningAccuracy', 'questionAccuracy'] as const;
+const LONG_MODELS = ['ktFitDiff', 'gbdt', 'gbdtMedian', 'gbdtLive', 'gbdt2', 'gbdt2Median', 'gbdtLive2', 'gbdt3', 'gbdt3Median', 'gbdtLive3', 'runningAccuracy', 'questionAccuracy'] as const;
 /** Old models (before the improvements) and new ones, for the report's "Improvements" table. */
 const OLD_LONG: string[] = ['ktFitDiff', 'gbdt', 'gbdtMedian', 'gbdtLive', 'quizDirect'];
 const NEW_LONG: string[] = ['gbdt2', 'gbdt2Median', 'gbdtLive2', 'quizDirect2', 'testDirect'];
+/** Cold-start models (class features), for the report's history rows. */
+const COLD_LONG: string[] = ['gbdt3', 'gbdt3Median', 'gbdtLive3', 'quizDirect3', 'testDirect3'];
+/** Student history groups (earlier answers before the test) for the cold-start rows. */
+const HIST_GROUPS: [number, number, string][] = [[0, 19, '0-19'], [20, 99, '20-99'], [100, 1e9, '100+']];
 type LModel = (typeof LONG_MODELS)[number];
 const WINDOW_NS = [20, 40];
 const WINDOW_DAYS = 14;
@@ -1365,7 +1517,7 @@ function exportLiveModel(gb: Gbdt, g0: number, extra: Record<string, unknown>, f
     g0, g0Meaning: 'prior accuracy used in every smoothed accuracy feature (Eedi training global share right); ENARA can keep it or use its own',
     logitClip: 1e-4,
     caps,
-    features: feats.map((i, k) => ({ index: k, name: ALL_FEAT_NAMES[i], how: how(i) })),
+    features: feats.map((i, k) => ({ index: k, name: ALL3_NAMES[i], how: how(i) })),
     base: p6(gb.base),
     // Thresholds are kept exact (they are data values, so x == thr happens and rounding would flip those rows); leaf values 6 digits.
     trees: gb.feat.map((f, t) => ({
@@ -1377,8 +1529,8 @@ function exportLiveModel(gb: Gbdt, g0: number, extra: Record<string, unknown>, f
 }
 
 /** The shared-shift range for the exported live-feature model: sigma table and how to use it (eedi_gbdt_model.json, rangeShift). */
-function exportRangeShift(rf: RangeFits, groups: { key: string; kind: string; count: number; variants: Record<string, { coverage80: number | null; meanWidthPct: number | null }> }[], model: 'live' | 'live2' = 'live') {
-  const ind = model === 'live' ? 'liveInd' : 'live2Ind'; const shift = model === 'live' ? 'liveShift' : 'live2Shift';
+function exportRangeShift(rf: RangeFits, groups: { key: string; kind: string; count: number; variants: Record<string, { coverage80: number | null; meanWidthPct: number | null }> }[], model: 'live' | 'live2' | 'live3' = 'live') {
+  const ind = `${model}Ind`; const shift = `${model}Shift`;
   const sq = rf.sigma.quiz[model]; const sw = rf.sigma.window[model];
   if (!sq || !sw) throw new Error(`no sigma table for ${model}`);
   const r3 = (v: number) => Math.round(v * 1000) / 1000;
@@ -1527,6 +1679,8 @@ async function main() {
   const tQuiz = new Int32Array(tA.length).fill(-1);
   const rTime = new Float64Array(rN).fill(NaN);
   const rQuiz = new Int32Array(rN).fill(-1);
+  // Class (GroupId) of each answer, for the cold-start class features; -1 when missing.
+  const tGroup = new Int32Array(tA.length).fill(-1); const rGroup = new Int32Array(rN).fill(-1);
   await eachRow(fAns, (r, c) => {
     need(c, ['AnswerId', 'DateAnswered', 'QuizId'], fAns);
     const a = Number(r[c.AnswerId]);
@@ -1535,9 +1689,11 @@ async function main() {
     if (i === -1) return;
     const d = r[c.DateAnswered].trim().replace(' ', 'T');
     const t = Date.parse(/[zZ]|[+-]\d\d:?\d\d$/.test(d) ? d : `${d}Z`);
-    if (i < -1) { rTime[-i - 2] = t; rQuiz[-i - 2] = Number(r[c.QuizId]); return; }
+    const gv = c.GroupId === undefined ? NaN : Number(r[c.GroupId]); const g = Number.isFinite(gv) && gv >= 0 ? gv : -1;
+    if (i < -1) { rTime[-i - 2] = t; rQuiz[-i - 2] = Number(r[c.QuizId]); rGroup[-i - 2] = g; return; }
     tTime[i] = t;
     tQuiz[i] = Number(r[c.QuizId]);
+    tGroup[i] = g;
   });
 
   // Group by student, time order (ties: AnswerId).
@@ -1574,10 +1730,42 @@ async function main() {
   const csr = fit.csr;
   const ez = fitEasiness(maxQ + 1, csr.users.map((_, u) => csr.order.subarray(csr.off[u], csr.off[u + 1])), rQ.a, rY.a, globalAcc);
   log(`question easiness (ability-adjusted) fitted on ${csr.users.length} training students (${ez.seconds}s)`);
-  const ctx: FeatCtx = { paramsOf: fit.paramsOf, qSkill, qArea, qTopic, qRight, qTotal, quizRight, quizTotal, g0: globalAcc, ez };
-  const nm = trainNewModels(ctx, fit.csr, rQ.a, rY.a, rTime, rQuiz, blend, { seed: o.seed, gbdtRows: o.gbdtRows, gbdtRounds: o.gbdtRounds, quizShare: o.quizShare, quizRows: o.quizRows, tuneRows: o.tuneRows, tuneSeconds: o.tuneSeconds, gb2Rounds: o.gb2Rounds, gb2Seconds: o.gb2Seconds, log });
+  const ctx: FeatCtx = { paramsOf: fit.paramsOf, qSkill, qArea, qTopic, qRight, qTotal, quizRight, quizTotal, g0: globalAcc, ez, cls: null };
+  // Cold start (eediClass.ts): one overall rating per student over every student's answers in time order (training students with
+  // their own answers left out of the question easiness, as everywhere), then the class index over every answer with a class.
+  const tCls = Date.now();
+  for (const list of byStudent.values()) list.sort((a, b) => tTime[a] - tTime[b] || tA[a] - tA[b]);
+  const rRat = new Float32Array(rN); const tRat = new Float32Array(tA.length);
+  const classInfo = ((): Record<string, unknown> => { // block: the event arrays are freed once the index is built
+  let nEv = 0; for (let u = 0; u < csr.users.length; u += 1) nEv += csr.off[u + 1] - csr.off[u]; for (const l of byStudent.values()) nEv += l.length;
+  const ev = { key: new Int32Array(nEv), t: new Float64Array(nEv), y: new Uint8Array(nEv), user: new Int32Array(nEv), topic: new Int32Array(nEv), skill: new Int32Array(nEv), ratDelta: new Float32Array(nEv), first: new Uint8Array(nEv) };
+  let e0 = 0; let withGroup = 0;
+  const ratePass = (rows: ArrayLike<number>, Q: ArrayLike<number>, Y: ArrayLike<number>, T: ArrayLike<number>, G: ArrayLike<number>, R: Float32Array, uid: number, ownEz: Map<number, [number, number]> | null) => {
+    let th = 0; let n = 0; const last = new Map<number, number>();
+    for (let x = 0; x < rows.length; x += 1) {
+      const j = rows[x]; const q = Q[j]; const y = Y[j];
+      const p = sigmoid(ez.c + easinessOf(ez, q, ownEz) + th); th += kOf(RATING_K.overall, n) * (y - p); n += 1; R[j] = th;
+      const g = G[j]; const prev = g >= 0 ? last.get(g) : undefined; if (g >= 0) { last.set(g, th); withGroup += 1; }
+      ev.key[e0] = g; ev.t[e0] = T[j]; ev.y[e0] = y; ev.user[e0] = uid; ev.topic[e0] = qTopic.get(q) ?? -1; ev.skill[e0] = qSkill.get(q) ?? -1;
+      ev.ratDelta[e0] = th - (prev ?? 0); ev.first[e0] = g >= 0 && prev === undefined ? 1 : 0; e0 += 1;
+    }
+  };
+  for (let u = 0; u < csr.users.length; u += 1) { const rows = csr.order.subarray(csr.off[u], csr.off[u + 1]); ratePass(rows, rQ.a, rY.a, rTime, rGroup, rRat, csr.users[u], ownEasinessSums(ez, u, rows, rQ.a, rY.a)); }
+  for (const [u, l] of byStudent) ratePass(l, tQ, tY, tTime, tGroup, tRat, u, null);
+  const clsEv: ClassEvents = { n: e0, ...ev };
+  if (!withGroup) { log('cold start: no GroupId in the answer metadata; class features stay at their defaults'); return { used: false, answersWithClass: 0, answers: e0 }; }
+  {
+    const ix = new ClassIndex(clsEv);
+    const chk = checkClassIndex(ix, clsEv, 2000, o.seed + 77);
+    ctx.cls = { ix, k: 10, kTopic: 10 };
+    const seconds = Math.round((Date.now() - tCls) / 1000);
+    log(`cold start: class index over ${withGroup.toLocaleString('en-US')} of ${e0.toLocaleString('en-US')} answers, ${ix.classes} classes (${ix.seconds}s); leak check ${chk.queries} queries, max difference ${chk.maxDiff}; ${seconds}s`);
+    return { used: true, answersWithClass: withGroup, answers: e0, classes: ix.classes, indexSeconds: ix.seconds, leakCheck: { ...chk, what: 'brute force on sampled answers, through the same leave-student-out code the models use: other students of the same class strictly before the answer time (counts, rights, topic, skill, classmates, ratings)' }, seconds };
+  }
+  })();
+  const nm = trainNewModels(ctx, fit.csr, rQ.a, rY.a, rTime, rQuiz, { G: rGroup, R: rRat }, blend, { seed: o.seed, gbdtRows: o.gbdtRows, gbdtRounds: o.gbdtRounds, quizShare: o.quizShare, quizRows: o.quizRows, tuneRows: o.tuneRows, tuneSeconds: o.tuneSeconds, gb2Rounds: o.gb2Rounds, gb2Seconds: o.gb2Seconds, gb3Seconds: o.gb3Seconds, log });
   // Range fix: sigma tables and residual quantiles on part-B training students (see fitRanges, eediRange.ts).
-  const rf = fitRanges(nm.quizStore, nm.winStore, log, nm.useLive2);
+  const rf = fitRanges(nm.quizStore, nm.winStore, log, nm.exportKind);
   nm.quizStore.z = {}; nm.winStore.z = {};
   const tTest0 = Date.now();
 
@@ -1598,19 +1786,25 @@ async function main() {
   const attGbPs: number[][] = [];
   const parallel = { n: 0, absDiff: 0, gbErr: 0, directErr: 0 };
   const halfRng = rng32(o.seed + 11);
-  const fbuf = new Float32Array(NX); let qbuf = new Float32Array(64 * NX); const qfBuf = new Float32Array(NQF); const lbuf = new Float32Array(NLF); const lbuf2 = new Float32Array(NLF2); const afBuf = new Float32Array(NAS);
+  const fbuf = new Float32Array(NW); let qbuf = new Float32Array(64 * NW); const qfBuf = new Float32Array(NQF); const lbuf = new Float32Array(NLF); const lbuf2 = new Float32Array(NLF2); const afBuf = new Float32Array(NAS);
+  const lbuf3 = new Float32Array(NLF3); const af3Buf = new Float32Array(NAS3);
+  // Cold start: earlier answers before each scored answer / quiz / built test, and first quiz attempts (no history at all).
+  const recHist: number[] = []; const attHist: number[] = []; const winHist = new Map<number, number[]>(WINDOW_NS.map((N) => [N, []]));
+  const firstRec = new LongRec(); let firstAttempts = 0;
   const attCov = Object.fromEntries(QUIZ_MODELS.map((m) => [m, [] as number[]])) as Record<QModel, number[]>;
   // Longer built tests: the next N answers in the quiz's top-level topic within WINDOW_DAYS of a quiz start (non-overlapping).
   const windows = new Map<number, LongRec>(WINDOW_NS.map((N) => [N, new LongRec()]));
   const windowsTried = new Map<number, number>(WINDOW_NS.map((N) => [N, 0]));
-  const wb = { b: new Float32Array(64 * NX) };
-  const TA: RowArrays = { Q: tQ, Y: tY, T: tTime, QZ: tQuiz, topicOf: qTopic };
-  const winModels = { gb: nm.gb, gbLive: nm.gbLive, gb2: nm.gb2, gbLive2: nm.gbLive2, blend };
+  const wb = { b: new Float32Array(64 * NW) };
+  const TA: RowArrays = { Q: tQ, Y: tY, T: tTime, QZ: tQuiz, G: tGroup, topicOf: qTopic };
+  const winModels = { gb: nm.gb, gbLive: nm.gbLive, gb2: nm.gb2, gbLive2: nm.gbLive2, gb3c: nm.gb3c, gbLive3c: nm.gbLive3c, blend };
+  // Cold-start trees = improved trees + correction trees: P = sigmoid(improved raw score + correction raw score).
+  const p23 = (x: Float32Array, o: number): [number, number, number, number] => { const z2 = gbdtRaw(nm.gb2, x, o); const zl2 = gbdtRaw(nm.gbLive2, toLive2(x, o, lbuf2), 0); return [sigmoid(z2), sigmoid(z2 + gbdtRaw(nm.gb3c, x, o)), sigmoid(zl2), sigmoid(zl2 + gbdtRaw(nm.gbLive3c, toLive3(x, o, lbuf3), 0))]; };
   // Range fix on test students: every quiz attempt, and every built test.
   const quizRange = new RangeRec();
   const winRange = new Map<number, RangeRec>(WINDOW_NS.map((N) => [N, new RangeRec()]));
   const lenBucketOf = (n: number) => Math.max(0, LEN_BUCKETS.findIndex(([lo, hi]) => n >= lo && n <= hi));
-  const exportCheck: number[][] = []; const exportCheckP: number[] = []; const exportCheck2: number[][] = []; const exportCheckP2: number[] = [];
+  const exportCheck: number[][] = []; const exportCheckP: number[] = []; const exportCheck2: number[][] = []; const exportCheckP2: number[] = []; const exportCheck3: number[][] = []; const exportCheckP3: number[] = [];
   const tWin = { ms: 0 };
 
   for (const list of byStudent.values()) {
@@ -1633,7 +1827,24 @@ async function main() {
       while (e + 1 < list.length && tQuiz[list[e + 1]] === tQuiz[list[s]]) e += 1;
       const items = list.slice(s, e + 1);
       const startAt = new Date(tTime[items[0]]);
-      fs.beginAttempt(tQuiz[items[0]], items.length);
+      fs.beginAttempt(tQuiz[items[0]], items.length, tGroup[items[0]]);
+      // Cold start: the first attempt (no earlier answer at all), for the history rows only: improved vs cold-start trees from the
+      // state at its start, the global guess (prior accuracy) and the class guess (classmates' earlier accuracy).
+      if (attemptNo === 0) {
+        if (items.length * NW > qbuf.length) qbuf = new Float32Array(items.length * NW);
+        const p: Record<'gb' | 'gb2' | 'gb3' | 'l2' | 'l3', number[]> = { gb: [], gb2: [], gb3: [], l2: [], l3: [] };
+        items.forEach((i, x) => {
+          fs.features(tQ[i], tTime[items[0]], qbuf, x * NW, true); p.gb.push(gbdtProb(nm.gb, qbuf, x * NW));
+          const [a2, a3, l2, l3] = p23(qbuf, x * NW); p.gb2.push(a2); p.gb3.push(a3); p.l2.push(l2); p.l3.push(l3);
+        });
+        const actual = (100 * items.reduce((a, i) => a + tY[i], 0)) / items.length; const sGb = scoreStats(p.gb); const s2 = scoreStats(p.gb2); const s3 = scoreStats(p.gb3);
+        const m2 = (a: number[]) => (100 * a.reduce((x2, v) => x2 + v, 0)) / a.length;
+        const clsAcc = 100 * fs.classAt(tGroup[items[0]], -1, -1, tTime[items[0]]).acc;
+        firstRec.add(items.length, sGb.mad, sGb.madFromMedian, actual,
+          { gbdt2: s2.mean, gbdt2Median: s2.median, gbdtLive2: m2(p.l2), gbdt3: s3.mean, gbdt3Median: s3.median, gbdtLive3: m2(p.l3), runningAccuracy: 100 * globalAcc, classGuess: clsAcc },
+          { gbdt2: range80(p.gb2), gbdt2Median: range80(p.gb2), gbdtLive2: range80(p.l2), gbdt3: range80(p.gb3), gbdt3Median: range80(p.gb3), gbdtLive3: range80(p.l3) }, NaN, NaN, s2.mad);
+        firstAttempts += 1;
+      }
       // (b) the quiz, predicted from the state frozen at its start, before any of its answers.
       if (attemptNo >= 1) {
         const ktPs = items.map((i) => { const st = states.get(qSkill.get(tQ[i])!); return pCorrect(st ? masteryNow(st, startAt) : params.L0); });
@@ -1644,17 +1855,19 @@ async function main() {
         const blendPs = fitPs.map((pf, x) => blend(pf, qPs[x], run));
         const mean = (a: number[]) => (100 * a.reduce((s2, v) => s2 + v, 0)) / a.length;
         // Rich features frozen at the attempt start.
-        if (items.length * NX > qbuf.length) qbuf = new Float32Array(items.length * NX);
-        const gbPs: number[] = []; const lrPs: number[] = []; const livePs: number[] = []; const gb2Ps: number[] = []; const live2Ps: number[] = [];
+        if (items.length * NW > qbuf.length) qbuf = new Float32Array(items.length * NW);
+        const gbPs: number[] = []; const lrPs: number[] = []; const livePs: number[] = []; const gb2Ps: number[] = []; const live2Ps: number[] = []; const gb3Ps: number[] = []; const live3Ps: number[] = [];
         items.forEach((i, x) => {
-          fs.features(tQ[i], tTime[items[0]], qbuf, x * NX, true); gbPs.push(gbdtProb(nm.gb, qbuf, x * NX)); lrPs.push(richLrProb(nm.lr, qbuf, x * NX)); livePs.push(gbdtProb(nm.gbLive, toLive(qbuf, x * NX, lbuf), 0));
-          gb2Ps.push(gbdtProb(nm.gb2, qbuf, x * NX)); live2Ps.push(gbdtProb(nm.gbLive2, toLive2(qbuf, x * NX, lbuf2), 0));
+          fs.features(tQ[i], tTime[items[0]], qbuf, x * NW, true); gbPs.push(gbdtProb(nm.gb, qbuf, x * NW)); lrPs.push(richLrProb(nm.lr, qbuf, x * NW)); livePs.push(gbdtProb(nm.gbLive, toLive(qbuf, x * NW, lbuf), 0));
+          const [a2, a3, l2, l3] = p23(qbuf, x * NW); gb2Ps.push(a2); live2Ps.push(l2); gb3Ps.push(a3); live3Ps.push(l3);
         });
         fs.quizFeatures(tTime[items[0]], items.map((i) => tQ[i]), gbPs, lrPs, blendPs, qfBuf, 0);
         const direct = nm.directPredict(qfBuf);
         fs.assessFeatures(tTime[items[0]], items.map((i) => tQ[i]), { gb2: gb2Ps, gb: gbPs, live2: live2Ps, bl: blendPs }, tQuiz[items[0]], afBuf, 0);
         const direct2 = directPredict(nm.quizDirect2, afBuf, 0, lenBucket(items.length));
-        const stGb = scoreStats(gbPs); const stBl = scoreStats(blendPs); const stGb2 = scoreStats(gb2Ps);
+        af3Buf.set(afBuf); fs.assess3Features(tTime[items[0]], items.map((i) => tQ[i]), tGroup[items[0]], gb3Ps, af3Buf, NAS);
+        const direct3 = directPredict(nm.quizDirect3, af3Buf, 0, lenBucket(items.length));
+        const stGb = scoreStats(gbPs); const stBl = scoreStats(blendPs); const stGb2 = scoreStats(gb2Ps); const stGb3 = scoreStats(gb3Ps);
         const preds: Record<QModel, number> = {
           kt: mean(ktPs),
           ktFit: mean(fitPs),
@@ -1668,6 +1881,10 @@ async function main() {
           gbdtLive2: mean(live2Ps),
           gbdt2Median: stGb2.median,
           quizDirect2: direct2.point,
+          gbdt3: stGb3.mean,
+          gbdtLive3: mean(live3Ps),
+          gbdt3Median: stGb3.median,
+          quizDirect3: direct3.point,
           runningAccuracy: 100 * run,
           questionAccuracy: (100 * qPs.reduce((a, b) => a + b, 0)) / items.length,
           lastQuiz: lastQuiz ?? 100 * run,
@@ -1675,6 +1892,7 @@ async function main() {
         // Noise floor inputs.
         const n = items.length;
         att.floorGb2.push(stGb2.mad); att.floorMedGb2.push(stGb2.madFromMedian);
+        attHist.push(fs.seen);
         att.len.push(n); att.floorGb.push(stGb.mad); att.varGb.push(stGb.variance); att.floorMedGb.push(stGb.madFromMedian); att.floorBl.push(stBl.mad); att.varBl.push(stBl.variance); att.actual.push(actual);
         attGbPs.push(gbPs);
         if (n >= 2) {
@@ -1687,7 +1905,7 @@ async function main() {
           att.halfVar.push(((nA * nB) / (n * n)) * (A - B) ** 2); att.halfA.push(A); att.halfB.push(B);
         } else { att.halfVar.push(NaN); att.halfA.push(NaN); att.halfB.push(NaN); }
         for (const m of QUIZ_MODELS) attErr[m].push(preds[m] - actual);
-        quizRange.add(n, stGb.mad, actual, { ...rangeEntries(rf, 'quiz', fs.seen, { gb: gbPs, live: livePs, blend: blendPs, live2: live2Ps }, run, rf.residual.quiz[lenBucketOf(n)]), direct2: { point: direct2.point, range: direct2.range } });
+        quizRange.add(n, stGb.mad, actual, { ...rangeEntries(rf, 'quiz', fs.seen, { gb: gbPs, live: livePs, blend: blendPs, live2: live2Ps, live3: live3Ps }, run, rf.residual.quiz[lenBucketOf(n)]), direct2: { point: direct2.point, range: direct2.range }, direct3: { point: direct3.point, range: direct3.range } });
         if (lastQuiz !== null && lastQuizId !== tQuiz[items[0]] && tTime[items[0]] - lastQuizEnd <= 7 * DAY) {
           parallel.n += 1; parallel.absDiff += Math.abs(lastQuiz - actual); parallel.gbErr += Math.abs(preds.gbdt - actual); parallel.directErr += Math.abs(preds.quizDirect - actual);
         }
@@ -1697,7 +1915,8 @@ async function main() {
         for (const m of QUIZ_MODELS) {
           const rng = m === 'kt' ? range80(ktPs) : m === 'ktFit' ? range80(fitPs) : m === 'ktFitDiff' ? range80(blendPs) : m === 'questionAccuracy' ? range80(qPs)
             : m === 'lrRich' ? range80(lrPs) : m === 'gbdt' || m === 'gbdtMedian' ? range80(gbPs) : m === 'gbdtLive' ? range80(livePs) : m === 'quizDirect' ? direct.range
-              : m === 'gbdt2' || m === 'gbdt2Median' ? range80(gb2Ps) : m === 'gbdtLive2' ? range80(live2Ps) : m === 'quizDirect2' ? direct2.range : undefined;
+              : m === 'gbdt2' || m === 'gbdt2Median' ? range80(gb2Ps) : m === 'gbdtLive2' ? range80(live2Ps) : m === 'quizDirect2' ? direct2.range
+                : m === 'gbdt3' || m === 'gbdt3Median' ? range80(gb3Ps) : m === 'gbdtLive3' ? range80(live3Ps) : m === 'quizDirect3' ? direct3.range : undefined;
           quizAll[m].add(preds[m], actual, rng);
           attCov[m].push(rng ? (actual >= rng[0] - 1e-9 && actual <= rng[1] + 1e-9 ? 1 : 0) : NaN);
           if (topic !== undefined) holder(quizByTopic, topic, () => new QuizMetric())[m].add(preds[m], actual, rng);
@@ -1709,17 +1928,20 @@ async function main() {
         const tw0 = Date.now();
         const t0 = tTime[items[0]];
         if (topic !== undefined) {
-          for (const w of builtWindowsAt(fs, list, s, t0, topic, TA, attLenAt, windowEnd, winModels, windowsTried, wb, lbuf, lbuf2)) {
-            const N = w.N; const sG = scoreStats(w.gbPs); const sG2 = scoreStats(w.gb2Ps);
+          for (const w of builtWindowsAt(fs, list, s, t0, topic, TA, attLenAt, windowEnd, winModels, windowsTried, wb, lbuf, lbuf2, lbuf3)) {
+            const N = w.N; const sG = scoreStats(w.gbPs); const sG2 = scoreStats(w.gb2Ps); const sG3 = scoreStats(w.gb3Ps);
             const m2 = (a: number[]) => (100 * a.reduce((s2, v) => s2 + v, 0)) / a.length;
             const run0 = fs.runAcc();
             let td: { point: number; range: [number, number] } | null = null;
+            let td3: { point: number; range: [number, number] } | null = null;
             if (nm.winDirect) { fs.assessFeatures(t0, w.items, { gb2: w.gb2Ps, gb: w.gbPs, live2: w.live2Ps, bl: w.blPs }, null, afBuf, 0); td = directPredict(nm.winDirect, afBuf, 0, N); }
+            if (nm.winDirect3) { af3Buf.set(afBuf); fs.assess3Features(t0, w.items, w.group, w.gb3Ps, af3Buf, NAS); td3 = directPredict(nm.winDirect3, af3Buf, 0, N); }
             windows.get(N)!.add(N, sG.mad, sG.madFromMedian, (100 * w.right) / N,
-              { ktFitDiff: m2(w.blPs), gbdt: sG.mean, gbdtMedian: sG.median, gbdtLive: m2(w.livePs), gbdt2: sG2.mean, gbdt2Median: sG2.median, gbdtLive2: m2(w.live2Ps), runningAccuracy: 100 * run0, questionAccuracy: m2(w.qPs), ...(td ? { testDirect: td.point } : {}) },
-              { ktFitDiff: range80(w.blPs), gbdt: range80(w.gbPs), gbdtMedian: range80(w.gbPs), gbdtLive: range80(w.livePs), gbdt2: range80(w.gb2Ps), gbdt2Median: range80(w.gb2Ps), gbdtLive2: range80(w.live2Ps), questionAccuracy: range80(w.qPs), ...(td ? { testDirect: td.range } : {}) },
+              { ktFitDiff: m2(w.blPs), gbdt: sG.mean, gbdtMedian: sG.median, gbdtLive: m2(w.livePs), gbdt2: sG2.mean, gbdt2Median: sG2.median, gbdtLive2: m2(w.live2Ps), gbdt3: sG3.mean, gbdt3Median: sG3.median, gbdtLive3: m2(w.live3Ps), runningAccuracy: 100 * run0, questionAccuracy: m2(w.qPs), ...(td ? { testDirect: td.point } : {}), ...(td3 ? { testDirect3: td3.point } : {}) },
+              { ktFitDiff: range80(w.blPs), gbdt: range80(w.gbPs), gbdtMedian: range80(w.gbPs), gbdtLive: range80(w.livePs), gbdt2: range80(w.gb2Ps), gbdt2Median: range80(w.gb2Ps), gbdtLive2: range80(w.live2Ps), gbdt3: range80(w.gb3Ps), gbdt3Median: range80(w.gb3Ps), gbdtLive3: range80(w.live3Ps), questionAccuracy: range80(w.qPs), ...(td ? { testDirect: td.range } : {}), ...(td3 ? { testDirect3: td3.range } : {}) },
               (w.lastT - t0) / DAY, w.quizzes, sG2.mad);
-            winRange.get(N)!.add(N, sG.mad, (100 * w.right) / N, { ...rangeEntries(rf, 'window', fs.seen, { gb: w.gbPs, live: w.livePs, blend: w.blPs, live2: w.live2Ps }, run0, rf.residual.window[WINDOW_NS.indexOf(N)]), ...(td ? { direct2: { point: td.point, range: td.range } } : {}) });
+            winHist.get(N)!.push(fs.seen);
+            winRange.get(N)!.add(N, sG.mad, (100 * w.right) / N, { ...rangeEntries(rf, 'window', fs.seen, { gb: w.gbPs, live: w.livePs, blend: w.blPs, live2: w.live2Ps, live3: w.live3Ps }, run0, rf.residual.window[WINDOW_NS.indexOf(N)]), ...(td ? { direct2: { point: td.point, range: td.range } } : {}), ...(td3 ? { direct3: { point: td3.point, range: td3.range } } : {}) });
           }
         }
         tWin.ms += Date.now() - tw0;
@@ -1735,7 +1957,7 @@ async function main() {
         const pK = kernelStep(kStates, skill, pf, tTime[i], y);
         if (Math.abs(pK - pFit) > kernelVsEngineMax) kernelVsEngineMax = Math.abs(pK - pFit);
         fs.features(q, tTime[i], fbuf, 0, false);
-        const pLive2 = gbdtProb(nm.gbLive2, toLive2(fbuf, 0, lbuf2), 0);
+        const [pGb2, pGb3, pLive2, pLive3] = p23(fbuf, 0);
         const preds: Record<Model, number> = {
           kt: pCorrect(st ? masteryNow(st, at) : params.L0),
           ktFit: pFit,
@@ -1743,20 +1965,22 @@ async function main() {
           lrRich: richLrProb(nm.lr, fbuf, 0),
           gbdt: gbdtProb(nm.gb, fbuf, 0),
           gbdtLive: gbdtProb(nm.gbLive, toLive(fbuf, 0, lbuf), 0),
-          gbdt2: gbdtProb(nm.gb2, fbuf, 0),
+          gbdt2: pGb2,
           gbdtLive2: pLive2,
+          gbdt3: pGb3,
+          gbdtLive3: pLive3,
           runningAccuracy: run,
           questionAccuracy: qAcc(q),
           lastQuiz: lastQuiz !== null ? clipP(lastQuiz / 100) : run,
         };
         for (const m of MODELS) recP[m].push(preds[m]);
-        if (exportCheck.length < 5000 && (recY.length % 97) === 0) { exportCheck.push(Array.from(lbuf)); exportCheckP.push(preds.gbdtLive); exportCheck2.push(Array.from(lbuf2)); exportCheckP2.push(pLive2); }
-        recY.push(y); recSkill.push(skill); recTopic.push(qTopic.get(q) ?? -1);
+        if (exportCheck.length < 5000 && (recY.length % 97) === 0) { exportCheck.push(Array.from(lbuf)); exportCheckP.push(preds.gbdtLive); exportCheck2.push(Array.from(lbuf2)); exportCheckP2.push(pLive2); exportCheck3.push(Array.from(lbuf3)); exportCheckP3.push(pLive3); }
+        recHist.push(seen); recY.push(y); recSkill.push(skill); recTopic.push(qTopic.get(q) ?? -1);
         const r = applyEvidence(st, params, { at, score: y, confidence: 1, support: 0, formatGuess, errorCause: 'concept', freeResponse: false }, [], { rule, sticky: tuning.sticky });
         states.set(skill, r.state);
         statesF.set(skill, applyEvidence(stF, pf, { at, score: y, confidence: 1, support: 0, formatGuess, errorCause: 'concept', freeResponse: false }, [], { rule, sticky: tuning.sticky }).state);
         right += y; seen += 1; quizRight += y;
-        fs.update(q, tTime[i], y);
+        fs.update(q, tTime[i], y, tGroup[i], tRat[i]);
       }
       fs.endAttempt(tTime[items[items.length - 1]]);
       lastQuiz = (100 * quizRight) / items.length;
@@ -1795,9 +2019,9 @@ async function main() {
   const realLong = new LongRec();
   for (let i = 0; i < att.len.length; i += 1) {
     const preds: Record<string, number> = {}; const ranges: Record<string, [number, number] | undefined> = {};
-    for (const m of [...LONG_MODELS, 'quizDirect', 'quizDirect2'] as QModel[]) { preds[m] = att.actual[i] + attErr[m][i]; }
+    for (const m of [...LONG_MODELS, 'quizDirect', 'quizDirect2', 'quizDirect3'] as QModel[]) { preds[m] = att.actual[i] + attErr[m][i]; }
     realLong.add(att.len[i], att.floorGb[i], att.floorMedGb[i], att.actual[i], preds, ranges, NaN, NaN, att.floorGb2[i]);
-    for (const m of [...LONG_MODELS, 'quizDirect', 'quizDirect2'] as QModel[]) { realLong.cov[m][i] = attCov[m][i]; realLong.width[m][i] = NaN; }
+    for (const m of [...LONG_MODELS, 'quizDirect', 'quizDirect2', 'quizDirect3'] as QModel[]) { realLong.cov[m][i] = attCov[m][i]; realLong.width[m][i] = NaN; }
   }
   const longIdx = (min: number) => att.len.map((n, i) => (n >= min ? i : -1)).filter((i) => i >= 0);
   const longTests = {
@@ -1807,6 +2031,22 @@ async function main() {
     seconds: Math.round(tWin.ms / 1000),
     allQuizzesFloorImprovedPct: realLong.summary().floorImprovedModelPct,
   };
+  // Cold start: every test kind split by the student's earlier answers before it; first quiz attempts on their own.
+  const byHist = (hist: number[], fn: (idx: number[]) => unknown) => HIST_GROUPS.map(([lo, hi, label]) => ({ history: label, min: lo, max: hi, ...(fn(hist.map((h, i) => (h >= lo && h <= hi ? i : -1)).filter((i) => i >= 0)) as object) }));
+  const nextKeys: Model[] = ['gbdt2', 'gbdt3', 'gbdtLive2', 'gbdtLive3', 'runningAccuracy', 'questionAccuracy'];
+  const coldStart = {
+    how: 'history = the student\'s answers before the test (or before the answer for the next-answer rows). Before = the improved models (no class features); after = the same models refitted with the class features (classmates\' answers strictly before the test start, the student left out). First quiz attempts (no earlier answer at all) are not in the quiz tables: they are shown on their own, with the global guess (prior accuracy) and the class guess (classmates\' earlier accuracy).',
+    classInfo, shrinkK: nm.info.coldStart.shrinkK,
+    builtTests: WINDOW_NS.map((N) => ({ questions: N, byHistory: byHist(winHist.get(N)!, (idx) => windows.get(N)!.summary(idx)) })),
+    quizzes: byHist(attHist, (idx) => realLong.summary(idx)),
+    firstAttempts: { attempts: firstAttempts, ...firstRec.summary() },
+    nextAnswer: byHist(recHist, (idx) => ({ answers: idx.length, models: Object.fromEntries(Object.entries(metricsFor(idx)).filter(([k]) => (nextKeys as string[]).includes(k))) })),
+    rangeByHistory: {
+      quizzes: byHist(attHist, (idx) => { const r = quizRange.summary(idx); return { count: r.count, direct2: r.variants.direct2 ?? null, direct3: r.variants.direct3 ?? null }; }),
+      builtTests: WINDOW_NS.map((N) => ({ questions: N, byHistory: byHist(winHist.get(N)!, (idx) => { const r = winRange.get(N)!.summary(idx); return { count: r.count, direct2: r.variants.direct2 ?? null, direct3: r.variants.direct3 ?? null }; }) })),
+    },
+  };
+  log(`cold start by history: ${coldStart.builtTests.map((b) => `built ${b.questions}q ${b.byHistory.map((h: any) => `${h.history} n=${h.count} ${f1(h.models?.testDirect?.maePct)}->${f1(h.models?.testDirect3?.maePct)}`).join(' ')}`).join('; ')}; quizzes ${coldStart.quizzes.map((h: any) => `${h.history} n=${h.count} ${f1(h.models?.quizDirect2?.maePct)}->${f1(h.models?.quizDirect3?.maePct)}`).join(' ')}; first attempts n=${firstAttempts} global ${f1(coldStart.firstAttempts.models.runningAccuracy?.maePct)} class ${f1(coldStart.firstAttempts.models.classGuess?.maePct)} trees ${f1(coldStart.firstAttempts.models.gbdt2Median?.maePct)}->${f1(coldStart.firstAttempts.models.gbdt3Median?.maePct)}`);
   log(`longer tests: built ${WINDOW_NS.map((N) => `${N}q ${windows.get(N)!.len.length}`).join(', ')} (${longTests.seconds}s)`);
 
   // Range fix: the three ranges on every kind of test (ASSISTments comes from assistSim.ts's metrics).
@@ -1828,22 +2068,29 @@ async function main() {
   // Export the live-feature model and check the JSON against the in-memory model. The improved live-feature trees replace the old
   // ones when they were better on the held-out training students (decided in trainNewModels, before any test student); every
   // input of both models can be computed live by ENARA from its own answer log (see each recipe). Test numbers for both follow.
-  const liveSum = (k: 'gbdtLive' | 'gbdtLive2') => ({ nextAnswer: { auc: nextRes[k].auc, logLoss: nextRes[k].logLoss, brier: nextRes[k].brier }, quizMaePct: quizRes[k].maePct, builtTestMaePct: Object.fromEntries(longTests.builtTests.map((b) => [b.questions, b.models[k]?.maePct ?? null])) });
-  const liveSummary = liveSum('gbdtLive'); const live2Summary = liveSum('gbdtLive2');
+  const liveSum = (k: 'gbdtLive' | 'gbdtLive2' | 'gbdtLive3') => ({ nextAnswer: { auc: nextRes[k].auc, logLoss: nextRes[k].logLoss, brier: nextRes[k].brier }, quizMaePct: quizRes[k].maePct, builtTestMaePct: Object.fromEntries(longTests.builtTests.map((b) => [b.questions, b.models[k]?.maePct ?? null])) });
+  const liveSummary = liveSum('gbdtLive'); const live2Summary = liveSum('gbdtLive2'); const live3Summary = liveSum('gbdtLive3');
   const b20 = longTests.builtTests.find((b) => b.questions === 20);
   const m20 = (k: string) => (b20?.models[k]?.maePct ?? null) as number | null;
-  const useLive2 = nm.useLive2;
+  const useLive2 = nm.useLive2; const ek = nm.exportKind;
   const testWorse = (nextRes.gbdtLive2.logLoss ?? 0) > (nextRes.gbdtLive.logLoss ?? 0) + 0.0005 || ((m20('gbdtLive2') ?? 0) > (m20('gbdtLive') ?? 0) + 0.05);
-  const vl = nm.info.improved.liveBoostedTrees;
-  const exportWhy = `${useLive2 ? 'the improved live-feature trees replace it' : 'the old live-feature trees stay'}: held-out training students' log-loss ${f3(vl.validLogLoss)} improved against ${f3(vl.oldValidLogLoss)} old (decided before any test student); on test students next-answer log-loss ${f3(nextRes.gbdtLive2.logLoss)} against ${f3(nextRes.gbdtLive.logLoss)}, built 20-question tests ${f1(m20('gbdtLive2'))} against ${f1(m20('gbdtLive'))} points${useLive2 && testWorse ? ' (worse on test students: treat the swap with care)' : ''}`;
-  const rangeShift = exportRangeShift(rf, rangeFix.groups, useLive2 ? 'live2' : 'live');
-  const exported = useLive2
-    ? exportLiveModel(nm.gbLive2, globalAcc, { metricsOnEediTestStudents: live2Summary, oldModelMetricsOnEediTestStudents: liveSummary, whyThisModel: exportWhy, rangeShift, generatedAt: new Date().toISOString() }, LIVE2_FEATS, LIVE2_HOW, { maxTrees: live2MaxTrees(nm.info), maxDepth: nm.gbLive2.feat.length ? nm.info.improved.liveBoostedTrees.maxDepth : 0, note: `capped to keep the file small; the full ${NX}-feature model is not exported` })
-    : exportLiveModel(nm.gbLive, globalAcc, { metricsOnEediTestStudents: liveSummary, whyThisModel: exportWhy, rangeShift, generatedAt: new Date().toISOString() });
+  const vl = nm.info.improved.liveBoostedTrees; const vl3 = nm.info.coldStart.liveBoostedTrees;
+  const cur = useLive2 ? 'gbdtLive2' : 'gbdtLive';
+  const test3Worse = (nextRes.gbdtLive3.logLoss ?? 0) > (nextRes[cur].logLoss ?? 0) + 0.0005 || ((m20('gbdtLive3') ?? 0) > (m20(cur) ?? 0) + 0.05);
+  const exportWhy = `${useLive2 ? 'the improved live-feature trees replace it' : 'the old live-feature trees stay'}: held-out training students' log-loss ${f3(vl.validLogLoss)} improved against ${f3(vl.oldValidLogLoss)} old (decided before any test student); on test students next-answer log-loss ${f3(nextRes.gbdtLive2.logLoss)} against ${f3(nextRes.gbdtLive.logLoss)}, built 20-question tests ${f1(m20('gbdtLive2'))} against ${f1(m20('gbdtLive'))} points${useLive2 && testWorse ? ' (worse on test students: treat the swap with care)' : ''}`
+    + `. Cold start: ${ek === 'live3' ? 'the cold-start live-feature trees (with the class features) take the export' : 'the cold-start live-feature trees do not take the export'}: held-out training students' log-loss ${f3(vl3.validLogLoss)} against ${f3(Math.min(vl3.oldValidLogLoss ?? Infinity, useLive2 ? vl3.improvedValidLogLoss ?? Infinity : Infinity))} for the current choice; on test students next-answer log-loss ${f3(nextRes.gbdtLive3.logLoss)}, built 20-question tests ${f1(m20('gbdtLive3'))} points${ek === 'live3' && test3Worse ? ' (worse on test students: treat the swap with care)' : ''}`;
+  const rangeShift = exportRangeShift(rf, rangeFix.groups, ek);
+  const gen = { generatedAt: new Date().toISOString() };
+  const exported = ek === 'live3'
+    ? exportLiveModel(nm.gbLive3, globalAcc, { metricsOnEediTestStudents: live3Summary, improvedModelMetricsOnEediTestStudents: live2Summary, oldModelMetricsOnEediTestStudents: liveSummary, whyThisModel: exportWhy, rangeShift, kShrink: nm.info.coldStart.shrinkK.overall, kShrinkTopic: nm.info.coldStart.shrinkK.topic, classNote: 'The class inputs come from the OTHER students of the question\'s class (the teaching group the work was set to), counting only answers given before the moment of the prediction and never the student\'s own: ENARA can keep these class totals (overall, per top-level topic, per skill, classmates\' latest ratings) live as answers arrive. With no class, use g0 for the accuracies, 0 for the counts, the rating and the classmates, and the student\'s plain smoothed accuracy for the shrunk inputs.', ...gen }, LIVE3_FEATS, LIVE3_HOW, { maxTrees: nm.info.coldStart.liveBoostedTrees.maxRounds, maxDepth: nm.gbLive3.feat.length ? nm.info.coldStart.liveBoostedTrees.maxDepth : 0, note: `capped to keep the file small; the full ${NW}-feature model is not exported` })
+    : ek === 'live2'
+      ? exportLiveModel(nm.gbLive2, globalAcc, { metricsOnEediTestStudents: live2Summary, oldModelMetricsOnEediTestStudents: liveSummary, whyThisModel: exportWhy, rangeShift, ...gen }, LIVE2_FEATS, LIVE2_HOW, { maxTrees: live2MaxTrees(nm.info), maxDepth: nm.gbLive2.feat.length ? nm.info.improved.liveBoostedTrees.maxDepth : 0, note: `capped to keep the file small; the full ${NX}-feature model is not exported` })
+      : exportLiveModel(nm.gbLive, globalAcc, { metricsOnEediTestStudents: liveSummary, whyThisModel: exportWhy, rangeShift, ...gen });
   const parsed = JSON.parse(JSON.stringify(exported));
-  const chk = useLive2 ? exportCheck2 : exportCheck; const chkP = useLive2 ? exportCheckP2 : exportCheckP;
+  const chk = ek === 'live3' ? exportCheck3 : ek === 'live2' ? exportCheck2 : exportCheck; const chkP = ek === 'live3' ? exportCheckP3 : ek === 'live2' ? exportCheckP2 : exportCheckP;
   let exportMaxDiff = 0; chk.forEach((x, k) => { exportMaxDiff = Math.max(exportMaxDiff, Math.abs(evalExported(parsed, x) - chkP[k])); });
-  log(`live model export (${useLive2 ? 'improved' : 'old'}): ${exported.trees.length} trees; JSON vs model max P difference ${exportMaxDiff.toExponential(2)} on ${chk.length} test rows; ${exportWhy}`);
+  const exportedLabel = ek === 'live3' ? 'cold start' : ek === 'live2' ? 'improved' : 'old';
+  log(`live model export (${exportedLabel}): ${exported.trees.length} trees; JSON vs model max P difference ${exportMaxDiff.toExponential(2)} on ${chk.length} test rows; ${exportWhy}`);
   let assistments: unknown = null;
   if (o.assistMetrics) {
     try { assistments = JSON.parse(readFileSync(o.assistMetrics, 'utf8')); log(`ASSISTments metrics read from ${o.assistMetrics}`); } catch { log(`ASSISTments metrics not found at ${o.assistMetrics}; section marked as not run`); assistments = { notRun: true }; }
@@ -1861,7 +2108,8 @@ async function main() {
     noiseFloor: noise,
     longTests,
     rangeFix,
-    liveModel: { ...(useLive2 ? { ...nm.info.improved.liveBoostedTrees, maxRounds: nm.info.improved.liveBoostedTrees.maxRounds } : nm.info.liveBoostedTrees), exported: useLive2 ? 'improved' : 'old', whyThisModel: exportWhy, file: 'eedi_gbdt_model.json', exportedTrees: exported.trees.length, exportCheckMaxPDiff: exportMaxDiff, exportCheckRows: chk.length, ...(useLive2 ? live2Summary : liveSummary), old: { ...nm.info.liveBoostedTrees, ...liveSummary }, improved: { ...nm.info.improved.liveBoostedTrees, ...live2Summary } },
+    liveModel: { ...(ek === 'live3' ? nm.info.coldStart.liveBoostedTrees : ek === 'live2' ? { ...nm.info.improved.liveBoostedTrees, maxRounds: nm.info.improved.liveBoostedTrees.maxRounds } : nm.info.liveBoostedTrees), exported: exportedLabel === 'cold start' ? 'coldStart' : exportedLabel, whyThisModel: exportWhy, file: 'eedi_gbdt_model.json', exportedTrees: exported.trees.length, exportCheckMaxPDiff: exportMaxDiff, exportCheckRows: chk.length, ...(ek === 'live3' ? live3Summary : ek === 'live2' ? live2Summary : liveSummary), old: { ...nm.info.liveBoostedTrees, ...liveSummary }, improved: { ...nm.info.improved.liveBoostedTrees, ...live2Summary }, coldStart: { ...nm.info.coldStart.liveBoostedTrees, ...live3Summary } },
+    coldStart,
     assistments,
     newModels: nm.info,
     perSkillTop20: perSkill,
@@ -1962,7 +2210,7 @@ function improvementsSection(L: string[], m: any) {
   const imp = m.newModels?.improved; if (!imp || !m.longTests) return;
   const lt = m.longTests; const rf = m.rangeFix; const nq = m.nextQuiz; const na = m.nextAnswer; const nf = m.noiseFloor;
   const as = m.assistments && !m.assistments.notRun && m.assistments.improved ? m.assistments : null;
-  const lab = (k: string) => (k === 'testDirect' ? 'Improved: direct test-score model' : (MODEL_LABEL as Record<string, string>)[k] ?? as?.labels?.[k] ?? k);
+  const lab = (k: string) => (k === 'testDirect' ? 'Improved: direct test-score model' : k === 'testDirect3' ? 'Cold start: direct test-score model' : k === 'classGuess' ? 'class guess (classmates\' earlier accuracy)' : (MODEL_LABEL as Record<string, string>)[k] ?? as?.labels?.[k] ?? k);
   const bestK = (models: any, keys: string[]) => keys.filter((k) => models?.[k]?.maePct !== null && models?.[k]?.maePct !== undefined).reduce((a: string | null, k) => (a === null || models[k].maePct < models[a].maePct ? k : a), null);
   const grp = (key: string) => rf?.groups?.find((g: any) => g.key === key);
   const cv = (g: any, k: string) => g?.variants?.[k]?.coverage80 ?? null;
@@ -2007,14 +2255,34 @@ function improvementsSection(L: string[], m: any) {
   const arrow = (a: number | null, b: number | null, f: (v: number | null) => string) => `${f(a)} -> ${f(b)}`;
   const gap = (mae: number | null, fl: number | null) => (mae === null || fl === null ? null : mae - fl);
   L.push('## Improvements', '');
-  L.push('This round tried six ideas, each measured on test students with everything frozen at the test start, fitted on training students only (the old models stay in every table below, so the change is visible): (1) ability ratings and decay (an ability-adjusted question easiness from training students, online Elo-style ratings overall / per topic / per skill and the P(right) they expect, accuracies decayed by answers and by days, a difficulty-adjusted residual, PFA counts per skill); (2) test-level features (the test\'s mean easiness and spread, recent quiz scores, accuracy trend, how many of the test\'s skills the student has practised); (3) a direct test-score model trained on built tests and quiz attempts of training students, stacking the per-answer models with those features (boosted trees, median and 10th/90th percentile, 80% range by split conformal on held-out training students); (4) a small search over tree settings; (5) ASSISTments: its richer columns of earlier answers (hints, first action, bottom hint, attempts, first-response time) and a range from a quantile model of the score; (6) the noise floor recomputed per test kind.', '');
+  L.push('This round tried six ideas, each measured on test students with everything frozen at the test start, fitted on training students only (the old models stay in every table below, so the change is visible): (1) ability ratings and decay (an ability-adjusted question easiness from training students, online Elo-style ratings overall / per topic / per skill and the P(right) they expect, accuracies decayed by answers and by days, a difficulty-adjusted residual, PFA counts per skill); (2) test-level features (the test\'s mean easiness and spread, recent quiz scores, accuracy trend, how many of the test\'s skills the student has practised); (3) a direct test-score model trained on built tests and quiz attempts of training students, stacking the per-answer models with those features (boosted trees, median and 10th/90th percentile, 80% range by split conformal on held-out training students); (4) a small search over tree settings; (5) ASSISTments: its richer columns of earlier answers (hints, first action, bottom hint, attempts, first-response time) and a range from a quantile model of the score; (6) the noise floor recomputed per test kind; (7) cold start for students with little history: class features from the other students of the class (Eedi GroupId; ASSISTments student_class_id and school_id), only their answers before the test start, and the student\'s own accuracy shrunk toward the class\'s (rows at the end of the table, by the student\'s earlier answers).', '');
   L.push('Error = mean absolute error in points; in brackets the gap above the limit (old floor for both, so the gaps compare). Limit = noise floor of that test kind (from the old boosted trees\' per-question probabilities; in brackets from the improved trees\'). Simple guess = the student\'s running accuracy. Coverage target 78-82%.', '');
   L.push('| Test kind | Error, old best -> new best | Limit | Simple guess | 80% range coverage, old -> new |', '|---|---|---|---|---|');
-  for (const r of rows) {
+  const rowLine = (r: Row) => {
     const fl = r.floorNew !== null && r.floor !== null && Math.abs(r.floorNew - r.floor) >= 0.05 ? `${f1(r.floor)} (${f1(r.floorNew)})` : f1(r.floor);
     L.push(`| ${r.kind} (${r.count.toLocaleString('en-US')}) | ${arrow(r.oldMae, r.newMae, f1)} (gap ${arrow(gap(r.oldMae, r.floor), gap(r.newMae, r.floor), f1)}) | ${fl} | ${f1(r.simple)} | ${pc(r.covOld)} -> ${pc(r.covNew)} |`);
+  };
+  rows.forEach(rowLine);
+  // Cold start: the same test kinds split by the student's earlier answers; before = improved models, after = with class features.
+  const cs = m.coldStart; const cold: Row[] = [];
+  if (cs) {
+    const add = (kind: string, s2: any, beforeKeys: string[], afterKeys: string[], covB: string, covA: string) => {
+      if (!s2?.count) return;
+      const bK = bestK(s2.models, beforeKeys); const aK = bestK(s2.models, afterKeys);
+      cold.push({ kind, count: s2.count, oldK: bK, oldMae: bK ? s2.models[bK].maePct : null, newK: aK, newMae: aK ? s2.models[aK].maePct : null, floor: s2.floorPct, floorNew: null, simple: s2.models.runningAccuracy?.maePct ?? null,
+        covOld: s2.models[covB]?.coverage80 ?? null, covOldHow: lab(covB), covNew: s2.models[covA]?.coverage80 ?? null, covNewHow: lab(covA) });
+    };
+    for (const b of cs.builtTests ?? []) for (const h of b.byHistory) add(`Built ${b.questions}-question tests, ${h.history} earlier answers`, h, NEW_LONG, COLD_LONG, 'testDirect', 'testDirect3');
+    for (const h of cs.quizzes ?? []) add(`All Eedi quizzes, ${h.history} earlier answers`, h, ['gbdt2', 'gbdt2Median', 'gbdtLive2', 'quizDirect2'], ['gbdt3', 'gbdt3Median', 'gbdtLive3', 'quizDirect3'], 'quizDirect2', 'quizDirect3');
+    add('First quiz attempt, no earlier answer', cs.firstAttempts, ['gbdt2', 'gbdt2Median', 'gbdtLive2'], ['gbdt3', 'gbdt3Median', 'gbdtLive3'], 'gbdt2Median', 'gbdt3Median');
+    for (const h of as?.coldStart?.assignments ?? []) add(`ASSISTments, ${h.minProblems}+ problems, ${h.history} earlier answers (strictly frozen)`, h, ['gbdt2', 'gbdt2Median', 'asgDirectNoKind'], ['gbdt3', 'gbdt3Median', 'asgDirectNoKind3'], 'asgDirectNoKind', 'asgDirectNoKind3');
+    if (cold.length) {
+      L.push(`| **Cold start, by the student's earlier answers: error before -> after the class features** | | | | |`);
+      cold.forEach(rowLine);
+    }
   }
   L.push('', `Old best / new best model per row: ${rows.map((r) => `${r.kind}: ${r.oldK ? lab(r.oldK) : 'n/a'} / ${r.newK ? lab(r.newK) : 'n/a'}`).join('; ')}. Old range: ${[...new Set(rows.map((r) => r.covOldHow))].join(' or ')} (the best old range, section "Range fix"); new range: the direct model's 80% range (split conformal).`, '');
+  if (cold.length) L.push(`Cold-start rows: error of the best improved model (no class features) -> the best cold-start model (the same models refitted with the class features: classmates' answers strictly before the test start, the student left out); limit and simple guess (running accuracy; for first attempts the prior accuracy) for that group; coverage of ${[...new Set(cold.map((r) => `${r.covOldHow} -> ${r.covNewHow}`))].join(', ')}. Best models per row: ${cold.map((r) => `${r.kind}: ${r.oldK ? lab(r.oldK) : 'n/a'} -> ${r.newK ? lab(r.newK) : 'n/a'}`).join('; ')}.`, '');
 
   // Which ideas helped.
   L.push('### Which ideas helped, and by how much', '');
@@ -2056,8 +2324,29 @@ function improvementsSection(L: string[], m: any) {
     else L.push(`- ${r.kind}: no real change (${f1(r.oldMae)} -> ${f1(r.newMae)}).`);
     if (r.covNew !== null && r.covOld !== null) { const inT = (c: number) => c >= 0.78 - 1e-9 && c <= 0.82 + 1e-9; L.push(`  80% range: ${pc(r.covOld)} -> ${pc(r.covNew)} (${inT(r.covNew) ? 'in' : 'outside'} the 78-82% target${inT(r.covOld) && !inT(r.covNew) ? '; the old range was in it, so keep the old range here' : ''}).`); }
   }
+  if (cold.length) {
+    L.push('', '### Plain takeaways (cold start)', '');
+    for (const r of cold) {
+      if (r.oldMae === null || r.newMae === null) continue;
+      const d = r.newMae - r.oldMae; const g0 = gap(r.oldMae, r.floor); const g1 = gap(r.newMae, r.floor);
+      const closed = g0 !== null && g1 !== null && g0 > 0 ? (g0 - g1) / g0 : null;
+      const cov = r.covOld !== null && r.covNew !== null ? ` 80% range ${pc(r.covOld)} -> ${pc(r.covNew)}.` : '';
+      L.push(`- ${r.kind} (${r.count.toLocaleString('en-US')}): ${d <= -0.1 ? `class features help, ${f1(r.oldMae)} -> ${f1(r.newMae)} points (${sgn(d, 1)}; gap above the limit ${f1(g0)} -> ${f1(g1)}${closed !== null && (g1 as number) >= 0 ? `, ${pc(closed)} of it closed` : ''})` : d >= 0.1 ? `worse with the class features (${f1(r.oldMae)} -> ${f1(r.newMae)}); keep the improved model here` : `no real change (${f1(r.oldMae)} -> ${f1(r.newMae)})`}; simple guess ${f1(r.simple)}.${cov}`);
+    }
+    const fa = cs.firstAttempts?.models;
+    if (fa?.classGuess && fa?.runningAccuracy) L.push(`- First attempts: the class guess alone (classmates' earlier accuracy) ${f1(fa.classGuess.maePct)} points against the global guess ${f1(fa.runningAccuracy.maePct)}.`);
+    const na3 = (cs.nextAnswer ?? []).filter((h: any) => h.answers);
+    const naA = (as?.coldStart?.nextAnswer ?? []).filter((h: any) => h.models?.gbdt2?.n);
+    if (naA.length) L.push(`- ASSISTments next answer by history (log-loss, improved -> cold-start trees, class and school features): ${naA.map((h: any) => `${h.history} (${h.models.gbdt2.n.toLocaleString('en-US')} answers) ${f3(h.models.gbdt2.logLoss)} -> ${f3(h.models.gbdt3?.logLoss)}`).join('; ')}; shrink k = ${as.coldStart.shrinkK?.overall} (overall), ${as.coldStart.shrinkK?.skill} (skill); class and school numbers only from other students' answers with a smaller order_id than the assignment start (brute-force check: class max difference ${as.coldStart.classInfo?.classLeakCheck?.maxDiff ?? 'n/a'}, school ${as.coldStart.classInfo?.schoolLeakCheck?.maxDiff ?? 'n/a'}).`);
+    if (na3.length) L.push(`- Next answer by history (log-loss, improved -> cold-start trees; live-feature trees in brackets): ${na3.map((h: any) => `${h.history} (${h.answers.toLocaleString('en-US')} answers) ${f3(h.models.gbdt2?.logLoss)} -> ${f3(h.models.gbdt3?.logLoss)} (${f3(h.models.gbdtLive2?.logLoss)} -> ${f3(h.models.gbdtLive3?.logLoss)})`).join('; ')}.`);
+    const c3 = imp && m.newModels?.coldStart;
+    if (c3?.boostedTrees?.featureGainShare) { const cn = new Set<string>(CLASS_NAMES as readonly string[]); const sh = c3.boostedTrees.featureGainShare.filter((x: any) => cn.has(x.feature)); L.push(`- Class features among the top 15 inputs of the cold-start correction trees (share of their split gain): ${sh.length ? sh.map((x: any) => `${x.feature} ${pc(x.share)}`).join(', ') : 'none'}. Shrink weight k = ${c3.shrinkK?.overall} (overall), ${c3.shrinkK?.topic} (topic), fitted on training students.`); }
+    const ci = cs.classInfo;
+    if (ci?.used) L.push(`- No leak: class numbers use only other students' answers strictly before the test start (Eedi DateAnswered), never the student's own; a brute-force check on ${ci.leakCheck?.queries} sampled answers matched exactly (max difference ${ci.leakCheck?.maxDiff}). ${ci.classes?.toLocaleString?.('en-US') ?? ci.classes} classes, ${ci.answersWithClass?.toLocaleString?.('en-US')} answers with a class; index and rating pass ${ci.seconds}s.`);
+    else if (ci) L.push('- The answer file has no class (GroupId): the class features stayed at their defaults, so the cold-start rows only repeat the improved models.');
+  }
   const lm = m.liveModel;
-  if (lm?.whyThisModel) L.push(`- Live export (\`docs/tutor/eedi_gbdt_model.json\`): ${lm.exported === 'improved' ? 'replaced, because' : 'unchanged:'} ${lm.whyThisModel}. ${lm.exported === 'improved' ? 'All its inputs can be computed live from ENARA\'s own answer log (recipes in the file); the question easiness and the question accuracy must come from ENARA\'s own students.' : ''}`);
+  if (lm?.whyThisModel) L.push(`- Live export (\`docs/tutor/eedi_gbdt_model.json\`): ${lm.exported === 'old' ? 'unchanged:' : 'replaced, because'} ${lm.whyThisModel}. ${lm.exported !== 'old' ? `All its inputs can be computed live from ENARA's own answer log (recipes in the file); the question easiness and the question accuracy must come from ENARA's own students${lm.exported === 'coldStart' ? '; the class inputs from the live class totals of the other students in the class (classNote in the file)' : ''}.` : ''}`);
   L.push('');
 }
 
@@ -2198,7 +2487,8 @@ function report(m: any, testUsed: number): string {
     L.push('', '## Live-feature model (for ENARA)', '');
     L.push(`- Boosted trees on the ${lm.features.length} features ENARA can compute live (${lm.features.join(', ')}). ${lm.trees} trees, depth ${lm.maxDepth} (capped at ${lm.maxRounds} trees, depth ${lm.maxDepth}, to keep the file small), learning rate ${lm.learningRate}; same training rows as the full boosted trees.`);
     L.push(`- Next answer: AUC ${f3(lm.nextAnswer.auc)}, log-loss ${f3(lm.nextAnswer.logLoss)} (full 29-feature boosted trees ${f3(na.gbdt.auc)} / ${f3(na.gbdt.logLoss)}). Quiz MAE ${f1(lm.quizMaePct)} points (full ${f1(nq.gbdt.maePct)}). Built tests: ${Object.entries(lm.builtTestMaePct ?? {}).map(([k, v]) => `${k} questions ${f1(v as number | null)}`).join(', ')}.`);
-    L.push(`- Uses most (share of split gain): ${lm.featureGainShare.slice(0, 6).map((x: { feature: string; share: number }) => `${x.feature} ${pc(x.share)}`).join(', ')}.`);
+    if (lm.exported === 'coldStart') L.push(`- Cold-start version: the improved live-feature trees plus ${lm.correctionTrees} correction trees that also read the class inputs (classmates' earlier answers, the student left out; shrink k = ${m.newModels?.coldStart?.shrinkK?.overall} / ${m.newModels?.coldStart?.shrinkK?.topic}). ENARA can keep the class totals live; recipes and classNote in the file.`);
+    L.push(`- Uses most (share of split gain${lm.gainShareOf ? `, ${lm.gainShareOf}` : ''}): ${lm.featureGainShare.slice(0, 6).map((x: { feature: string; share: number }) => `${x.feature} ${pc(x.share)}`).join(', ')}.`);
     L.push(`- Exported to \`docs/tutor/${lm.file}\` (${lm.exportedTrees} trees, feature order and how each feature is computed). Check: the JSON, read back and walked as written, gives the same P(correct) as the model in memory on ${n0(lm.exportCheckRows)} test answers (max difference ${lm.exportCheckMaxPDiff.toExponential(1)}).`);
     L.push('- Its KT input uses the Eedi-fitted KT settings; ENARA\'s live settings differ, so that input will be shifted until ENARA fits its own settings (or the model is refitted without it).');
   }

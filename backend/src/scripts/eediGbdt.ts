@@ -110,6 +110,11 @@ export interface GbdtOpts {
   stride?: number;
   /** Stop adding trees after this many seconds (keeps the best round so far). Default: no limit. */
   maxSeconds?: number;
+  /**
+   * Start from these raw scores (margins) of the training and validation rows instead of a constant: the trees then fit what an
+   * earlier model left (base 0). Stack the result on that model with stackGbdt.
+   */
+  init?: { train: ArrayLike<number>; valid: ArrayLike<number> };
 }
 
 /** A fitted model. Trees are stored flat: node arrays, leaf when feat = -1. */
@@ -122,6 +127,19 @@ export interface Gbdt {
   trainLoss: number[]; validLoss: number[];
   gainByFeature: number[];
   seconds: number;
+}
+
+/**
+ * One model from two: second was fitted with init = first's raw scores (on the same rows, with at least first's features in the
+ * same columns), so the raw score of the result is first's plus second's. F = second's width.
+ */
+export function stackGbdt(first: Gbdt, second: Gbdt): Gbdt {
+  const g = new Array(second.F).fill(0); first.gainByFeature.forEach((v, i) => { g[i] += v; }); second.gainByFeature.forEach((v, i) => { g[i] += v; });
+  return {
+    ...second, F: second.F, base: first.base + second.base,
+    feat: [...first.feat, ...second.feat], thr: [...first.thr, ...second.thr], left: [...first.left, ...second.left], right: [...first.right, ...second.right], value: [...first.value, ...second.value],
+    bestRound: first.bestRound + second.bestRound, gainByFeature: g, seconds: first.seconds + second.seconds,
+  };
 }
 
 /** Raw score (margin for logloss, value for quantile) of one row of raw features x (offset o, F wide). */
@@ -165,13 +183,17 @@ export function fitGbdt(X: Float32Array, y: Float32Array, n: number, F: number, 
   const r = rng32(o.seed + 1);
   // Base score.
   let base: number;
-  if (o.loss.kind === 'logloss') { let s = 0; for (let i = 0; i < n; i += 1) s += y[i]; const p = Math.min(1 - 1e-6, Math.max(1e-6, s / n)); base = Math.log(p / (1 - p)); } else base = quantileOf(y, n, o.loss.alpha);
+  if (o.init) base = 0;
+  else if (o.loss.kind === 'logloss') { let s = 0; for (let i = 0; i < n; i += 1) s += y[i]; const p = Math.min(1 - 1e-6, Math.max(1e-6, s / n)); base = Math.log(p / (1 - p)); } else base = quantileOf(y, n, o.loss.alpha);
   const F_ = new Float64Array(n).fill(base);
   const Fv = new Float64Array(valid.n).fill(base);
+  if (o.init) { for (let i = 0; i < n; i += 1) F_[i] = o.init.train[i]; for (let i = 0; i < valid.n; i += 1) Fv[i] = o.init.valid[i]; }
+  // With init, the starting loss counts as round 0: no tree is kept unless one improves on it.
+  let best = Infinity; let bestRound = 0;
+  if (o.init) { let v0 = 0; for (let i = 0; i < valid.n; i += 1) v0 += lossValue(o.loss, valid.y[i], Fv[i]); best = v0 / Math.max(1, valid.n); }
   const g = new Float32Array(n); const h = new Float32Array(n);
   const rows = new Int32Array(n); const tmp = new Int32Array(n);
   const model: Gbdt = { F, base, feat: [], thr: [], left: [], right: [], value: [], loss: o.loss, bestRound: 0, trainLoss: [], validLoss: [], gainByFeature: new Array(F).fill(0), seconds: 0 };
-  let best = Infinity; let bestRound = 0;
   const histSize = F * NB;
   const resid = new Float64Array(n);
 

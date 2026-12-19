@@ -13,6 +13,10 @@
 # easiness as features, a small search over tree settings, direct test-score models for quizzes and built tests, and for
 # ASSISTments its richer columns (hints, attempts, first-response time), 5-fold cross-fitted trees and a direct assignment model;
 # old models stay in the tables. About 25-30 more minutes than before (well inside the 90-minute job limit).
+# Cold start (eediClass.ts; cold-start rows of "Improvements"): class features from other students' earlier answers (Eedi GroupId;
+# ASSISTments student_class_id / school_id), leak-checked by brute force; cold-start versions of the improved trees, live-feature
+# trees and direct test-score models (time-capped); results by the student's earlier answers. On a full-size synthetic file
+# (15.6M answers) this added about 19 minutes locally (55 -> 75 min), so roughly 60-65 minutes on the runner (90-minute limit).
 # Data is never committed.
 # Runs on a push to claude/tutor-lms-eedi-sim that changes the script or this file, or by hand (workflow_dispatch).
 name: eedi-sim
@@ -26,6 +30,7 @@ on:
       - 'backend/src/scripts/assistSim.ts'
       - 'backend/src/scripts/eediRange.ts'
       - 'backend/src/scripts/eediBoost.ts'
+      - 'backend/src/scripts/eediClass.ts'
       - '.github/workflows/eedi-sim.yml'
   workflow_dispatch:
     inputs:
