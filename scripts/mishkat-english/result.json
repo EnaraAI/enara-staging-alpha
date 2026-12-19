@@ -1,0 +1,771 @@
+{
+ "ellipse": {
+  "n_sample": 200,
+  "n_both": 152,
+  "n_mishkat": 200,
+  "mishkat_all": {
+   "grammar_accuracy": {
+    "n": 200,
+    "exact": 0.71,
+    "qwk": 0.565,
+    "model_mean": 0.8,
+    "human_mean": 0.89,
+    "over": 0.1,
+    "under": 0.19,
+    "spearman_raw": 0.717,
+    "confusion": [
+     [
+      34,
+      15,
+      0
+     ],
+     [
+      19,
+      100,
+      5
+     ],
+     [
+      0,
+      19,
+      8
+     ]
+    ],
+    "rater1_vs_rater2_qwk": 0.426,
+    "vs_single_rater_qwk": [
+     0.42,
+     0.513
+    ],
+    "rater1_vs_rater2_exact": 0.57,
+    "by_length_short": {
+     "words_cut": 395,
+     "n": 100,
+     "exact": 0.72,
+     "qwk": 0.547,
+     "model_mean": 0.74,
+     "human_mean": 0.92,
+     "over": 0.05,
+     "under": 0.23
+    },
+    "by_length_long": {
+     "words_cut": 395,
+     "n": 100,
+     "exact": 0.7,
+     "qwk": 0.584,
+     "model_mean": 0.86,
+     "human_mean": 0.86,
+     "over": 0.15,
+     "under": 0.15
+    }
+   },
+   "vocabulary_range": {
+    "n": 200,
+    "exact": 0.75,
+    "qwk": 0.457,
+    "model_mean": 0.95,
+    "human_mean": 1.0,
+    "over": 0.1,
+    "under": 0.15,
+    "spearman_raw": 0.701,
+    "confusion": [
+     [
+      13,
+      15,
+      0
+     ],
+     [
+      10,
+      129,
+      5
+     ],
+     [
+      0,
+      20,
+      8
+     ]
+    ],
+    "rater1_vs_rater2_qwk": 0.349,
+    "vs_single_rater_qwk": [
+     0.366,
+     0.333
+    ],
+    "rater1_vs_rater2_exact": 0.545,
+    "by_length_short": {
+     "words_cut": 395,
+     "n": 100,
+     "exact": 0.75,
+     "qwk": 0.354,
+     "model_mean": 0.86,
+     "human_mean": 0.99,
+     "over": 0.06,
+     "under": 0.19
+    },
+    "by_length_long": {
+     "words_cut": 395,
+     "n": 100,
+     "exact": 0.75,
+     "qwk": 0.528,
+     "model_mean": 1.04,
+     "human_mean": 1.01,
+     "over": 0.14,
+     "under": 0.11
+    }
+   },
+   "organisation": {
+    "n": 200,
+    "exact": 0.62,
+    "qwk": 0.432,
+    "model_mean": 0.83,
+    "human_mean": 0.85,
+    "over": 0.18,
+    "under": 0.2,
+    "spearman_raw": 0.554,
+    "confusion": [
+     [
+      27,
+      32,
+      0
+     ],
+     [
+      18,
+      90,
+      4
+     ],
+     [
+      0,
+      22,
+      7
+     ]
+    ],
+    "rater1_vs_rater2_qwk": 0.389,
+    "vs_single_rater_qwk": [
+     0.345,
+     0.376
+    ],
+    "rater1_vs_rater2_exact": 0.505,
+    "by_length_short": {
+     "words_cut": 395,
+     "n": 100,
+     "exact": 0.66,
+     "qwk": 0.419,
+     "model_mean": 0.75,
+     "human_mean": 0.81,
+     "over": 0.14,
+     "under": 0.2
+    },
+    "by_length_long": {
+     "words_cut": 395,
+     "n": 100,
+     "exact": 0.58,
+     "qwk": 0.433,
+     "model_mean": 0.91,
+     "human_mean": 0.89,
+     "over": 0.22,
+     "under": 0.2
+    }
+   },
+   "mechanics": {
+    "n": 200,
+    "exact": 0.62,
+    "qwk": 0.449,
+    "model_mean": 0.75,
+    "human_mean": 0.785,
+    "over": 0.175,
+    "under": 0.205,
+    "spearman_raw": 0.654,
+    "confusion": [
+     [
+      39,
+      27,
+      0
+     ],
+     [
+      23,
+      80,
+      8
+     ],
+     [
+      1,
+      17,
+      5
+     ]
+    ],
+    "rater1_vs_rater2_qwk": 0.395,
+    "vs_single_rater_qwk": [
+     0.41,
+     0.39
+    ],
+    "rater1_vs_rater2_exact": 0.495,
+    "by_length_short": {
+     "words_cut": 395,
+     "n": 100,
+     "exact": 0.68,
+     "qwk": 0.452,
+     "model_mean": 0.67,
+     "human_mean": 0.74,
+     "over": 0.13,
+     "under": 0.19
+    },
+    "by_length_long": {
+     "words_cut": 395,
+     "n": 100,
+     "exact": 0.56,
+     "qwk": 0.437,
+     "model_mean": 0.83,
+     "human_mean": 0.83,
+     "over": 0.22,
+     "under": 0.22
+    }
+   }
+  },
+  "grammar_accuracy": {
+   "mishkat": {
+    "n": 152,
+    "exact": 0.678,
+    "qwk": 0.531,
+    "model_mean": 0.809,
+    "human_mean": 0.921,
+    "over": 0.105,
+    "under": 0.217,
+    "spearman_raw": 0.704
+   },
+   "claude": {
+    "n": 152,
+    "exact": 0.651,
+    "qwk": 0.23,
+    "model_mean": 0.993,
+    "human_mean": 0.921,
+    "over": 0.211,
+    "under": 0.138,
+    "spearman_raw": 0.336
+   },
+   "mishkat_vs_claude": {
+    "exact": 0.711,
+    "qwk": 0.286
+   },
+   "rater1_vs_rater2": {
+    "exact": 0.559,
+    "qwk": 0.409,
+    "spearman_raw": 0.53
+   },
+   "mishkat_vs_single_rater_qwk": [
+    0.409,
+    0.486
+   ],
+   "claude_vs_single_rater_qwk": [
+    0.17,
+    0.197
+   ],
+   "by_length_short": {
+    "words_cut": 397,
+    "mishkat": {
+     "n": 76,
+     "exact": 0.697,
+     "qwk": 0.515,
+     "model_mean": 0.737,
+     "human_mean": 0.961,
+     "over": 0.039,
+     "under": 0.263
+    },
+    "claude": {
+     "n": 76,
+     "exact": 0.645,
+     "qwk": 0.182,
+     "model_mean": 1.0,
+     "human_mean": 0.961,
+     "over": 0.197,
+     "under": 0.158
+    }
+   },
+   "by_length_long": {
+    "words_cut": 397,
+    "mishkat": {
+     "n": 76,
+     "exact": 0.658,
+     "qwk": 0.551,
+     "model_mean": 0.882,
+     "human_mean": 0.882,
+     "over": 0.171,
+     "under": 0.171
+    },
+    "claude": {
+     "n": 76,
+     "exact": 0.658,
+     "qwk": 0.273,
+     "model_mean": 0.987,
+     "human_mean": 0.882,
+     "over": 0.224,
+     "under": 0.118
+    }
+   },
+   "confusion_mishkat": [
+    [
+     23,
+     12,
+     0
+    ],
+    [
+     17,
+     73,
+     4
+    ],
+    [
+     0,
+     16,
+     7
+    ]
+   ],
+   "confusion_claude": [
+    [
+     5,
+     30,
+     0
+    ],
+    [
+     1,
+     91,
+     2
+    ],
+    [
+     0,
+     20,
+     3
+    ]
+   ]
+  },
+  "vocabulary_range": {
+   "mishkat": {
+    "n": 152,
+    "exact": 0.75,
+    "qwk": 0.457,
+    "model_mean": 0.961,
+    "human_mean": 1.0,
+    "over": 0.105,
+    "under": 0.145,
+    "spearman_raw": 0.716
+   },
+   "claude": {
+    "n": 152,
+    "exact": 0.724,
+    "qwk": 0.348,
+    "model_mean": 1.02,
+    "human_mean": 1.0,
+    "over": 0.145,
+    "under": 0.132,
+    "spearman_raw": 0.379
+   },
+   "mishkat_vs_claude": {
+    "exact": 0.822,
+    "qwk": 0.511
+   },
+   "rater1_vs_rater2": {
+    "exact": 0.546,
+    "qwk": 0.385,
+    "spearman_raw": 0.38
+   },
+   "mishkat_vs_single_rater_qwk": [
+    0.387,
+    0.336
+   ],
+   "claude_vs_single_rater_qwk": [
+    0.244,
+    0.274
+   ],
+   "by_length_short": {
+    "words_cut": 397,
+    "mishkat": {
+     "n": 76,
+     "exact": 0.737,
+     "qwk": 0.333,
+     "model_mean": 0.842,
+     "human_mean": 1.0,
+     "over": 0.053,
+     "under": 0.211
+    },
+    "claude": {
+     "n": 76,
+     "exact": 0.737,
+     "qwk": 0.258,
+     "model_mean": 0.961,
+     "human_mean": 1.0,
+     "over": 0.105,
+     "under": 0.158
+    }
+   },
+   "by_length_long": {
+    "words_cut": 397,
+    "mishkat": {
+     "n": 76,
+     "exact": 0.763,
+     "qwk": 0.55,
+     "model_mean": 1.079,
+     "human_mean": 1.0,
+     "over": 0.158,
+     "under": 0.079
+    },
+    "claude": {
+     "n": 76,
+     "exact": 0.711,
+     "qwk": 0.421,
+     "model_mean": 1.079,
+     "human_mean": 1.0,
+     "over": 0.184,
+     "under": 0.105
+    }
+   },
+   "confusion_mishkat": [
+    [
+     9,
+     12,
+     0
+    ],
+    [
+     8,
+     98,
+     4
+    ],
+    [
+     0,
+     14,
+     7
+    ]
+   ],
+   "confusion_claude": [
+    [
+     5,
+     15,
+     1
+    ],
+    [
+     7,
+     97,
+     6
+    ],
+    [
+     0,
+     13,
+     8
+    ]
+   ]
+  },
+  "organisation": {
+   "mishkat": {
+    "n": 152,
+    "exact": 0.625,
+    "qwk": 0.447,
+    "model_mean": 0.829,
+    "human_mean": 0.849,
+    "over": 0.178,
+    "under": 0.197,
+    "spearman_raw": 0.535
+   },
+   "claude": {
+    "n": 152,
+    "exact": 0.355,
+    "qwk": 0.105,
+    "model_mean": 1.625,
+    "human_mean": 0.849,
+    "over": 0.625,
+    "under": 0.02,
+    "spearman_raw": 0.194
+   },
+   "mishkat_vs_claude": {
+    "exact": 0.276,
+    "qwk": 0.194
+   },
+   "rater1_vs_rater2": {
+    "exact": 0.467,
+    "qwk": 0.331,
+    "spearman_raw": 0.374
+   },
+   "mishkat_vs_single_rater_qwk": [
+    0.344,
+    0.374
+   ],
+   "claude_vs_single_rater_qwk": [
+    0.184,
+    0.099
+   ],
+   "by_length_short": {
+    "words_cut": 397,
+    "mishkat": {
+     "n": 76,
+     "exact": 0.658,
+     "qwk": 0.39,
+     "model_mean": 0.737,
+     "human_mean": 0.816,
+     "over": 0.132,
+     "under": 0.211
+    },
+    "claude": {
+     "n": 76,
+     "exact": 0.342,
+     "qwk": 0.106,
+     "model_mean": 1.566,
+     "human_mean": 0.816,
+     "over": 0.632,
+     "under": 0.026
+    }
+   },
+   "by_length_long": {
+    "words_cut": 397,
+    "mishkat": {
+     "n": 76,
+     "exact": 0.592,
+     "qwk": 0.48,
+     "model_mean": 0.921,
+     "human_mean": 0.882,
+     "over": 0.224,
+     "under": 0.184
+    },
+    "claude": {
+     "n": 76,
+     "exact": 0.368,
+     "qwk": 0.1,
+     "model_mean": 1.684,
+     "human_mean": 0.882,
+     "over": 0.618,
+     "under": 0.013
+    }
+   },
+   "confusion_mishkat": [
+    [
+     22,
+     23,
+     0
+    ],
+    [
+     13,
+     68,
+     4
+    ],
+    [
+     0,
+     17,
+     5
+    ]
+   ],
+   "confusion_claude": [
+    [
+     2,
+     17,
+     26
+    ],
+    [
+     1,
+     32,
+     52
+    ],
+    [
+     0,
+     2,
+     20
+    ]
+   ]
+  },
+  "mechanics": {
+   "mishkat": {
+    "n": 152,
+    "exact": 0.599,
+    "qwk": 0.451,
+    "model_mean": 0.783,
+    "human_mean": 0.789,
+    "over": 0.197,
+    "under": 0.204,
+    "spearman_raw": 0.655
+   },
+   "claude": {
+    "n": 152,
+    "exact": 0.645,
+    "qwk": 0.38,
+    "model_mean": 0.796,
+    "human_mean": 0.789,
+    "over": 0.184,
+    "under": 0.171,
+    "spearman_raw": 0.468
+   },
+   "mishkat_vs_claude": {
+    "exact": 0.75,
+    "qwk": 0.504
+   },
+   "rater1_vs_rater2": {
+    "exact": 0.474,
+    "qwk": 0.408,
+    "spearman_raw": 0.418
+   },
+   "mishkat_vs_single_rater_qwk": [
+    0.399,
+    0.384
+   ],
+   "claude_vs_single_rater_qwk": [
+    0.328,
+    0.323
+   ],
+   "by_length_short": {
+    "words_cut": 397,
+    "mishkat": {
+     "n": 76,
+     "exact": 0.684,
+     "qwk": 0.497,
+     "model_mean": 0.697,
+     "human_mean": 0.776,
+     "over": 0.118,
+     "under": 0.197
+    },
+    "claude": {
+     "n": 76,
+     "exact": 0.658,
+     "qwk": 0.367,
+     "model_mean": 0.789,
+     "human_mean": 0.776,
+     "over": 0.184,
+     "under": 0.158
+    }
+   },
+   "by_length_long": {
+    "words_cut": 397,
+    "mishkat": {
+     "n": 76,
+     "exact": 0.513,
+     "qwk": 0.413,
+     "model_mean": 0.868,
+     "human_mean": 0.803,
+     "over": 0.276,
+     "under": 0.211
+    },
+    "claude": {
+     "n": 76,
+     "exact": 0.632,
+     "qwk": 0.392,
+     "model_mean": 0.803,
+     "human_mean": 0.803,
+     "over": 0.184,
+     "under": 0.184
+    }
+   },
+   "confusion_mishkat": [
+    [
+     28,
+     23,
+     0
+    ],
+    [
+     16,
+     59,
+     7
+    ],
+    [
+     0,
+     15,
+     4
+    ]
+   ],
+   "confusion_claude": [
+    [
+     24,
+     27,
+     0
+    ],
+    [
+     8,
+     73,
+     1
+    ],
+    [
+     1,
+     17,
+     1
+    ]
+   ]
+  }
+ },
+ "asap2": {
+  "n_sample": 100,
+  "n_both": 0,
+  "n_mishkat": 100,
+  "mishkat_all": {
+   "overall": {
+    "n": 100,
+    "exact": 0.86,
+    "qwk": 0.765,
+    "model_mean": 0.64,
+    "human_mean": 0.66,
+    "over": 0.06,
+    "under": 0.08,
+    "spearman_raw": 0.829,
+    "confusion": [
+     [
+      33,
+      6,
+      0
+     ],
+     [
+      5,
+      51,
+      0
+     ],
+     [
+      0,
+      3,
+      2
+     ]
+    ],
+    "by_length_short": {
+     "words_cut": 334,
+     "n": 50,
+     "exact": 0.86,
+     "qwk": 0.66,
+     "model_mean": 0.28,
+     "human_mean": 0.3,
+     "over": 0.06,
+     "under": 0.08
+    },
+    "by_length_long": {
+     "words_cut": 334,
+     "n": 50,
+     "exact": 0.86,
+     "qwk": 0.462,
+     "model_mean": 1.0,
+     "human_mean": 1.02,
+     "over": 0.06,
+     "under": 0.08
+    },
+    "by_prompt": {
+     "\"A Cowboy Who Rode the Waves\"": {
+      "n": 11,
+      "qwk": 0.441,
+      "exact": 0.727
+     },
+     "Driverless cars": {
+      "n": 36,
+      "qwk": 0.735,
+      "exact": 0.889
+     },
+     "Exploring Venus": {
+      "n": 25,
+      "qwk": 0.819,
+      "exact": 0.88
+     },
+     "Facial action coding system": {
+      "n": 20,
+      "qwk": 0.737,
+      "exact": 0.85
+     },
+     "The Face on Mars": {
+      "n": 8,
+      "qwk": 0.75,
+      "exact": 0.875
+     }
+    }
+   }
+  }
+ },
+ "run": {
+  "paid_run": 50486524097,
+  "rescore_run": 50487769248,
+  "claude_usd": 2.9029,
+  "modal_app_usd": 0.0923,
+  "claude_model": "claude-opus-5-5",
+  "mishkat": "mishkat-r3-a28dd1e",
+  "note": "Claude stopped at its $2.80 cap after 152 ELLIPSE essays; no Claude marks on ASAP 2.0"
+ }
+}
