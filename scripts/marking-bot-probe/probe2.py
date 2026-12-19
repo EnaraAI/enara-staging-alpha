@@ -40,7 +40,7 @@ for name, codes in (('bot rubric (4, no mechanics)', BOT), ('eval rubric (5)', F
     with ThreadPoolExecutor(16) as ex: preds = list(ex.map(lambda r: grade(P.get(int(r['prompt_id']), ''), r['essay'], codes), rows))
     buckets = {}
     for r, p in zip(rows, preds):
-        if not p: continue
+        if not p or any(p.get(c) is None for c in BOT): continue
         w = len(r['essay'].split()); k = '<200 words' if w < 200 else ('200-299' if w < 300 else '300+')
         h = human(r); bk = buckets.setdefault(k, {'n': 0, 'exact': 0, 'cells': 0, 'pred': 0, 'hum': 0, 'alltop': 0, 'humtop': 0})
         bk['n'] += 1; bk['alltop'] += all(p[c] == 2 for c in BOT); bk['humtop'] += all(h[c] == 2 for c in BOT)
@@ -56,5 +56,5 @@ print('\n== 7 test essays (teacher key mapped like LAILA: task, grammar, vocabul
 for i, p in enumerate(d['papers'][:7], 1):
     rel, st, vo, org = key[i]; h = [min(2, rel), b(st), b(vo), b(org)]
     g4 = grade(d['question'], p['answer'], BOT); g5 = grade(d['question'], p['answer'], FULL)
-    f = lambda g: '-' if not g else f"{sum(g[c] for c in BOT)}/8 {[g[c] for c in BOT]}"
+    f = lambda g: '-' if not g or any(g.get(c) is None for c in BOT) else f"{sum(g[c] for c in BOT)}/8 {[g[c] for c in BOT]}"
     print(f"{p['paper']}\twords={len(p['answer'].split())}\tkey {sum(h)}/8 {h}\tbot rubric {f(g4)}\teval rubric {f(g5)}")
