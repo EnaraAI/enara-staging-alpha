@@ -42,7 +42,8 @@ jobs:
           B=https://huggingface.co/datasets/a-alnaggar/khatt-paragraphs/resolve/main
           curl -sSfL --retry 3 -o "$D/img.tgz" "$B/khatt-paragraphs-images.tar.gz"
           curl -sSfL --retry 3 -o "$D/txt.tgz" "$B/khatt-paragraphs-text.tar.gz"
-          sha256sum "$D/img.tgz" "$D/txt.tgz" | sed "s#$D/##"
+          echo "4dc1086155cd0d54a0a64d88136c745ae6ef283826658a098b55e13b6806d60b  $D/img.tgz" | sha256sum -c -
+          echo "0d7c84048c0f260abbd1115509586f006db4d9f57ffbbe2d76ecc79b02b7cc10  $D/txt.tgz" | sha256sum -c -
           tar -xzf "$D/img.tgz" -C "$D/img"; tar -xzf "$D/txt.tgz" -C "$D/txt"
           python -I scripts/mishkat-handwriting/data.py "$D/img" "$D/txt" "$N_PAGES" "$RUNNER_TEMP/sample.json"
       - name: Claude reads the pages (paid, [run] only)
