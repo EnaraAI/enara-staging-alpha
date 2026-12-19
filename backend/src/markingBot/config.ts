@@ -10,7 +10,8 @@ export function markingBotConfig(env: NodeJS.ProcessEnv = process.env): MarkingB
   const enabled = (env.LMS_MARKING_BOT_ENABLED ?? '').trim().toLowerCase() === 'true';
   const token = (env.TELEGRAM_BOT_TOKEN ?? '').trim();
   const secret = (env.TELEGRAM_WEBHOOK_SECRET ?? '').trim();
-  const free = Number((env.LMS_MARKING_BOT_FREE_PAPERS ?? '').trim());
+  const freeRaw = (env.LMS_MARKING_BOT_FREE_PAPERS ?? '').trim();
+  const free = freeRaw === '' ? NaN : Number(freeRaw); // unset or empty means the default, not 0 (Number('') is 0)
   let appUrl = '';
   try { appUrl = getConfig().appUrl; } catch { appUrl = ''; }
   return {
