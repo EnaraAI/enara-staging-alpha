@@ -39,13 +39,20 @@ can be linked when the teacher makes an account.
 and reuse the core. Route: `POST /api/marking-bot/telegram/webhook`. Tests: `backend/test/markingBot.test.ts`.
 
 ## Switching it on (lms-test only; test.enara.app stays frozen)
-Owner steps, never in chat:
+lms-test runs on the ENARA KSA server (Riyadh), which pulls `lms-test-live` by itself every 2 minutes and reads its secrets from its
+own env file (docs/lms/CONTINUOUS_DELIVERY.md). The repository does not name that file or how it is edited, so the two secrets below
+are added there by whoever looks after the server, next to the server's other keys. They are never put in GitHub, in the repository
+or in chat. Owner steps:
 1. In Telegram, open @BotFather, `/newbot`, pick a name and a username; copy the token.
-2. In Vercel, project `enara-lms-test`, Settings > Environment Variables, Production, add as **Sensitive**:
+2. On the KSA server, in lms-test's env file, add:
    - `TELEGRAM_BOT_TOKEN`: the token from BotFather.
    - `TELEGRAM_WEBHOOK_SECRET`: any random string of 16 to 256 letters, digits, `_` or `-` (e.g. a password manager's generator).
-3. Merge the PR (its `deploy/lms-test.flags.json` entry sets `LMS_MARKING_BOT_ENABLED=true` on the next deploy), and redeploy.
+   Each new version the server starts reads that file, so the next deploy picks them up.
+3. This PR is a draft so the E2E pipeline does not merge it on its own. Mark it "Ready for review" when you want it live: after the E2E
+   suite passes, the pipeline merges it, and the server deploys it and sets `LMS_MARKING_BOT_ENABLED=true` from
+   `deploy/lms-test.flags.json`.
 4. Tell Telegram where to send updates: open this in your own browser once, with your two values in place of the brackets:
    `https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://lms-test.enara.app/api/marking-bot/telegram/webhook&secret_token=<SECRET>&allowed_updates=["message","callback_query"]`
    It answers `{"ok":true,...}`.
-Rollback: remove `LMS_MARKING_BOT_ENABLED` (the webhook answers 404), or delete the webhook with `.../bot<TOKEN>/deleteWebhook`.
+Rollback: remove the flag's entry from `deploy/lms-test.flags.json` and set `LMS_MARKING_BOT_ENABLED` off in the server's env file
+(the pipeline never removes a variable), or delete the webhook with `.../bot<TOKEN>/deleteWebhook`.
