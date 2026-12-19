@@ -1,7 +1,7 @@
 # Essay-type test, step 1 (CPU): LAILA's 200 held-out essays (r3 never trained on them) and all 195 QAES essays (never trained on),
 # each labelled with its prompt's genre, one r3 request each (question = the prompt's own Arabic text, the LMS Arabic essay rubric
 # with all 5 criteria). Writes requests.jsonl and labels.json (numbers only). Prints the prompt texts so the genre labels can be checked.
-# Usage: python -I build.py DATA_DIR rubric.json requests.jsonl labels.json
+# Usage: python -I build.py DATA_DIR rubric.json requests.jsonl labels.json [N_PER_GROUP]
 import csv, glob, json, os, sys
 csv.field_size_limit(10 ** 9)
 D, rubric = sys.argv[1], json.load(open(sys.argv[2]))
@@ -37,6 +37,17 @@ for eid, s in S.items():
     labels[k] = {'src': 'qaes', 'prompt': f'Q{s["essay_set"]}', 'genre': 'persuasive', 'words': len(text.split()),
                  'y': [lvl(t, s[f'{QC[t]}_fn']) for t in TR], 'r1': [lvl(t, s[f'{QC[t]}_r1']) for t in TR], 'r2': [lvl(t, s[f'{QC[t]}_r2']) for t in TR]}
     items.append({'id': k, 'group': 'clean', 'req': {'lang': 'ar', 'type': 'essay', 'subject': 'Arabic', 'grade_level': '', 'question': P[pid], 'rubric': rubric, 'answer': text}})
+# Optional sample (free CPU run): N per group, seed fixed; LAILA persuasive takes its P3/P4 essays (the QAES topics) first.
+if len(sys.argv) > 5 and int(sys.argv[5]) > 0:
+    import random
+    n, rng = int(sys.argv[5]), random.Random(20261219)
+    grp = lambda k: 'qaes' if labels[k]['src'] == 'qaes' else 'laila-' + labels[k]['genre']
+    keep = set()
+    for g in ('laila-explanatory', 'laila-persuasive', 'qaes'):
+        ks = sorted(k for k in labels if grp(k) == g); rng.shuffle(ks)
+        if g == 'laila-persuasive': ks.sort(key=lambda k: labels[k]['prompt'] not in ('P3', 'P4'))
+        keep |= set(ks[:n])
+    items = [it for it in items if it['id'] in keep]; labels = {k: v for k, v in labels.items() if k in keep}
 with open(sys.argv[3], 'w') as f:
     for it in items: f.write(json.dumps(it, ensure_ascii=False) + '\n')
 json.dump(labels, open(sys.argv[4], 'w'))

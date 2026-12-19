@@ -1,9 +1,9 @@
 # Essay-type test (owner ask, 19 Dec 2026, marketing channel; branch claude/project-thread-iunizc, never merged, no PR).
-# Mishkat r3 marks LAILA's 200 held-out essays (explanatory and persuasive prompts) and all 195 QAES essays (persuasive) in ONE
-# ephemeral `modal run` (same weights as the live service; the live `mishkat-allam` app, lms-test and test.enara.app are never called),
-# then compares with the teachers per genre and prompt. Data downloaded on the runner only, never committed. Numbers only leave the runner.
-#   default push   DRY: data, requests, prompt texts and counts. No paid call.
-#   [run]          the r3 job (Modal, est. under $0.50) + the comparison.
+# FREE route (owner: no spend): no Modal GPU job and no Claude/API call. Mishkat r3 runs on GitHub's free CPU runners (public repo)
+# through llama.cpp: base ALLaM-7B-Instruct @a28dd1e from Hugging Face -> GGUF Q8_0, LoRA r3 and tokenizer-fast read from the Modal
+# volume mishkat-7b-ft (a file download, no compute) -> GGUF adapter, kept in the Actions cache. Then N_SHARDS parallel CPU jobs mark a
+# fixed sample of LAILA held-out (explanatory, persuasive) and QAES (persuasive) essays; the last job compares with the teachers.
+# Data are downloaded on the runners only, never committed. Only numbers leave the runners (notices + artifacts).
 name: mishkat essay types
 on:
   push:
@@ -13,91 +13,126 @@ permissions:
   contents: read
 concurrency:
   group: mishkat-essay-types
-  cancel-in-progress: false
+  cancel-in-progress: true
 env:
-  MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
-  MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
-  RUN: ${{ contains(github.event.head_commit.message, '[run]') && '1' || '0' }}
-  LIMIT_USD: '25.00'    # sanity stop on the whole Modal workspace's spend today, as in the earlier Mishkat tests
-  JOB_EST_USD: '0.50'
+  N_PER_GROUP: '60'
+  CACHE_KEY: mishkat-r3-a28dd1e-gguf-q8-v1
 jobs:
-  test:
+  prep:
     if: github.repository == 'EnaraAI/enara-staging-alpha'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-          fetch-depth: 1
+        with: { persist-credentials: false, fetch-depth: 1 }
       - uses: actions/setup-python@v5
         with: { python-version: '3.11' }
-      - run: pip install -q numpy modal
-      - name: Data (runner only, pinned)
+      - name: Data (runner only, pinned) and requests
         run: |
           set -euo pipefail
-          D="$RUNNER_TEMP/data"; mkdir -p "$D" "$GITHUB_WORKSPACE/out"
+          D="$RUNNER_TEMP/data"; mkdir -p "$D" out
           curl -sSfL --retry 3 -o "$D/qaes_scores.csv" https://gitlab.com/bigirqu/qaes/-/raw/fe748d39fc30b8debb7da7e5db66d01fbf47388b/QAES_trait_scores.csv
           curl -sSfL --retry 3 -o "$D/qaes_texts.csv" https://raw.githubusercontent.com/dinhieufam/arabic_aes/94a393b8fe6df11c779282ccdd7bc39ac175eba4/dataset.csv
           git clone -q https://gitlab.com/bigirqu/laila.git "$D/laila" && git -C "$D/laila" checkout -q 91a682de4dbab3fdcb58aef9cbaa35bf8ab2bf77
           echo "b8449509a8250d56d1979486ba8bdde17c613d2ee68f64fa554e4f41f0d5f550  $D/qaes_scores.csv" | sha256sum -c -
           echo "f3b00985263e8b12a837dae6903488e60dbd09cb12a73c8196c12743ee917590  $D/qaes_texts.csv" | sha256sum -c -
           echo "008cccf8eeb493496a288b465cbf7a8990646235fa20a0ce1ff7489d3c90e6e2  $D/laila/essays_and_scores/all_essays_with_indivdual_rater_scores.csv" | sha256sum -c -
-          git -C "$GITHUB_WORKSPACE" fetch -q --depth 1 https://github.com/${{ github.repository }}.git claude/tutor-lms-recal-results
-          git -C "$GITHUB_WORKSPACE" show FETCH_HEAD:summary.json > "$D/laila_heldout_summary.json"
-      - name: Requests (CPU)
-        run: |
-          python -I scripts/mishkat-essay-types/build.py "$RUNNER_TEMP/data" scripts/mishkat-essay-types/rubric_ar_essay.json "$RUNNER_TEMP/requests.jsonl" "$RUNNER_TEMP/labels.json" | tee "$RUNNER_TEMP/build.txt"
+          git fetch -q --depth 1 https://github.com/${{ github.repository }}.git claude/tutor-lms-recal-results
+          git show FETCH_HEAD:summary.json > "$D/laila_heldout_summary.json"
+          python -I scripts/mishkat-essay-types/build.py "$D" scripts/mishkat-essay-types/rubric_ar_essay.json out/requests.jsonl out/labels.json "$N_PER_GROUP" | tee "$RUNNER_TEMP/build.txt"
           python - <<'PY'
           import os
           t = open(os.environ["RUNNER_TEMP"] + "/build.txt", encoding="utf-8").read()
           print("::notice title=essay-types prompts::" + t.replace("%", "%25").replace("\n", "%0A"))
           PY
-      - name: Bill script
-        if: env.RUN == '1'
+      - uses: actions/upload-artifact@v4
+        with: { name: requests, path: out, retention-days: 3 }
+      - id: c
+        uses: actions/cache/restore@v4
+        with: { path: model, key: '${{ env.CACHE_KEY }}', lookup-only: true }
+      - name: Free disk
+        if: steps.c.outputs.cache-hit != 'true'
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost; df -h / | tail -1
+      - name: Build the GGUF model (free; no compute anywhere)
+        if: steps.c.outputs.cache-hit != 'true'
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL2_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL2_TOKEN_SECRET }}
         run: |
-          cat > "$RUNNER_TEMP/bill.py" <<'PY'
-          import collections, json, subprocess, sys
-          r = subprocess.run(["modal", "billing", "report", "--for", "today", "--json", "--resolution", "h"], capture_output=True, text=True)
-          try: d = json.loads(r.stdout); rows = d if isinstance(d, list) else d.get("data", d.get("rows", [])); ok = True
-          except ValueError: rows, ok = [], False; print("no billing report:", r.stderr.strip()[:200])
-          apps = collections.Counter()
-          for row in rows: apps[str(row.get("description") or row.get("object_name") or row.get("app_name") or "")] += float(row.get("cost") or 0)
-          line = f"TOTAL workspace today: ${sum(apps.values()):.4f}; this test's app: ${sum(v for k, v in apps.items() if 'essay-types' in k):.4f}"
-          print(line); print(f"::notice title=essay-types bill {sys.argv[1].rsplit('/', 1)[-1]}::{line}")
-          json.dump({"ok": ok, "apps_today": dict(apps), "workspace_today": sum(apps.values())}, open(sys.argv[1], "w"), indent=1)
-          PY
-      - name: Bill before, and the spend guard
-        if: env.RUN == '1'
-        run: |
-          python "$RUNNER_TEMP/bill.py" "$GITHUB_WORKSPACE/out/bill-before.json"
+          set -euo pipefail
+          pip install -q modal "huggingface_hub[hf_transfer]" safetensors sentencepiece "transformers==4.51.3" numpy torch --extra-index-url https://download.pytorch.org/whl/cpu
+          mkdir -p model ft
+          modal volume ls mishkat-7b-ft / | head -40
+          modal volume ls mishkat-7b-ft r3 | head -40
+          modal volume get mishkat-7b-ft r3 ft/
+          modal volume get mishkat-7b-ft tokenizer-fast ft/
+          ls -la ft ft/* | head -40; cat ft/r3/adapter_config.json | head -60
+          HF_HUB_ENABLE_HF_TRANSFER=1 python -c "from huggingface_hub import snapshot_download as s; print(s('humain-ai/ALLaM-7B-Instruct-preview', revision='a28dd1e67420cde72d3629c8633a974cf7d9c366', local_dir='base'))"
           python - <<'PY'
-          import json, os
-          b = json.load(open(os.environ["GITHUB_WORKSPACE"] + "/out/bill-before.json"))
-          go = b["ok"] and b["workspace_today"] + float(os.environ["JOB_EST_USD"]) < float(os.environ["LIMIT_USD"])
-          print("GUARD", "RUN" if go else "STOP (no GPU job started)")
-          open(os.environ["GITHUB_ENV"], "a").write(f"GO={'1' if go else '0'}\n")
+          from transformers import AutoTokenizer
+          a = AutoTokenizer.from_pretrained('base'); b = AutoTokenizer.from_pretrained('ft/tokenizer-fast')
+          s = 'هل توافق أم لا على العبارة التالية؟ اكتب مقالًا'
+          print('TOKENIZER vocab base', len(a), 'fast', len(b), 'same ids', a(s)['input_ids'] == b(s)['input_ids'])
           PY
-      - name: r3 marks (ONE ephemeral modal run; inference only)
-        if: env.RUN == '1' && env.GO == '1'
+          git clone -q --depth 1 https://github.com/ggml-org/llama.cpp lc
+          pip install -q ./lc/gguf-py
+          python lc/convert_hf_to_gguf.py base --outtype q8_0 --outfile model/allam-q8_0.gguf
+          rm -rf base/*.safetensors
+          python lc/convert_lora_to_gguf.py --base-model-id humain-ai/ALLaM-7B-Instruct-preview --outtype f16 --outfile model/r3-lora.gguf ft/r3 \
+            || python lc/convert_lora_to_gguf.py --base base --outtype f16 --outfile model/r3-lora.gguf ft/r3
+          cp -r ft/tokenizer-fast model/tokenizer-fast
+          git -C lc rev-parse HEAD > model/llamacpp_rev.txt
+          ls -la model; df -h / | tail -1
+      - if: steps.c.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with: { path: model, key: '${{ env.CACHE_KEY }}' }
+  mark:
+    needs: prep
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 1 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - uses: actions/download-artifact@v4
+        with: { name: requests, path: req }
+      - uses: actions/cache/restore@v4
+        with: { path: model, key: '${{ env.CACHE_KEY }}', fail-on-cache-miss: true }
+      - name: llama.cpp (CPU build at the converter's commit)
         run: |
-          set -o pipefail
-          timeout 1800 modal run scripts/mishkat-essay-types/r3_job.py --requests "$RUNNER_TEMP/requests.jsonl" --out "$RUNNER_TEMP/r3.jsonl" 2>&1 \
-            | grep -E "R3_JOB|Error|rror:|disabled|limit|billing" | grep -viE "secret|token" | cut -c1-600 || true
-          test -s "$RUNNER_TEMP/r3.jsonl"
-      - name: Compare (numbers only)
-        if: env.RUN == '1' && env.GO == '1'
-        run: python -I scripts/mishkat-essay-types/compare.py "$RUNNER_TEMP/labels.json" "$RUNNER_TEMP/r3.jsonl" "$GITHUB_WORKSPACE/out/summary.json"
-      - name: Wait for the billing report
-        if: always() && env.RUN == '1' && env.GO == '1'
-        run: sleep 300
-      - name: Bill after
-        if: always() && env.RUN == '1' && env.GO == '1'
-        run: python "$RUNNER_TEMP/bill.py" "$GITHUB_WORKSPACE/out/bill-after.json"
+          set -euo pipefail
+          pip install -q "transformers==4.51.3" sentencepiece
+          git clone -q https://github.com/ggml-org/llama.cpp lc && git -C lc checkout -q "$(cat model/llamacpp_rev.txt)"
+          cmake -S lc -B lc/build -DGGML_NATIVE=ON -DLLAMA_CURL=OFF -DCMAKE_BUILD_TYPE=Release > /dev/null
+          cmake --build lc/build --target llama-server -j 4 > /dev/null
+          nohup lc/build/bin/llama-server -m model/allam-q8_0.gguf --lora model/r3-lora.gguf -c 4096 -t 4 -np 1 --host 127.0.0.1 --port 8080 > server.log 2>&1 &
+          for i in $(seq 1 120); do curl -sf 127.0.0.1:8080/health > /dev/null && break; sleep 5; done
+          curl -sf 127.0.0.1:8080/health; tail -5 server.log | cut -c1-300
+      - name: Mark this shard
+        run: python -I scripts/mishkat-essay-types/cpu_mark.py req/requests.jsonl model/tokenizer-fast ${{ matrix.shard }} 20 out-${{ matrix.shard }}.jsonl
       - uses: actions/upload-artifact@v4
         if: always()
-        with:
-          name: mishkat-essay-types-${{ github.run_id }}
-          path: ${{ github.workspace }}/out
-          retention-days: 14
-          if-no-files-found: ignore
+        with: { name: 'marks-${{ matrix.shard }}', path: 'out-${{ matrix.shard }}.jsonl', retention-days: 7 }
+  compare:
+    needs: mark
+    if: always() && needs.mark.result != 'skipped'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 1 }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - run: pip install -q numpy
+      - uses: actions/download-artifact@v4
+        with: { path: art }
+      - name: Compare (numbers only)
+        run: |
+          cat art/marks-*/out-*.jsonl > r3.jsonl; wc -l r3.jsonl
+          python -I scripts/mishkat-essay-types/compare.py art/requests/labels.json r3.jsonl summary.json
+      - uses: actions/upload-artifact@v4
+        with: { name: summary, path: summary.json, retention-days: 14 }
