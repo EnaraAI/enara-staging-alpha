@@ -25,4 +25,4 @@ jobs:
         env:
           MAINTENANCE_CI_TOKEN: ${{ secrets.LMSTEST_MAINTENANCE_TOKEN }}
           MISHKAT7B_ENDPOINT: https://mohamedsaberelkholy--mishkat-allam-mishkat-web.us-east.modal.run
-        run: npx tsx src/scripts/markingBotProbe.ts ../scripts/marking-bot-probe/papers.json
+        run: python3 ../scripts/marking-bot-probe/probe2.py ../scripts/marking-bot-probe/laila_heldout_ids.json ../scripts/marking-bot-probe/papers.json
