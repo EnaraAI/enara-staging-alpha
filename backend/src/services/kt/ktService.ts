@@ -14,7 +14,7 @@
 import { randomUUID } from 'crypto';
 import { LearningEvidence } from '../../models/LearningEvidence';
 import { LearningObjective } from '../../models/LearningObjective';
-import { KtLearnerProfile, KtLedgerRow, KtMasteryState, LIVE_RUN, type IKtLedgerRow, type IKtMasteryState } from '../../models/KtLedger';
+import { KtLearnerProfile, KtLedgerRow, KtMasteryState, KtSkillParams, LIVE_RUN, type IKtLedgerRow, type IKtMasteryState } from '../../models/KtLedger';
 import { KT_THRESHOLDS, applyEvidence, blameSplit, guessEffective, initialState, isReview, masteryNow, tEffective, updateForgetFactor, type MasteryRule, type SkillState } from './engine';
 import { ktTuning, ruleFor } from './config';
 import { inputsFor, type KtInput } from './evidenceInputs';
@@ -33,14 +33,17 @@ export function ktMode(institutionId?: string | null, env: NodeJS.ProcessEnv = p
   return institutionId && on.includes(institutionId) ? 'on' : base;
 }
 
-type SkillInfo = { id: string; subjectId: string; params: KtParams; prerequisites: { objectiveId: string; strength: number }[]; skillType: string };
+type SkillInfo = { id: string; subjectId: string; params: KtParams; prerequisites: { objectiveId: string; strength: number }[]; skillType: string; fitVersion?: string };
 
 async function skillsById(ids: string[]): Promise<Map<string, SkillInfo>> {
   const rows = await LearningObjective.find({ id: { $in: [...new Set(ids)] } }).select('id subjectId subjectKey kt prerequisites prerequisiteObjectiveIds skillType').lean();
+  // Fitted per-skill parameters (switch fittedParams, off by default): they replace the defaults; a skill's own kt params still win.
+  const fits = ktTuning().fittedParams ? new Map((await KtSkillParams.find({ skill_id: { $in: rows.map((o) => o.id) } }).lean()).map((f) => [f.skill_id, f])) : new Map();
   return new Map(rows.map((o) => [o.id, {
     id: o.id,
     subjectId: o.subjectId || o.subjectKey || UNASSIGNED_SUBJECT,
-    params: resolveParams(o.kt, { youngest: o.kt?.youngest === true, defaultH: ktTuning().defaultH }),
+    params: resolveParams({ ...(fits.has(o.id) ? { L0: fits.get(o.id)!.L0, T: fits.get(o.id)!.T, S: fits.get(o.id)!.S, H: fits.get(o.id)!.H } : {}), ...(o.kt ?? {}) }, { youngest: o.kt?.youngest === true, defaultH: ktTuning().defaultH }),
+    ...(fits.has(o.id) ? { fitVersion: fits.get(o.id)!.fit_version } : {}),
     prerequisites: o.prerequisites?.length ? o.prerequisites : (o.prerequisiteObjectiveIds ?? []).map((objectiveId) => ({ objectiveId, strength: 1 })),
     skillType: o.skillType ?? 'recognition',
   }]));
@@ -102,7 +105,7 @@ function rowFor(input: KtInput, skill: SkillInfo, step: { pBefore: number; pAfte
     item_format: input.format, item_key: input.itemKey ?? null, score: input.score, confidence: input.confidence, support: input.support, blame,
     error_cause: 'concept', occurred_at: input.occurredAt, recorded_at: new Date(), extractor_version: input.extractorVersion, param_version: KT_PARAM_VERSION,
     params: { ...step.used, H0: h0 }, p_before: step.pBefore, p_after: step.pAfter, half_life_before: step.hBefore, half_life_after: step.hAfter,
-    source_evidence_id: input.evidenceId, kind, replay_run_id: run, free_response: input.format === 'free_response' || undefined,
+    source_evidence_id: input.evidenceId, kind, replay_run_id: run, free_response: input.format === 'free_response' || undefined, fit_version: skill.fitVersion,
   };
 }
 

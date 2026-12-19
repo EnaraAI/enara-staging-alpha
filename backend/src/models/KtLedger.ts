@@ -61,6 +61,8 @@ export interface IKtLedgerRow {
   note?: string | null;
   /** Production confirmation input: the item was free response. */
   free_response?: boolean;
+  /** The per-skill fit whose parameters this row used (fittedParams on); absent: defaults or the skill's own kt params. */
+  fit_version?: string;
   anonymised?: boolean;
   createdAt?: Date;
 }
@@ -97,6 +99,7 @@ const ledgerSchema = new Schema<IKtLedgerRow>(
     replay_run_id: { type: String, required: true, default: LIVE_RUN },
     note: { type: String, default: null, maxlength: 300 },
     free_response: { type: Boolean, default: undefined },
+    fit_version: { type: String, default: undefined },
     anonymised: { type: Boolean, default: undefined },
   },
   { collection: 'kt_ledger', versionKey: false, timestamps: { createdAt: true, updatedAt: false } },
@@ -187,3 +190,33 @@ const learnerProfileSchema = new Schema<IKtLearnerProfile>(
   { collection: 'kt_learner_profiles', versionKey: false, timestamps: { createdAt: false, updatedAt: true } },
 );
 export const KtLearnerProfile = (models.KtLearnerProfile as Model<IKtLearnerProfile>) || model<IKtLearnerProfile>('KtLearnerProfile', learnerProfileSchema);
+
+/**
+ * Fitted per-skill parameters (docs/specs/knowledge-tracing-fit-plan.md; switch KT_TUNING.fittedParams, off by default). Written by
+ * scripts/ktFit.ts from the ledger. fit_version names the fit; ledger rows that used it record it, so a rebuild reproduces it.
+ */
+export interface IKtSkillParams {
+  skill_id: string;
+  L0: number;
+  T: number;
+  S: number;
+  H: number;
+  n: number;
+  weight: number;
+  fit_version: string;
+  updatedAt?: Date;
+}
+const skillParamsSchema = new Schema<IKtSkillParams>(
+  {
+    skill_id: { type: String, required: true, unique: true },
+    L0: { type: Number, required: true, min: 0, max: 1 },
+    T: { type: Number, required: true, min: 0.01, max: 0.5 },
+    S: { type: Number, required: true, min: 0, max: 0.15 },
+    H: { type: Number, required: true, min: 1, max: 180 },
+    n: { type: Number, required: true },
+    weight: { type: Number, required: true, min: 0, max: 1 },
+    fit_version: { type: String, required: true },
+  },
+  { collection: 'kt_skill_params', versionKey: false, timestamps: { createdAt: false, updatedAt: true } },
+);
+export const KtSkillParams = (models.KtSkillParams as Model<IKtSkillParams>) || model<IKtSkillParams>('KtSkillParams', skillParamsSchema);

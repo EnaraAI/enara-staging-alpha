@@ -132,6 +132,12 @@ Per subject, each skill is mastered, learning, due for review or not started, wi
 - Per-learner offsets after 20+ events.
 - Promote a new param_version only if it beats the current one on held-out AUC and RMSE, then replay.
 - Fit by age band.
+- **Built (switch `fittedParams`, off on lms-test):** `scripts/ktFit.ts` fits L0, T, S and H per skill from the ledger.
+  - Method: maximum likelihood on a bounded grid with one refinement.
+  - Shrinkage toward the defaults: weight n / (n + k), and the defaults below a minimum evidence.
+  - G stays per item format.
+  - Results go to `kt_skill_params` with a `fit_version`. Ledger rows that use a fit record its `fit_version`, and a rebuild replays each row's stored parameters.
+  - Plan: `docs/specs/knowledge-tracing-fit-plan.md`.
 
 ## Simulation and evaluation
 
