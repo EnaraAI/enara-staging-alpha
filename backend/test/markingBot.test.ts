@@ -14,6 +14,7 @@ import { QUEUE_MAX_AGE_MS } from '../src/markingBot/queue';
 import { T as TEXT } from '../src/markingBot/text';
 import type { BotDeps, BotInput, BotOutput, BotStore, ChatRec, ClassRec, ExamRec, Grader, QueuedPaper, ResultRec } from '../src/markingBot/types';
 import { telegramApi, type TelegramApi } from '../src/markingBot/telegram/api';
+import { markingBotConfig } from '../src/markingBot/config';
 
 // Marking bot (docs/marking-bot/MARKING_BOT.md): the core against an in-memory store and a stand-in scorer, the Telegram adapter, and
 // the webhook's guards. Nothing here calls Telegram or Mishkat.
@@ -336,8 +337,16 @@ describe('marking bot: Telegram', () => {
   it('runs an update end to end and remembers where the teacher came from', async () => {
     const a = api();
     await processUpdate({ message: { chat: { id: 7, type: 'private' }, text: '/start amb_12' } }, a, deps);
-    expect(a.sent[0].text).toContain('مصحِّح إنارا');
+    expect(a.sent[0].text).toContain('مصحِّح إنارة');
     expect(store.chats.get('telegram:7')!.source).toBe('amb_12');
+  });
+
+  it('free papers: 30 when the setting is unset or empty, the set number otherwise (0 allowed)', () => {
+    expect(markingBotConfig({}).freePapers).toBe(30);
+    expect(markingBotConfig({ LMS_MARKING_BOT_FREE_PAPERS: ' ' }).freePapers).toBe(30);
+    expect(markingBotConfig({ LMS_MARKING_BOT_FREE_PAPERS: 'many' }).freePapers).toBe(30);
+    expect(markingBotConfig({ LMS_MARKING_BOT_FREE_PAPERS: '50' }).freePapers).toBe(50);
+    expect(markingBotConfig({ LMS_MARKING_BOT_FREE_PAPERS: '0' }).freePapers).toBe(0);
   });
 
   it('webhook: 404 while off or without secrets, 401 on a wrong secret, 200 and the work in the background otherwise', async () => {
