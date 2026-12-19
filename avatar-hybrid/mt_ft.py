@@ -13,6 +13,12 @@ Eval = the held-out clips' audio rendered by the LIVE child code (musetalk_live.
 TAESD), head window 632x550 at 20 fps; SyncNet LSE-C / offset with the live check's scorer (syncjobs.py +
 syncnet_eval.py at the pinned scorer commit) and the HD card check's picture measures (cardtest/hd_measure.py).
 Nothing secret is read or printed.
+
+Teacher factory (claude/lms-avatar-factory): MTFT_GF / MTFT_ROOT (set when the app is started) move the footage and the
+work folder to one teacher's (/work/factory/<id>/foot, /work/factory/<id>/mtft); a clip may name its own footage root
+("gf", the shared training over several teachers) and its name in the data set ("out"); a held-out clip may be
+{"name", "wav", "gf"}; "init_unet" starts the training from another UNet (e.g. the shared one); the eval plays the set's
+own clip names (a calmlive still set) when its meta lists them. Without these, everything is as before.
 """
 import json
 import os
@@ -29,8 +35,8 @@ app = modal.App(APP)
 work = modal.Volume.from_name("avatar-hybrid-work")
 mtv = modal.Volume.from_name("avatar-light-musetalk")
 MT_REV = "c7513c27150a86d8c11222a5058940269fd06196"  # MuseTalk: the commit the live child runs (modal_live.MT_REV)
-GF = "/work/genfoot/full"
-ROOT = "/work/mtft"
+GF = os.environ.get("MTFT_GF") or "/work/genfoot/full"
+ROOT = os.environ.get("MTFT_ROOT") or "/work/mtft"
 DATA = f"{ROOT}/data/HDTF"  # the official layout: ./dataset/HDTF/{meta,train.txt,val.txt}
 CLIPS = f"{DATA}/video_audio_clip_root"
 SC = HERE.parent / "ext" / "sc" / "deploy" / "lms-test" / "musetalk"  # scorer, fetched by the workflow at its pinned sha
@@ -58,6 +64,8 @@ img = (
     .add_local_file(str(SC / "syncjobs.py"), "/opt/sc/syncjobs.py")
     .add_local_file(str(SC / "syncnet_eval.py"), "/opt/sc/syncnet_eval.py")
 )
+if os.environ.get("MTFT_GF") or os.environ.get("MTFT_ROOT"):  # the factory: the same folders inside the containers
+    img = img.env({"MTFT_GF": GF, "MTFT_ROOT": ROOT})
 
 # MediaPipe FaceMesh (468) -> the 68-point layout the training code indexes (jaw 0-16, brows, nose, eyes, lips 48-67)
 MP68 = [127, 234, 132, 58, 172, 150, 176, 148, 152, 377, 400, 379, 397, 288, 361, 454, 356,
@@ -152,9 +160,10 @@ def prep_clip(c: dict, shift_s: float) -> dict:
     sys.path.insert(0, "/opt/mtlib")
     import lips
     t0 = time.time()
-    name = c["name"]
-    src = f"{GF}/talk/{name}.mp4"
-    wav = next((p for p in (f"{GF}/talk/{name}.wav", f"{GF}/audio/{name}.wav") if Path(p).exists()), None)
+    gf = c.get("gf") or GF
+    src = f"{gf}/talk/{c['name']}.mp4"
+    name = c.get("out") or c["name"]
+    wav = next((p for p in (f"{gf}/talk/{c['name']}.wav", f"{gf}/audio/{c['name']}.wav") if Path(p).exists()), None)
     n, fps, w, h = _nframes(src)
     if not wav or n < 200 or abs(fps - 25) > 0.01:
         return {"name": name, "error": f"skip: wav {wav}, frames {n}, fps {fps}"}
@@ -250,7 +259,7 @@ def evalck(tag: str, unet: str, C: dict) -> dict:
     t0 = time.time()
     work.reload()
     meta = json.loads(Path(C["hd_dir"], "meta.json").read_text())
-    cfg = {"dir": C["hd_dir"], "names": ["g_listen"], "mat": f"/mtw/{C['hd_mat']}/lib.npz", "w": int(meta["w"]),
+    cfg = {"dir": C["hd_dir"], "names": meta.get("names") or ["g_listen"], "mat": f"/mtw/{C['hd_mat']}/lib.npz", "w": int(meta["w"]),
            "h": int(meta["h"]), "face_px": 256, "models": "/mtw/musetalk/models", "lessons": 1,
            "brow_attack": 0.2, "brow_release": 0.06, "brow_level_ema": 0.35, "stab": False,
            "color_match": C.get("eval_color_match", {}).get(tag, False)}
@@ -260,7 +269,12 @@ def evalck(tag: str, unet: str, C: dict) -> dict:
     shutil.rmtree("/tmp/ev", ignore_errors=True)  # a warm container keeps /tmp: the scorer's face-crop cache must not carry over
     clips = []
     for c in C["held_out"]:
-        wav = next((p for p in (f"{GF}/talk/{c}.wav", f"{GF}/audio/{c}.wav") if Path(p).exists()))
+        if isinstance(c, dict):  # {"name", "wav"} or {"name", "gf"}: a held-out clip of another footage root
+            hg = c.get("gf") or GF
+            wav = c.get("wav") or next(p for p in (f"{hg}/talk/{c['name']}.wav", f"{hg}/audio/{c['name']}.wav") if Path(p).exists())
+            c = c["name"]
+        else:
+            wav = next((p for p in (f"{GF}/talk/{c}.wav", f"{GF}/audio/{c}.wav") if Path(p).exists()))
         Path(f"/tmp/ev/{c}").mkdir(parents=True, exist_ok=True)
         clips.append([c, wav, f"/tmp/ev/{c}/lesson.mp4"])
     job = {"clips": clips, "head_cx": int(meta.get("head_cx", 550)), "head_h": int(meta.get("head_h", 550))}
@@ -325,7 +339,7 @@ def train(C: dict) -> dict:
     for sub in ("sd-vae", "whisper"):
         (M / sub).symlink_to(src / sub)
     (M / "musetalkV15ft" / "musetalk.json").symlink_to(src / "musetalkV15" / "musetalk.json")
-    (M / "musetalkV15ft" / "pytorch_model.bin").symlink_to(src / "musetalkV15" / "unet.pth")
+    (M / "musetalkV15ft" / "pytorch_model.bin").symlink_to(C.get("init_unet") or (src / "musetalkV15" / "unet.pth"))
     sn = Path(f"{ROOT}/models/latentsync_syncnet.pt")
     if not sn.exists():
         from huggingface_hub import hf_hub_download
@@ -492,8 +506,9 @@ def main(stage: str = "probe", cfg: str = "avatar-hybrid/mt_ft.json", out: str =
         print("MTFT_PROBE " + json.dumps(r, default=str)[:6000], flush=True)
         (o / "probe.json").write_text(json.dumps(r, indent=1, default=str))
     if stage == "prep":
-        names = C["clips"]
-        infos = list(prep_clip.map([{"name": n} for n in names], kwargs={"shift_s": C["shift_s"]}, return_exceptions=True))
+        jobs = [c if isinstance(c, dict) else {"name": c} for c in C["clips"]]  # a dict: {"name", "gf", "out"} (factory)
+        names = [j.get("out") or j["name"] for j in jobs]
+        infos = list(prep_clip.map(jobs, kwargs={"shift_s": C["shift_s"]}, return_exceptions=True))
         good = []
         for n, i in zip(names, infos):
             if isinstance(i, Exception):
@@ -504,8 +519,9 @@ def main(stage: str = "probe", cfg: str = "avatar-hybrid/mt_ft.json", out: str =
                 continue
             good.append(n)
         (o / "prep.json").write_text(json.dumps([i if isinstance(i, dict) else repr(i) for i in infos], indent=1))
-        tr = [n for n in good if n not in C["held_out"]]
-        va = [n for n in C["held_out"] if n in good]
+        ho = [h["name"] if isinstance(h, dict) else h for h in C["held_out"]]
+        va = [n for n in (C.get("val") or ho) if n in good]  # "val": the shared training's held-out face is eval-only
+        tr = [n for n in good if n not in ho and n not in va]
         print("MTFT_LISTS " + json.dumps(write_lists.remote(tr, va)), flush=True)
         if C.get("baseline", True):
             res["base"] = evalck.remote("base", "", C)

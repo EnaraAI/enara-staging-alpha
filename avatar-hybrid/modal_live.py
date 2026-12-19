@@ -429,7 +429,12 @@ av_live = (_mt_venv(_voice_venvs(
                  "AV_PROF": os.environ.get("AV_PROF", "0"),
                  "AV_MT_MOTION": os.environ.get("AV_MT_MOTION", ""),
                  "AV_MT_SET": os.environ.get("AV_MT_SET", ""),
-                 "AV_MT_LIVE_MOTION": os.environ.get("AV_MT_LIVE_MOTION", "") or "{}"} if AV_MT else {}),
+                 "AV_MT_LIVE_MOTION": os.environ.get("AV_MT_LIVE_MOTION", "") or "{}",
+                 # claude/lms-avatar-factory: published factory teachers (live.json musetalk.characters) and, on the
+                 # test app only, the one unpublished teacher a card check loads; unset = the image as before
+                 **({"AV_MT_CHARS": os.environ["AV_MT_CHARS"]} if os.environ.get("AV_MT_CHARS", "{}") not in ("", "{}") else {}),
+                 **({"AV_LOAD_CHAR": os.environ["AV_LOAD_CHAR"]} if AV_LOAD and os.environ.get("AV_LOAD_CHAR") else {})}
+             if AV_MT else {}),
           **({"AV_CARD_CPU": os.environ["AV_CARD_CPU"]} if os.environ.get("AV_CARD_CPU") else {})})
     .add_local_file(str(HERE / "inputs/brand/enara-logo.png"), "/root/inputs/brand/enara-logo.png")
     .add_local_file(str(HERE / "inputs/teacher_m2_portrait_sq.png"), "/root/inputs/teacher_m2_portrait_sq.png")
@@ -1894,11 +1899,62 @@ def _sched(self):
 CHAR_INDEX = "/work/chars/index.json"  # the character factory's registry (modal_factory.py)
 
 
+def _mt_chars():
+    """claude/lms-avatar-factory: MuseTalk teachers made by the teacher factory (avatar-hybrid/factory). live.json
+    musetalk.characters {character_id: block} reaches the app as AV_MT_CHARS (deploy_body.sh); a block
+    (factory/config.py character_block) = the teacher's own calmlive HD set (hd_dir, hd_mat), UNet, head window
+    (head_cx, head_h) and live_motion with HIS calibrated head mask. Publishing = a small PR adding the block (the
+    owner approves). AV_LOAD_CHAR (test app avatar-live-load4f only): one unpublished block the factory's card check
+    loads as the card's teacher. Neither set (today) = {} and nothing changes."""
+    import json
+    import re
+    try:
+        d = json.loads(os.environ.get("AV_MT_CHARS") or "{}")
+    except Exception:  # noqa: BLE001
+        d = {}
+    if AV_LOAD and os.environ.get("AV_LOAD_CHAR"):
+        try:
+            c_ = json.loads(os.environ["AV_LOAD_CHAR"])
+            d[c_["id"]] = c_
+        except Exception:  # noqa: BLE001
+            pass
+    return {k: v for k, v in d.items() if isinstance(v, dict) and re.fullmatch(r"c_[0-9a-f]{12}", k) and v.get("hd_dir")}
+
+
+MT_CHARS = _mt_chars() if AV_MT else {}
+
+
+def _test_cid():
+    import json
+    try:
+        c_ = json.loads(os.environ.get("AV_LOAD_CHAR") or "{}").get("id", "") if AV_LOAD else ""
+    except Exception:  # noqa: BLE001
+        c_ = ""
+    return c_ if c_ in MT_CHARS else ""
+
+
+TEST_CID = _test_cid()  # the factory card check's teacher ("" everywhere else: lessons without a character = today's)
+
+
+def _hd_set_at(d, mat):
+    """(w, h, head centre x, head window height) of a factory teacher's HD set, or None when it is not there."""
+    import json
+    try:
+        m = json.loads(Path(d, "meta.json").read_text())
+        if not (Path(d, f"{m['names'][0]}.mp4").exists() and Path(MT_DIR, mat, "lib.npz").exists()):
+            return None
+        return int(m["w"]), int(m["h"]), int(m["head_cx"]), int(m["head_h"])
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def published_character(cid: str):
     """The live data of a PUBLISHED factory character, or None. Reads the registry fresh from the volume."""
     import json
     import re
 
+    if cid and cid in MT_CHARS:  # a factory MuseTalk teacher (live.json musetalk.characters, or the card check's)
+        return {"musetalk": MT_CHARS[cid], "portrait": MT_CHARS[cid].get("portrait")}
     if not re.fullmatch(r"c_[0-9a-f]{12}", cid or ""):
         return None
     try:
@@ -1934,17 +1990,24 @@ def _child_start(self, cid, ch):
     self.renderer = "liveportrait"
     global BW, BH, HEAD_CX, HEAD_H
     BW, BH, HEAD_CX, HEAD_H = HEAD_720[0], HEAD_720[1], HEAD_720[2], HEAD_720[4]  # the 720p clips unless the HD set loads
+    mt_ch = (ch or {}).get("musetalk") if AV_MT else None  # a factory teacher: his own set, UNet and head mask
+    hd_dir, hd_mat = (mt_ch["hd_dir"], mt_ch["hd_mat"]) if mt_ch else (HD_DIR, HD_MAT)
     hd = (_hd_set() if (AV_MT and AV_MT_HD and AV_FRAMING == "head" and bdir == BODY_DEFAULT and not cid) else None)
-    if AV_MT and AV_MT_HD and AV_FRAMING == "head" and hd is None:
+    if mt_ch:
+        hd = _hd_set_at(hd_dir, hd_mat) if (AV_MT_HD and AV_FRAMING == "head") else None
+        if hd is None:
+            raise RuntimeError(f"factory teacher {cid}: HD head framing off or set not on the volumes ({hd_dir})")
+        hd = (hd[0], hd[1], int(mt_ch.get("head_cx") or hd[2]), int(mt_ch.get("head_h") or hd[3]))
+    elif AV_MT and AV_MT_HD and AV_FRAMING == "head" and hd is None:
         print("AV_RENDERER musetalk: HD head set asked for but not on the volumes, the 720p clips instead", flush=True)
     if hd:
         BW, BH, HEAD_CX, HEAD_H = hd
-    self.mt_chain = bool(hd and AV_MT_CHAIN)
-    _hm = json.loads(Path(HD_DIR, "meta.json").read_text()) if self.mt_chain else {}
+    self.mt_chain = bool(hd and (AV_MT_CHAIN or mt_ch))
+    _hm = json.loads(Path(hd_dir, "meta.json").read_text()) if self.mt_chain else {}
     hd_names = _hm["names"] if self.mt_chain else ["g_listen"]
     self.mt_motion = ({"roles": {k: [hd_names.index(n) for n in v if n in hd_names] for k, v in (_hm.get("roles") or {}).items()},
-                       "pieces": _hm.get("pieces")} if (hd and AV_MT_SETS) else None)
-    mt_cfg = ({"dir": HD_DIR, "names": hd_names, "mat": f"{MT_DIR}/{HD_MAT}/lib.npz", "w": BW, "h": BH, "face_px": 256}
+                       "pieces": _hm.get("pieces")} if (hd and AV_MT_SETS and not mt_ch) else None)
+    mt_cfg = ({"dir": hd_dir, "names": hd_names, "mat": f"{MT_DIR}/{hd_mat}/lib.npz", "w": BW, "h": BH, "face_px": 256}
               if hd else {"dir": bdir, "names": [f"g_{g}" for g in GESTURES], "mat": f"{MT_DIR}/mat/lib.npz"})
     if AV_FRAMING == "head":
         mt_cfg.update(HEAD_BROWS)
@@ -1954,11 +2017,11 @@ def _child_start(self, cid, ch):
     _cm = os.environ.get("AV_MT_COLOR", "0")  # 0 = off (today); 1 / local = low-frequency LAB match; global = mean / std
     mt_cfg["color_match"] = False if _cm in ("0", "") else ("global" if _cm == "global" else "local")
     self.mt_still = None
-    if hd and AV_MT_LIVE:  # calmlive: the child makes the head's micro-motion (live.json musetalk.live_motion)
-        mt_cfg["live_motion"] = json.loads(os.environ.get("AV_MT_LIVE_MOTION") or "{}")
+    if hd and (AV_MT_LIVE or mt_ch):  # calmlive: the child makes the head's micro-motion (live.json musetalk.live_motion)
+        mt_cfg["live_motion"] = mt_ch["live_motion"] if mt_ch else json.loads(os.environ.get("AV_MT_LIVE_MOTION") or "{}")
         self.mt_still = {"blink": _hm.get("blink") or [1, max(1, int(_hm["lens"][0]) - 1)], "cfg": mt_cfg["live_motion"]}
-    if (AV_MT and bdir == BODY_DEFAULT and not cid and os.environ.get("AV_FPS_OUT") == "20"
-            and Path(MT_DIR, "mat/lib.npz").exists()):
+    if (AV_MT and os.environ.get("AV_FPS_OUT") == "20"
+            and (mt_ch or (bdir == BODY_DEFAULT and not cid and Path(MT_DIR, "mat/lib.npz").exists()))):
         try:  # MuseTalk 1.5 for the default teacher; today's child below if it does not start
             t_ = __import__("time").time()
             nles = max(AV_PER_CARD, AV_LOAD_SLOTS if AV_LOAD else 1)
@@ -1977,7 +2040,8 @@ def _child_start(self, cid, ch):
                     "gather_ms": float(os.environ.get("AV_MT_GATHER_MS", "40"))})],
                 cwd=os.environ.get("AV_MT_CWD", "/opt/MuseTalk"), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                 pass_fds=(ring["shm_fd"],) if ring else (),
-                env={**os.environ, "HF_HOME": f"{MT_DIR}/hf", "HF_HUB_OFFLINE": "1", "PYTHONUNBUFFERED": "1"})
+                env={**os.environ, "HF_HOME": f"{MT_DIR}/hf", "HF_HUB_OFFLINE": "1", "PYTHONUNBUFFERED": "1",
+                     **({"MT_UNET": mt_ch.get("unet") or ""} if mt_ch else {})})
             if ring:
                 os.close(ring["shm_fd"])
             while True:
@@ -1989,7 +2053,7 @@ def _child_start(self, cid, ch):
                     break
             self.mt_pipe = _CardPipe(self.p, self.mt_mm, ring["shm_slots"]) if ring else None
             self.char, self.renderer = cid, "musetalk"
-            self.mt_set = f"hd x{AV_MT_HD_SCALE:g}" if hd else "720"
+            self.mt_set = (f"teacher {mt_ch.get('teacher', cid)}" if mt_ch else f"hd x{AV_MT_HD_SCALE:g}") if hd else "720"
             print("AV_RENDERER musetalk ready in", round(__import__("time").time() - t_, 1), "s, clips", self.lens,
                   "set", self.mt_set, f"{BW}x{BH}", flush=True)
             return
@@ -2001,6 +2065,8 @@ def _child_start(self, cid, ch):
                 pass
             self.p = None
             BW, BH, HEAD_CX, HEAD_H = HEAD_720[0], HEAD_720[1], HEAD_720[2], HEAD_720[4]
+            if mt_ch:  # a factory teacher has no LivePortrait files: the lesson fails cleanly
+                raise
     if bdir:
         Path("/tmp/av_body_runner.py").write_text(AV_BODY_RUNNER)
         args = ["/opt/pixi/bin/pixi", "run", "--frozen", "-e", "renderer", "python", "/tmp/av_body_runner.py",
@@ -2026,9 +2092,11 @@ def _child_start(self, cid, ch):
     self.char = cid
 
 def _child_use(self, cid):
-    """Switch to a character before a session. Only published factory characters; "" = the current teacher."""
+    """Switch to a character before a session. Only published factory characters; "" = the current teacher (on the
+    factory's card check: the teacher under test)."""
     import time
 
+    cid = cid or TEST_CID
     ch = None
     if cid:
         ch = published_character(cid)
@@ -3018,7 +3086,7 @@ class _Slot:
             for k_ in ("mt_chain", "mt_motion", "mt_still"):  # the clip-set mode (8 Dec fix: calmlive blink loop)
                 setattr(self, k_, getattr(share, k_, None))
         else:
-            self._start("", None)
+            self._start(TEST_CID, published_character(TEST_CID) if TEST_CID else None)  # TEST_CID: factory card check
 
 
 def _fwd(name):  # a multi-lesson card's slot reads / writes the card's one model child
@@ -3054,7 +3122,7 @@ class _CardSlot:
     def _use(self, cid):
         with self.card.ulock:
             others = [s_ for s_ in self.card.slots if s_ is not self and s_.busy]
-            if others and ((cid or "") != (self.card.char or "") or self.card.mode != "body"):
+            if others and ((cid or TEST_CID) != (self.card.char or "") or self.card.mode != "body"):
                 print("CARD refused", cid or "default", "while", len(others), "lesson(s) of",
                       self.card.char or "default", "run here", flush=True)
                 return None  # another teacher (or a head-only teacher, one lesson per child) while lessons run here

@@ -192,8 +192,29 @@ class BlinkTimer:
         return False
 
 
+# The whole-head warp mask of TODAY's teacher (hand-set 8 Dec in his 1100x550 HD x1.25 canvas): the default for
+# live_motion.mask {"type": "head"} and for any key a mask leaves out. Every other teacher brings his own numbers:
+# the factory's stage b (avatar-hybrid/factory/calib.py) measures them from his photo and writes them to his teacher
+# config (avatar-hybrid/teachers/<id>.json "calib.head"); teacher_mask() turns a teacher config into the full mask,
+# and modal_live passes it to the MuseTalk child as that character's live_motion.mask. teachers/default.json holds
+# these same numbers (factory/tests check that they agree), so today's live behaviour does not change.
 HEAD = {"type": "head", "x": [385, 715], "feather": 90, "chin_y": 335, "neck_y": 400, "neck_x": [470, 630],
         "neck_feather": 30, "shoulder_y": [255, 315], "center": [550, 205]}
+HEAD_KEYS = tuple(HEAD)
+
+
+def teacher_mask(teacher=None):
+    """The head mask dict of a teacher: a teacher config (dict, or the path of avatar-hybrid/teachers/<id>.json) with
+    "calib": {"head": {...}} from the factory's stage b, its keys over today's HEAD. None / no calibration = HEAD."""
+    import json
+    if isinstance(teacher, str):
+        with open(teacher, encoding="utf-8") as f:
+            teacher = json.load(f)
+    head = ((teacher or {}).get("calib") or {}).get("head") or {}
+    m = dict(HEAD)
+    m.update({k: v for k, v in head.items() if k in HEAD_KEYS and v is not None})
+    m["type"] = "head"
+    return m
 
 
 def head_mask(h, w, mask):

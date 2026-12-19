@@ -1,0 +1,30 @@
+{
+ "$comment": "The shared MuseTalk UNet (AVATAR_SHARED_MODEL_PLAN): ONE UNet trained on several teachers' talking footage, judged on a teacher it never saw. Run by .github/workflows/avatar-shared-train.yml on a push of this file (factory/shared.py). stage: dry (plan + cost, no Modal, no secrets) | prep | train | eval | all. NOT RUN YET (owner, 9 Dec: build only, no spend). Before it can run: the 3 generated faces (owner approves them), each made a factory teacher with stage 'footage' (talking footage only), and a 5th held-out face with stage 'listen' (its calmlive set, for the eval). Owner GO needed.",
+ "stage": "dry",
+ "task_cap_usd": 35.0,
+ "spent_usd": 0,
+ "app": "avatar-fac-shared",
+ "root": "/work/factory/_shared/mtft",
+ "teachers": [
+  {"id": "default", "foot": "/work/genfoot/full", "clips": ["c00", "c01", "c02", "c03", "c04", "c05", "c06", "c07", "c08", "c09", "c10", "c11", "c12", "c13", "c14"],
+   "_comment": "today's teacher: the 7 Dec generated footage (15 clips, 6.5 min), the same set his fine-tune used"},
+  {"id": "face_hijab", "foot": "/work/factory/face_hijab/foot", "clips": "qc_pass"},
+  {"id": "face_beard", "foot": "/work/factory/face_beard/foot", "clips": "qc_pass"},
+  {"id": "face_young", "foot": "/work/factory/face_young/foot", "clips": "qc_pass"}
+ ],
+ "_teachers": "clips 'qc_pass' = the clips that passed the factory's footage QC (/work/factory/<id>/footage.json). Each clip enters the data set as <id>_<clip>.",
+ "held_out": {"id": "face_new", "foot": "/work/factory/face_new/foot", "clips": ["c00", "c01"],
+              "hd_dir": "/work/livebody/hdf_face_new_calmlive125", "hd_mat": "mat_hdf_face_new_calmlive125",
+              "_comment": "the 5th face, never in train.txt: its footage stage gives 2 talking clips for the eval only, its listen stage its calmlive set"},
+ "also_eval": [
+  {"name": "today", "hd_dir": "/work/livebody/hdcalmlive125", "hd_mat": "mat_hdcalmlive125", "foot": "/work/genfoot/full", "clips": ["c12", "c13"],
+   "_comment": "today's teacher on the shared model: it must not get worse than his own fine-tune (c12 / c13 were held out of it)"}
+ ],
+ "compare": {"released": "", "per_teacher": "/work/factory/face_new/mtft/unet-face_new-s<step>.pth",
+             "_comment": "the held-out face is also rendered with the released UNet (no training) and, if made, its own per-teacher fine-tune"},
+ "train": {"cap_s": 7200, "ckpt_every_s": 1800, "shift_s": 0.08, "init_unet": "",
+           "_comment": "mt_ft.py's recipe on all teachers at once, 2 h on an H100, a checkpoint every 30 min each evaluated on the held-out face"},
+ "est_usd": {"prep": 1.2, "train": 9.0, "eval": 1.0},
+ "bar": {"speech_lse_c_min": 7.0, "mouth_lapvar_760_min": 21.0, "today_lse_c_drop_max": 0.5,
+         "_comment": "plan: shared model on the new face close to per-teacher training (lip sync 7 or more, sharp mouth), and today's teacher no worse"}
+}

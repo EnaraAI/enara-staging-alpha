@@ -1,0 +1,24 @@
+# CPU unit tests of the teacher factory (avatar-hybrid/factory/tests): photo check, calibration vs today's teacher,
+# configs, the dry plan with Modal blocked, the measures, modal_live's factory characters. No secrets, no Modal package.
+name: Avatar factory tests
+on:
+  push:
+    branches: ['claude/lms-avatar-factory', 'claude/lms-avatar-factory-*']
+    paths: ['avatar-hybrid/factory/**', 'avatar-hybrid/hyb/livemotion.py', 'avatar-hybrid/modal_live.py', 'avatar-hybrid/teachers/**', '.github/workflows/avatar-factory*.yml']
+  pull_request:
+    paths: ['avatar-hybrid/factory/**', 'avatar-hybrid/hyb/livemotion.py', 'avatar-hybrid/modal_live.py', 'avatar-hybrid/teachers/**']
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.11' }
+      - timeout-minutes: 8
+        run: |
+          timeout 300 pip install -q mediapipe==0.10.15 numpy==1.26.4 opencv-python-headless==4.10.0.84 Pillow==10.4.0 pytest==8.3.3
+          which ffmpeg || (timeout 300 sudo apt-get -qq update >/dev/null && timeout 300 sudo apt-get -qq install -y ffmpeg >/dev/null)
+      - run: GLOG_minloglevel=3 python -W ignore -m pytest avatar-hybrid/factory/tests -q -p no:cacheprovider -rs
