@@ -28,7 +28,7 @@ export interface BotInput {
 export interface Button { id: string; label: string }
 export interface BotOutput { text: string; buttons?: Button[][]; file?: { name: string; body: Buffer; mime: string } }
 
-export type Step = 'idle' | 'class_name' | 'class_list' | 'exam_class' | 'exam_kind' | 'exam_name' | 'exam_question' | 'exam_model' | 'pick_student' | 'student_class' | 'student_find';
+export type Step = 'idle' | 'class_name' | 'class_list' | 'exam_class' | 'exam_kind' | 'exam_name' | 'exam_question' | 'exam_model' | 'pick_student' | 'student_class' | 'student_find' | 'quick_question';
 
 export interface Draft {
   className?: string;
@@ -37,6 +37,8 @@ export interface Draft {
   lang?: ExamLang;
   examName?: string;
   question?: string;
+  /** Quick marking: the question the last quick papers were marked on (kept until the teacher sends another). */
+  quickQuestion?: string;
 }
 
 export interface Student { no: number; name: string }

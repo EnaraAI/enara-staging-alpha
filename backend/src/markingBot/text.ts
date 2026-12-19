@@ -1,6 +1,6 @@
 // Marking bot: what the bot says (simple Modern Standard Arabic, for teachers in Egypt and Saudi Arabia). Kept apart so an English
 // version can be added later.
-import type { Button, ClassRec, ExamRec, ResultRec } from './types';
+import type { Button, ClassRec, ExamRec, MarkOutcome, ResultRec } from './types';
 
 export const B = {
   exam: { id: 'm:exam', label: '📝 امتحان جديد' },
@@ -12,6 +12,7 @@ export const B = {
   skip: { id: 'skip', label: 'تخطٍّ' },
   cancel: { id: 'cancel', label: 'إلغاء' },
   drop: { id: 'drop', label: 'تجاهل هذه الورقة' },
+  quickNew: { id: 'q:new', label: '❓ سؤال جديد' },
 } satisfies Record<string, Button>;
 
 export const KINDS: { id: string; label: string; kind: ExamRec['kind']; lang: ExamRec['lang'] }[] = [
@@ -29,14 +30,14 @@ export const T = {
     'أهلًا بك في مصحِّح إنارا 👋',
     'أصحّح أوراق امتحانات طلابك بمُصحِّح إنارا «مشكاة» في ثوانٍ.',
     '',
-    '١. أرسل قائمة الفصل مرة واحدة.',
-    '٢. افتح امتحانًا باسمه.',
-    '٣. أرسل أوراق الطلاب: كل ورقة في رسالة، أو ملف PDF أو Word.',
+    '⚡ تصحيح سريع: أرسل الورقة (نصًّا أو ملف PDF أو Word) وفي أولها «السؤال: ...» ثم الإجابة، وتصلك الدرجة فورًا.',
+    '📝 للتنظيم: افتح فصلًا وامتحانًا باسمه لتُحفظ الدرجات لكل طالب ويصلك كشف Excel.',
     '',
     `أول ${free} ورقة مجانًا.`,
   ].join('\n'),
   help: [
     'كيف أستخدم المصحِّح؟',
+    '• ⚡ تصحيح سريع: أرسل الورقة وفي أولها «السؤال: ...» ثم الإجابة. يبقى السؤال محفوظًا للأوراق التالية حتى ترسل سؤالًا جديدًا.',
     '• «فصل جديد»: اسم الفصل ثم أسماء الطلاب، كل اسم في سطر.',
     '• «امتحان جديد»: الفصل ونوع السؤال واسم الامتحان والسؤال والإجابة النموذجية.',
     '• كل ورقة ترسلها تذهب للامتحان المفتوح فقط، ويظهر اسمه أعلى كل نتيجة.',
@@ -61,6 +62,10 @@ export const T = {
     'اكتب في أول سطر: الاسم: ... أو رقم: ...',
   ].filter(Boolean).join('\n'),
   noOpenExam: 'لا يوجد امتحان مفتوح. افتح امتحانًا أولًا ثم أرسل الأوراق.',
+  quickName: '⚡ تصحيح سريع',
+  quickAskQuestion: 'ما السؤال الذي أجاب عنه الطلاب؟ أرسل نصه مرة واحدة، وسأصحح عليه هذه الورقة والأوراق التالية.',
+  quickQuestionSaved: 'تمام، حفظت السؤال. أرسل الآن أوراق الطلاب.',
+  quickHow: 'أرسل الورقة وفي أولها «السؤال: ...» ثم الإجابة، أو افتح امتحانًا من «امتحان جديد».',
   photoSoon: 'تصحيح صور الأوراق المكتوبة بخط اليد قادم قريبًا. الآن أرسل الإجابة نصًّا، أو ملف PDF أو Word.',
   fileType: 'أقرأ الآن ملفات PDF وWord (.docx) والنص (.txt) فقط.',
   fileBig: 'الملف أكبر من ٥ ميجابايت. أرسل ملفًا أصغر.',
@@ -104,4 +109,15 @@ export function resultText(e: ExamRec, c: ClassRec | null, r: ResultRec, replace
 
 export function historyText(name: string, rows: { exam: ExamRec; r: ResultRec }[]): string {
   return [`🧑‍🎓 ${name}`, ...rows.map(({ exam, r }) => `• ${exam.name} (${exam.date}): ${r.points}/${r.max}${r.flagged ? ' ⚠️' : ''}`)].join('\n');
+}
+
+export function quickResultText(question: string, name: string, m: Extract<MarkOutcome, { status: 'ok' }>): string {
+  return [
+    `${T.quickName}${name ? ` · 👤 ${name}` : ''}`,
+    `السؤال: ${question.length > 80 ? `${question.slice(0, 80)}…` : question}`,
+    `الدرجة: ${m.points} من ${m.max}`,
+    ...m.criteria.map((x) => `• ${x.title}: ${x.points}/${x.max}${x.reason ? ` · ${x.reason}` : ''}`),
+    '• الإملاء وعلامات الترقيم: يقدّرها المعلم',
+    m.flagged ? `⚠️ تحتاج مراجعتك: ${m.flagReasons.map((f) => FLAG_TEXT[f] ?? f).join('، ')}` : '',
+  ].filter(Boolean).join('\n');
 }

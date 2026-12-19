@@ -2,17 +2,20 @@
 // once (each student gets a fixed number), opens a NAMED exam (class, question type, name, question, model answer), and every paper
 // sent goes to that open exam only, until it is closed or another is opened; every result shows the exam's name. Results are kept per
 // exam and per student number, so one student's papers in several exams never mix. Papers are typed text, PDF, Word or .txt; photos
-// get a "coming soon" (handwriting is not read yet). A paper's text is kept only while the bot waits to hear whose paper it is.
+// get a "coming soon" (handwriting is not read yet). Quick marking (owner, 19 Dec 2026): with no exam open, a paper that carries its
+// own question at the top is marked at once, with no class list or exam (the question is remembered for the next papers). A paper's text is kept only while the bot waits to hear whose paper it is.
 import type { BotDeps, BotInput, BotOutput, Button, ChatRec, ClassRec, ExamRec, PendingPaper, ResultRec, Student } from './types';
 import { matchStudent, parseRoster, pickFromReply } from './roster';
-import { MIN_WORDS_WITHOUT_NAME, splitPapers, wordCount, type Paper } from './papers';
-import { B, KINDS, T, examLine, historyText, resultText } from './text';
+import { MIN_WORDS_WITHOUT_NAME, parseQuick, quickKind, splitChunks, splitPapers, wordCount, type Paper } from './papers';
+import { B, KINDS, T, examLine, historyText, quickResultText, resultText } from './text';
 import path from 'path';
 
 export const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const FILE_TYPES = ['.pdf', '.docx', '.txt'];
 const MARK_CONCURRENCY = 3;
 const MAX_TEXT = 20_000;
+/** The pending-paper marker for quick marking (no exam). */
+const QUICK = 'quick';
 
 const say = (text: string, buttons?: Button[][]): BotOutput => (buttons ? { text, buttons } : { text });
 const rows = (buttons: Button[], perRow = 2): Button[][] => {
@@ -61,6 +64,7 @@ export async function handle(input: BotInput, deps: BotDeps): Promise<BotOutput[
   if (cmd === 'exams' || act === 'm:exams') return listExams();
   if (cmd === 'student' || act === 'm:student') return startStudent();
   if (cmd) return [say(T.unknown, menu(c, (await classes()).length > 0))];
+  if (act === 'q:new') { await set({ step: 'quick_question', draft: {} }); return [say(T.quickAskQuestion, [[B.cancel]])]; }
   if (act.startsWith('x:')) { const e = await ownExam(act.slice(2)); return e ? sheetFor(e) : [say(T.noExams)]; }
   if (act.startsWith('s:') || act === 'drop' || (c.step === 'pick_student' && !input.file && !input.photo && input.text)) return answerWhose();
 
@@ -124,6 +128,22 @@ export async function handle(input: BotInput, deps: BotDeps): Promise<BotOutput[
       if (!s) return [say(T.notInList, [[B.cancel]])];
       await set({ step: 'idle', draft: {} });
       return [say(await history(cls, s), menu(c, true))];
+    }
+    case 'quick_question': {
+      const q = ((await textOf(input)) ?? '').trim();
+      if (!q) return [say(T.quickAskQuestion, [[B.cancel]])];
+      const parsed = parseQuick(q);
+      const question = (parsed.question ?? q).slice(0, 2000);
+      await set({ step: 'idle', draft: { quickQuestion: question } });
+      const waiting = c.pending.filter((p) => p.examId === QUICK);
+      const out: BotOutput[] = [];
+      for (const p of waiting) {
+        await deps.store.removePending(key, p.id);
+        if (c.papersUsed >= deps.freePapers) { out.push(say(T.cap(deps.freePapers, deps.signupUrl))); break; }
+        out.push(await quickMark(question, p.text, p.hint));
+      }
+      c.pending = c.pending.filter((p) => p.examId !== QUICK);
+      return out.length ? out : [say(T.quickQuestionSaved)];
     }
     default:
       if (act) return [say(T.unknown, menu(c, (await classes()).length > 0))];
@@ -216,7 +236,7 @@ export async function handle(input: BotInput, deps: BotDeps): Promise<BotOutput[
 
   async function receivePapers(): Promise<BotOutput[]> {
     const exam = c.openExamId ? await ownExam(c.openExamId) : null;
-    if (!exam || exam.status !== 'open') return [say(T.noOpenExam, menu(c, (await classes()).length > 0))];
+    if (!exam || exam.status !== 'open') return quickPapers();
     const cls = await ownClass(exam.classId);
     if (!cls) return [say(T.noOpenExam)];
     let text = input.text ?? '';
@@ -258,6 +278,59 @@ export async function handle(input: BotInput, deps: BotDeps): Promise<BotOutput[
     }
     if (papers.length > batch.length) out.push(say(T.cap(deps.freePapers, deps.signupUrl)));
     return out;
+  }
+
+  // --- quick marking ---------------------------------------------------------------------------------------------------------
+  async function quickPapers(): Promise<BotOutput[]> {
+    let text = input.text ?? '';
+    if (input.file) {
+      const ext = path.extname(input.file.name).toLowerCase();
+      if (!FILE_TYPES.includes(ext)) return [say(T.fileType)];
+      if (input.file.size > MAX_FILE_BYTES) return [say(T.fileBig)];
+      const read = await deps.readText(await input.file.download(), input.file.name).catch(() => null);
+      if (read === null) return [say(T.fileType)];
+      if (!read.trim()) return [say(T.fileNoText)];
+      // A caption can carry the question for a file ("السؤال: ...").
+      text = input.text && /^\s*(?:السؤال|سؤال|question)/i.test(input.text) ? `${input.text}\n\n${read}` : read;
+    }
+    const pieces = splitChunks(text).map(parseQuick);
+    if (!pieces.length) return [say(T.quickHow)];
+    // Only a question: keep it for the papers that follow.
+    if (pieces.length === 1 && pieces[0].question && !pieces[0].answer) {
+      await set({ step: 'idle', draft: { quickQuestion: pieces[0].question } });
+      return [say(T.quickQuestionSaved)];
+    }
+    if (!input.file && pieces.length === 1 && !pieces[0].question && !pieces[0].name && wordCount(pieces[0].answer) < MIN_WORDS_WITHOUT_NAME) return [say(T.quickHow)];
+    let question = c.draft.quickQuestion;
+    const out: BotOutput[] = [];
+    const waiting: PendingPaper[] = [];
+    let used = c.papersUsed;
+    for (const p of pieces) {
+      if (p.question) question = p.question;
+      if (!p.answer.trim()) continue;
+      if (used >= deps.freePapers) { out.push(say(T.cap(deps.freePapers, deps.signupUrl))); break; }
+      if (!question) { waiting.push({ id: deps.newId(), examId: QUICK, text: p.answer.slice(0, MAX_TEXT), hint: p.name ?? '', candidates: [] }); continue; }
+      out.push(await quickMark(question, p.answer, p.name ?? ''));
+      used = c.papersUsed;
+    }
+    if (question && question !== c.draft.quickQuestion) await set({ step: c.step, draft: { ...c.draft, quickQuestion: question } });
+    if (waiting.length) {
+      await deps.store.pushPending(key, waiting);
+      c.pending.push(...waiting);
+      await set({ step: 'quick_question', draft: {} });
+      out.push(say(T.quickAskQuestion, [[B.cancel]]));
+    }
+    return out.length ? out : [say(T.quickHow)];
+  }
+
+  async function quickMark(question: string, answer: string, name: string): Promise<BotOutput> {
+    const { kind, lang } = quickKind(answer);
+    const now = deps.now();
+    const exam: ExamRec = { id: QUICK, chatKey: key, classId: '', name: T.quickName, kind, lang, date: now.toISOString().slice(0, 10), question, status: 'open', createdAt: now };
+    const mark = await deps.grader.mark(exam, answer);
+    if (mark.status !== 'ok') return say(`${T.quickName}${name ? ` · ${name}` : ''}\n${T.scorerWaking}`);
+    c.papersUsed = await deps.store.addPapersUsed(key, 1);
+    return say(quickResultText(question, name, mark), [[B.quickNew, B.exam]]);
   }
 
   async function markAndSave(exam: ExamRec, cls: ClassRec, s: Student, body: string): Promise<BotOutput> {

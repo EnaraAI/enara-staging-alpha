@@ -3,7 +3,7 @@ import request from 'supertest';
 import { describe, expect, it, beforeEach } from 'vitest';
 import { handle } from '../src/markingBot/bot';
 import { matchStudent, normName, parseRoster, pickFromReply } from '../src/markingBot/roster';
-import { fileNameId, headerId, splitPapers } from '../src/markingBot/papers';
+import { fileNameId, headerId, parseQuick, quickKind, splitPapers } from '../src/markingBot/papers';
 import { botRubric, mishkatGrader, toMark } from '../src/markingBot/grader';
 import { sheetRows, buildSheet } from '../src/markingBot/sheet';
 import { parseUpdate } from '../src/markingBot/telegram/adapter';
@@ -220,7 +220,8 @@ describe('marking bot: conversation', () => {
     expect(closed[0].file?.name).toMatch(/\.xlsx$/);
     expect(closed[0].file!.body.subarray(0, 2).toString()).toBe('PK');
     expect(store.chats.get('telegram:42')!.openExamId).toBeUndefined();
-    expect(text(await send({ text: 'رقم: 1\nالماء مهم جدا للإنسان' }))).toContain('لا يوجد امتحان مفتوح');
+    // With no exam open, a paper without a question goes to quick marking, which asks for the question first.
+    expect(text(await send({ text: 'رقم: 1\nالماء مهم جدا للإنسان والحيوان' }))).toContain('ما السؤال');
   });
 
   it('stops at the free limit and points to the free account', async () => {
@@ -312,5 +313,64 @@ describe('marking bot: Telegram', () => {
     } finally {
       process.env = env;
     }
+  });
+});
+
+describe('marking bot: quick marking (no class, no exam)', () => {
+  it('reads the question, the answer and an optional name from a paper', () => {
+    expect(parseQuick('السؤال: ما عاصمة مصر؟\nالقاهرة')).toEqual({ question: 'ما عاصمة مصر؟', answer: 'القاهرة' });
+    expect(parseQuick('الاسم: سارة\nالسؤال: اكتب عن الماء\nوأهميته\nالإجابة: الماء مهم\nجدا')).toEqual({ question: 'اكتب عن الماء وأهميته', answer: 'الماء مهم\nجدا', name: 'سارة' });
+    expect(parseQuick('السؤال: اكتب عن الماء')).toEqual({ question: 'اكتب عن الماء', answer: '' });
+    expect(quickKind('Water is life and we need it every day')).toEqual({ kind: 'short_answer', lang: 'en' });
+    expect(quickKind(Array.from({ length: 70 }, () => 'كلمة').join(' ')).kind).toBe('essay');
+  });
+
+  it('marks a paper with its question at once, with nothing set up and nothing stored', async () => {
+    const out = await send({ text: 'الاسم: سارة\nالسؤال: اكتب عن أهمية الماء\nالماء أساس الحياة ولا نستطيع العيش بدونه' });
+    expect(text(out)).toContain('⚡ تصحيح سريع · 👤 سارة');
+    expect(text(out)).toContain('السؤال: اكتب عن أهمية الماء');
+    expect(text(out)).toContain('الإملاء وعلامات الترقيم: يقدّرها المعلم');
+    expect(out[0].buttons!.flat().map((b) => b.id)).toContain('q:new');
+    expect(grader.calls[0].answer).toBe('الماء أساس الحياة ولا نستطيع العيش بدونه');
+    expect(store.results).toHaveLength(0);
+    expect(store.chats.get('telegram:42')!.papersUsed).toBe(1);
+  });
+
+  it('asks for the question once, marks the waiting paper, then reuses the question', async () => {
+    const ask = await send({ text: 'الماء أساس الحياة ولا نستطيع العيش بدونه أبدا' });
+    expect(text(ask)).toContain('ما السؤال');
+    expect(grader.calls).toHaveLength(0);
+    const done = await send({ text: 'اكتب عن أهمية الماء' });
+    expect(text(done)).toContain('الدرجة:');
+    expect(store.chats.get('telegram:42')!.pending).toHaveLength(0);
+    const next = await send(file('paper.docx', 'الماء مهم جدا للزراعة والصناعة'));
+    expect(text(next)).toContain('السؤال: اكتب عن أهمية الماء');
+    expect(grader.calls).toHaveLength(2);
+  });
+
+  it('a question alone is kept for the next papers; the "new question" button replaces it; a caption can carry it', async () => {
+    expect(text(await send({ text: 'السؤال: صف رحلة مدرسية' }))).toContain('حفظت السؤال');
+    await send({ text: 'ذهبنا إلى حديقة الحيوان وكان يوما جميلا ممتعا' });
+    expect(text(await send({ action: 'q:new' }))).toContain('ما السؤال');
+    await send({ text: 'اكتب عن الماء' });
+    const out = await send(file('a.txt', 'الماء سر الحياة على الأرض', 'السؤال: ما فائدة الماء؟'));
+    expect(text(out)).toContain('السؤال: ما فائدة الماء؟');
+  });
+
+  it('several papers in one file, each marked; the free limit still applies', async () => {
+    deps.freePapers = 2;
+    const out = await send(file('class.txt', 'السؤال: اكتب عن الماء\nالاسم: سارة\nالماء مهم\n-----\nالاسم: عمر\nالماء حياة\n-----\nالاسم: منى\nالماء نعمة'));
+    expect(grader.calls).toHaveLength(2);
+    expect(text(out)).toContain('👤 عمر');
+    expect(text(out)).toContain('انتهت أوراقك المجانية (2)');
+  });
+
+  it('short chit-chat is not marked, and an open exam still takes the papers', async () => {
+    expect(text(await send({ text: 'شكرا' }))).toContain('السؤال: ...');
+    expect(grader.calls).toHaveLength(0);
+    await setupClassAndExam();
+    const out = await send({ text: 'رقم: 2\nالماء مهم جدا للإنسان والحيوان' });
+    expect(text(out)).toContain('📝 تعبير نوفمبر');
+    expect(store.results).toHaveLength(1);
   });
 });
