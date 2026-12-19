@@ -117,7 +117,7 @@ export async function enaraUiSession(browser: import('@playwright/test').Browser
   const page = await context.newPage();
   page.on('pageerror', (e) => console.log(`[pageerror enara ${key}]`, String(e).slice(0, 500)));
   // ENARA's first-visit product tour (not under test) opens over the page: skip it.
-  await page.addLocatorHandler(page.getByRole('button', { name: 'Skip tour' }), async (b) => { await b.click(); });
+  await page.addLocatorHandler(page.getByRole('button', { name: /Skip tour|تخطّي الجولة/ }), async (b) => { await b.click(); });
   await page.goto(`${ENARA}/`);
   await page.locator('#si-email').fill(seedEmail(key));
   await page.locator('#si-pass').fill(secrets.enaraPassword);

@@ -14,7 +14,7 @@ async function openSpeakingExam(page: import('@playwright/test').Page, cmid: num
   const start = f.getByRole('button', { name: /^(Start speaking exam|Continue|Start another attempt)$/ });
   const micTest = f.getByRole('button', { name: 'Test microphone' });
   try {
-    const skip = f.getByRole('button', { name: 'Skip tour' });
+    const skip = f.getByRole('button', { name: /Skip tour|تخطّي الجولة/ });
     await skip.waitFor({ state: 'visible', timeout: 4_000 }).then(() => skip.click(), () => undefined);
     await expect(start.or(micTest).first()).toBeVisible({ timeout: 60_000 });
     if (await start.first().isVisible()) await start.first().click();

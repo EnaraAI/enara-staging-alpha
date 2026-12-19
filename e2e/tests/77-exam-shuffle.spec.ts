@@ -37,7 +37,7 @@ async function student(browser: Browser, key: string): Promise<{ context: Browse
   const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1366, height: 900 }, deviceScaleFactor: 1 });
   const page = await context.newPage();
   page.on('pageerror', (e) => console.log(`[pageerror enara ${key}]`, String(e).slice(0, 500)));
-  await page.addLocatorHandler(page.getByRole('button', { name: 'Skip tour' }), async (b) => { await b.click(); });
+  await page.addLocatorHandler(page.getByRole('button', { name: /Skip tour|تخطّي الجولة/ }), async (b) => { await b.click(); });
   await page.goto(`${ENARA}/`);
   await page.locator('#si-email').fill(seedEmail(key));
   await page.locator('#si-pass').fill(secrets.enaraPassword);
@@ -98,7 +98,7 @@ test.describe.serial('77 · a different order for each student: grading unchange
     const { page, context } = await enaraUiSession(browser, 'teacher.a2');
     await page.goto(`${ENARA}/?page=class-assignments&class=${CLASS}`);
     await expect(page.getByRole('heading', { name: 'Class assignments' })).toBeVisible();
-    const skip = page.getByRole('button', { name: 'Skip tour' });
+    const skip = page.getByRole('button', { name: /Skip tour|تخطّي الجولة/ });
     if (await skip.waitFor({ state: 'visible', timeout: 4_000 }).then(() => true, () => false)) await skip.click().catch(() => { /* the handler closed it */ });
     await expect(skip).toHaveCount(0);
     await page.getByRole('button', { name: 'New assignment' }).click();

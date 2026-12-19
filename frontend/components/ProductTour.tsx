@@ -4,6 +4,7 @@ import { completeTour, getSessionUser } from '../services/apiService';
 import { EnaraMark } from './brand/EnaraLogo';
 import { saDemoTourActive } from './saDemoTour/steps';
 import { guideTourActive, guideTourEnabled, startGuideTour } from './guideTour/steps';
+import { InterestGrid, LangButton, PICK_MAX, PICK_MIN, PICKER_TEXT, PickerHint, loadMyInterests, saveMyInterests, useLearnerLang, type InterestsState } from './InterestPicker';
 
 // Product tour for new accounts, by account level. Each step points at a real
 // menu item (data-tour="<page id>"); a step whose item isn't on the page (the
@@ -11,8 +12,11 @@ import { guideTourActive, guideTourEnabled, startGuideTour } from './guideTour/s
 // step whose item is hidden (e.g. the phone menu is closed) is shown centred.
 // Starts by itself once for new accounts (tourPending from sign-in); anyone
 // can replay it from the Tour button in the top bar.
+// Learners: the second step is the interest picker (owner go, 19 Dec 2026; docs/lms/INTEREST_PICKER.md), in the
+// learner's screen language; it is passed over while the learnerProfile switch is off.
 
-type Step = { target?: string; title: string; body: string };
+type Step = { target?: string; title: string; body: string; kind?: 'interests' };
+const INTERESTS_STEP: Step = { kind: 'interests', title: '', body: '' };
 
 const WELCOME = (who: string): Step => ({
   title: 'Welcome to ENARA',
@@ -23,6 +27,7 @@ const REPLAY: Step = { target: 'tour-button', title: 'Replay any time', body: 'T
 const STEPS: Record<string, Step[]> = {
   student: [
     WELCOME('your learning space'),
+    INTERESTS_STEP,
     { target: 'dashboard', title: 'Home', body: 'Your next lesson, what is due soon and your next steps, based on your own work.' },
     { target: 'courses', title: 'My learning', body: 'Your courses and lessons. Every lesson has an AI tutor beside it that explains step by step and adapts to how you learn. You can also talk to it face to face in a live call.' },
     { target: 'progress', title: 'My progress', body: 'How you are doing on each skill, and what to do next.' },
@@ -90,6 +95,16 @@ export const ProductTour: React.FC = () => {
   const [i, setI] = useState(0);
   const [rect, setRect] = useState<DOMRect | null>(null);
   const cardRef = useRef<HTMLDivElement>(null);
+  // The interest picker step: the learner's interests (null: switch off or not a learner), their picks, saving.
+  const [interests, setInterests] = useState<InterestsState | null>(null);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState(false);
+  const [lang, toggleLang] = useLearnerLang();
+  const loadInterests = useCallback(() => {
+    if ((getSessionUser()?.role ?? 'student') !== 'student') return;
+    loadMyInterests(true).then((s) => { setInterests(s); setPicked(s?.chosen ?? []); setSaveError(false); });
+  }, []);
 
   const begin = useCallback(() => {
     // The guide accounts (components/guideTour): their own tour of every page, started here instead (Tour / Help & tour buttons).
@@ -100,16 +115,17 @@ export const ProductTour: React.FC = () => {
     // All the role's steps; which ones show is decided as the tour goes, so a
     // menu item that loads a moment later still gets its step.
     setI(0);
+    loadInterests();
     setSteps(STEPS[role] ?? STEPS.student);
-  }, []);
+  }, [loadInterests]);
 
   useEffect(() => {
     window.addEventListener(START_EVENT, begin);
     // New accounts: once, after the page has drawn its menus.
     let t: number | undefined;
-    if (getSessionUser()?.tourPending) t = window.setTimeout(begin, 1200);
+    if (getSessionUser()?.tourPending) { loadInterests(); t = window.setTimeout(begin, 1200); }
     return () => { window.removeEventListener(START_EVENT, begin); if (t) window.clearTimeout(t); };
-  }, [begin]);
+  }, [begin, loadInterests]);
 
   const step = steps?.[i];
   const place = useCallback(() => {
@@ -127,28 +143,29 @@ export const ProductTour: React.FC = () => {
   useEffect(() => { cardRef.current?.focus(); }, [i, steps]);
 
   const finish = useCallback(() => { setSteps(null); void completeTour(); }, []);
-  // A step is available when it has no target or its menu item is on the page.
-  const avail = (s: Step) => !s.target || !!find(s.target);
+  // A step is available when it has no target or its menu item is on the page; the picker, when the learner has interests to pick.
+  const avail = (s: Step) => (s.kind === 'interests' ? !!interests : !s.target || !!find(s.target));
   const next = useCallback(() => {
     if (!steps) return;
     let j = i + 1; while (j < steps.length && !avail(steps[j])) j++;
     if (j >= steps.length) finish(); else setI(j);
-  }, [steps, i, finish]);
+  }, [steps, i, finish, interests]);
   const back = useCallback(() => {
     if (!steps) return;
     let j = i - 1; while (j > 0 && !avail(steps[j])) j--;
     setI(Math.max(0, j));
-  }, [steps, i]);
+  }, [steps, i, interests]);
   useEffect(() => {
     if (!steps) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') finish();
+      if (steps[i]?.kind === 'interests') return; // the picker moves on with its own buttons
       if (e.key === 'ArrowRight') next();
       if (e.key === 'ArrowLeft') back();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [steps, next, back, finish]);
+  }, [steps, i, next, back, finish]);
 
   if (!steps || !step) return null;
   const shown = steps.filter(avail);
@@ -164,6 +181,45 @@ export const ProductTour: React.FC = () => {
     else style = { left: Math.min(Math.max(16, rect.left), window.innerWidth - W - 16), top: Math.max(16, rect.top - 230) };
   }
   const last = !steps.slice(i + 1).some(avail);
+
+  if (step.kind === 'interests' && interests) {
+    const t = PICKER_TEXT[lang];
+    const ok = picked.length >= PICK_MIN && picked.length <= PICK_MAX;
+    const save = async () => {
+      setSaving(true); setSaveError(false);
+      try { await saveMyInterests(picked); setInterests({ ...interests, chosen: picked }); next(); } catch { setSaveError(true); } finally { setSaving(false); }
+    };
+    return (
+      <div className="fixed inset-0 z-[200] flex items-center justify-center p-3 bg-[#071530]/55" aria-live="polite">
+        <div ref={cardRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="tour-title" dir={lang === 'ar' ? 'rtl' : 'ltr'} lang={lang}
+          data-testid="tour-interests" className="w-full max-w-[560px] max-h-[94vh] overflow-y-auto bg-white rounded-2xl shadow-2xl p-5 outline-none">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <EnaraMark className="w-6 h-6 text-[#071530]" />
+              <span className="text-xs font-semibold text-slate-500">{t.step(pos + 1, shown.length)}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <LangButton lang={lang} onToggle={toggleLang} />
+              <button onClick={finish} aria-label={t.closeTour} className="p-1 -m-1 text-slate-400 hover:text-slate-700"><X size={18} /></button>
+            </div>
+          </div>
+          <h2 id="tour-title" className="mt-3 text-lg font-bold text-slate-900">{t.title}</h2>
+          <p className="mt-1 mb-3 text-sm text-slate-600 leading-relaxed">{t.body}</p>
+          <InterestGrid lang={lang} options={interests.options} chosen={picked} onChange={(v) => { setPicked(v); setSaveError(false); }} />
+          <PickerHint lang={lang} n={picked.length} />
+          {saveError && <p role="alert" className="mt-2 text-sm text-red-700">{t.error}</p>}
+          <div className="mt-4 flex items-center justify-between gap-2">
+            <button onClick={finish} className="text-sm font-semibold text-slate-500 hover:text-slate-800">{t.skipTour}</button>
+            <div className="flex gap-2">
+              <button onClick={next} data-testid="interests-not-now" className="px-3 py-2 text-sm font-semibold rounded-lg border border-slate-200 text-slate-700 hover:bg-slate-50">{t.notNow}</button>
+              <button onClick={save} disabled={!ok || saving} data-testid="interests-save"
+                className="px-4 py-2 text-sm font-semibold rounded-lg bg-[#0056D2] text-white hover:bg-[#0049b3] disabled:opacity-40 disabled:cursor-not-allowed">{saving ? t.saving : t.save}</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="fixed inset-0 z-[200]" aria-live="polite">

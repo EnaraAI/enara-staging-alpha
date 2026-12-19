@@ -58,7 +58,9 @@ weak on a fresh objective, gets 10 of 10 typed answers right, leaving the page a
 flag (reason, the model's facts, the 2 confirmation questions planned, the questions by number, the context from the same test)
 and marks it "طبيعي", then sees the page in English; the director, at phone width, sees the whole school and marks it "يحتاج
 متابعة"; the science teacher sees no flag and cannot review it; the learner and a parent get 403, and the learner's app has no
-link).
+link), …, 91 learner interest picker (`docs/lms/INTEREST_PICKER.md`: the tour's grid of icon cards in Arabic at phone width, 3 to 5
+picks, Save, "Not now"; English from the account menu's "My interests"; the school admin reads them, a teacher and another learner
+cannot write them).
 
 ## CI
 

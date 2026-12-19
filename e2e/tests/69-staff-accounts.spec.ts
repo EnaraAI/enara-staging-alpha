@@ -75,7 +75,7 @@ test.describe.serial('69 · School admin makes teacher and academic manager acco
 
     const am = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1366, height: 900 }, deviceScaleFactor: 1 });
     const p = await am.newPage();
-    await p.addLocatorHandler(p.getByRole('button', { name: 'Skip tour' }), async (b) => { await b.click(); });
+    await p.addLocatorHandler(p.getByRole('button', { name: /Skip tour|تخطّي الجولة/ }), async (b) => { await b.click(); });
     await p.goto(`${ENARA}/`);
     await p.locator('#si-email').fill(amEmail);
     await p.locator('#si-pass').fill(st.amPassword);

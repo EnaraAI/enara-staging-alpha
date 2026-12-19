@@ -27,7 +27,7 @@ export async function moodleSession(browser: Browser, user: MoodleUser, opts: { 
   page.on('pageerror', (e) => console.log(`[pageerror ${user}]`, String(e).slice(0, 500)));
   // ENARA's first-visit product tour opens over the page after a moment: skip it
   // whenever it gets in the way (inside Moodle's activity frame).
-  await page.addLocatorHandler(page.frameLocator('#contentframe').getByRole('button', { name: 'Skip tour' }), async (b) => { await b.click(); });
+  await page.addLocatorHandler(page.frameLocator('#contentframe').getByRole('button', { name: /Skip tour|تخطّي الجولة/ }), async (b) => { await b.click(); });
   await page.goto(`${MOODLE}/my/`);
   if (/login\/index\.php/.test(page.url())) {
     // Signs in with the context's own HTTP client (same cookie jar as the

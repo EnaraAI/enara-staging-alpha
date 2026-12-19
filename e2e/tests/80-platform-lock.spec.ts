@@ -61,7 +61,7 @@ async function appPage(browser: Browser, email: string, role: 'admin' | 'student
   }, [s.token, JSON.stringify(s.user), role] as const);
   const page = await context.newPage();
   page.on('pageerror', (e) => console.log('[pageerror platform lock]', String(e).slice(0, 400)));
-  await page.addLocatorHandler(page.getByRole('button', { name: 'Skip tour' }), async (b) => { await b.click().catch(() => undefined); });
+  await page.addLocatorHandler(page.getByRole('button', { name: /Skip tour|تخطّي الجولة/ }), async (b) => { await b.click().catch(() => undefined); });
   await page.goto(`${ENARA}/`);
   return page;
 }

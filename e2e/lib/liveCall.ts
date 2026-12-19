@@ -43,7 +43,7 @@ export async function liveCallSession(browser: Browser, opts: { features?: Recor
   page.on('pageerror', (e) => console.log('[pageerror live call]', String(e).slice(0, 500)));
   // ENARA's first-visit product tour is not under test. It can open under the call's modal (where a click can't reach
   // it), so it is skipped with a click event sent straight to its button.
-  await page.addLocatorHandler(page.getByRole('button', { name: 'Skip tour' }), async (b) => { await b.dispatchEvent('click'); });
+  await page.addLocatorHandler(page.getByRole('button', { name: /Skip tour|تخطّي الجولة/ }), async (b) => { await b.dispatchEvent('click'); });
   // Straight to the services (no relay), which are all faked below.
   await context.addInitScript(() => { try { localStorage.setItem('enara.relay', 'off'); } catch { /* storage blocked */ } });
 
@@ -112,7 +112,7 @@ export async function liveCallSession(browser: Browser, opts: { features?: Recor
   });
   await page.reload();
   // If the tour still starts (it opens 1.2 s after the page), skip it now, before anything else opens.
-  const tour = page.getByRole('button', { name: 'Skip tour' });
+  const tour = page.getByRole('button', { name: /Skip tour|تخطّي الجولة/ });
   if (await tour.waitFor({ state: 'visible', timeout: 4000 }).then(() => true, () => false)) await tour.dispatchEvent('click');
   return call;
 }

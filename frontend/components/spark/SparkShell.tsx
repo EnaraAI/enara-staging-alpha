@@ -3,10 +3,11 @@
 // switch is 'spark' (services/uiDesign.ts); the pages inside are the same pages the classic design shows.
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { nameInitials } from '../../services/initials';
-import { Compass, LayoutTemplate, LogOut, Menu, Search, X } from 'lucide-react';
+import { Compass, Heart, LayoutTemplate, LogOut, Menu, Search, X } from 'lucide-react';
 import { EnaraLogo } from '../brand/EnaraLogo';
 import { useSchoolBrand } from '../brand/SchoolLogo';
 import { ProductTour, startTour } from '../ProductTour';
+import { InterestsDialog, openInterests, useInterestsAvailable } from '../InterestPicker';
 import { setUiDesign } from '../../services/uiDesign';
 import { matchNav, type NavGroup } from './navGroups';
 import './spark.css';
@@ -31,14 +32,16 @@ function useSparkFonts() {
 export interface ShellText {
   mainMenu: string; openMenu: string; closeMenu: string; helpTour: string; search: string; searchLabel: string;
   notifications: string; classic: string; signOut: string; yourSchool: string;
+  /** Learners: opens the interest picker (docs/lms/INTEREST_PICKER.md). */
+  myInterests: string;
 }
 const EN: ShellText = {
   mainMenu: 'Main menu', openMenu: 'Open menu', closeMenu: 'Close menu', helpTour: 'Help & tour', search: 'Search or jump to…',
-  searchLabel: 'Search or jump to a page', notifications: 'Notifications', classic: 'Back to the classic design', signOut: 'Sign out', yourSchool: 'Your school',
+  searchLabel: 'Search or jump to a page', notifications: 'Notifications', classic: 'Back to the classic design', signOut: 'Sign out', yourSchool: 'Your school', myInterests: 'My interests',
 };
 export const SHELL_TEXT_AR: ShellText = {
   mainMenu: 'القائمة الرئيسية', openMenu: 'فتح القائمة', closeMenu: 'إغلاق القائمة', helpTour: 'المساعدة والجولة', search: 'ابحث أو انتقل إلى…',
-  searchLabel: 'ابحث أو انتقل إلى صفحة', notifications: 'الإشعارات', classic: 'العودة إلى التصميم الكلاسيكي', signOut: 'تسجيل الخروج', yourSchool: 'مدرستك',
+  searchLabel: 'ابحث أو انتقل إلى صفحة', notifications: 'الإشعارات', classic: 'العودة إلى التصميم الكلاسيكي', signOut: 'تسجيل الخروج', yourSchool: 'مدرستك', myInterests: 'اهتماماتي',
 };
 
 const initials = nameInitials;
@@ -68,6 +71,7 @@ export const SparkShell: React.FC<SparkShellProps> = ({
   groups, active, onNavigate, userName, roleLabel, scope = 'school', onLogout, banner, aside, dir = 'ltr', text = EN, showTour = true, children,
 }) => {
   const t = text;
+  const interestsOn = useInterestsAvailable(scope === 'student');
   useSparkFonts();
   const brand = useSchoolBrand();
   const [sideOpen, setSideOpen] = useState(false);
@@ -166,6 +170,7 @@ export const SparkShell: React.FC<SparkShellProps> = ({
             )}
           </div>
           {showTour && <ProductTour />}
+          {scope === 'student' && <InterestsDialog />}
           <div className="sp-me">
             <button type="button" onClick={() => setMenuOpen((o) => !o)} aria-haspopup="menu" aria-expanded={menuOpen} data-tour="guide-account">
               <span className="sp-avatar">{initials(userName)}</span>
@@ -173,6 +178,11 @@ export const SparkShell: React.FC<SparkShellProps> = ({
             </button>
             {menuOpen && (
               <div className="sp-menu" role="menu">
+                {interestsOn && (
+                  <button type="button" role="menuitem" data-testid="menu-interests" onClick={() => { setMenuOpen(false); openInterests(); }}>
+                    <Heart size={16} /> {t.myInterests}
+                  </button>
+                )}
                 <button type="button" role="menuitem" data-testid="design-classic" onClick={() => { setMenuOpen(false); setUiDesign('classic'); }}>
                   <LayoutTemplate size={16} /> {t.classic}
                 </button>

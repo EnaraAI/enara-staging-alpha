@@ -59,7 +59,7 @@ async function teacherPage(browser: Browser, lang: 'ar' | 'en'): Promise<Page> {
   }, [s.token, JSON.stringify(s.user), lang] as const);
   const page = await context.newPage();
   page.on('pageerror', (e) => console.log('[pageerror similarity]', String(e).slice(0, 400)));
-  await page.addLocatorHandler(page.getByRole('button', { name: 'Skip tour' }), async (b) => { await b.click(); });
+  await page.addLocatorHandler(page.getByRole('button', { name: /Skip tour|تخطّي الجولة/ }), async (b) => { await b.click(); });
   await page.goto(`${ENARA}/`);
   return page;
 }
