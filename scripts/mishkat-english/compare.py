@@ -1,4 +1,5 @@
 # English essay test, scoring (numbers only): Mishkat r3 and Claude against the teachers' marks.
+# Paid run started 19 Dec 2026 after a clean dry run (run 50486308474: 300 requests, checksums OK).
 # ELLIPSE: four criteria on ENARA's 0-2 scale, mapped from the 1-5 trait scores as in every earlier ENARA ELLIPSE run
 # (<=2.5 -> 0, 3-3.5 -> 1, >=4 -> 2; grammar = mean(Grammar, Syntax); vocabulary = mean(Vocabulary, Phraseology); organisation = Cohesion;
 # mechanics = Conventions). Human-human = rater 1 vs rater 2, each mapped the same way. ASAP 2.0: holistic 1-6 -> 0-2 (<=2, 3-4, >=5).
