@@ -21,8 +21,10 @@ import { SparkPageHeader } from '../components/spark/Cards';
 import { useUiDesign } from '../services/useUiDesign';
 import { MessageContent } from '../components/MessageContent';
 import { TutorThinking, TutorImage, TutorVisualFrame, TutorSuggestions, TutorReactionBadge, asTutorReaction, langOf } from '../components/tutor/TutorMotion';
-import { ReadAloudButton } from '../components/AccessibilityStudent';
-import { speechLangFor } from '../services/accessibility';
+import { LessonPictures, ReadAloudButton, SymbolBoard, picturesForReading } from '../components/AccessibilityStudent';
+import { speechLangFor, useA11y } from '../services/accessibility';
+import { startReading } from '../services/enaraReader';
+import { useVoiceHandlers, type VoiceHandlers } from '../services/voiceCommands';
 import {
   PlayCircle,
   Lock,
@@ -401,6 +403,59 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId, onConte
     ]);
   };
 
+  // Accessibility week 2 (docs/accessibility/WEEK2_NOTES.md): what voice commands do on this page (set by the teacher:
+  // voiceCommands), the lesson as read aloud (with its picture descriptions when pictureDescriptions is on), and the symbol board.
+  const a11y = useA11y();
+  const lessonReadText = (): string => {
+    if (!selectedLesson) return '';
+    const quiz = (selectedLesson.quiz?.questions ?? []).map((q, i) => `${i + 1}. ${q.text} ${q.options.map((o, j) => `${j + 1}: ${o}.`).join(' ')}`);
+    return [selectedLesson.title, selectedModule?.explanation, selectedLesson.content, ...picturesForReading(selectedLesson.pictures, !!a11y?.pictureDescriptions), ...quiz]
+      .filter(Boolean).map((t) => String(t).trim().replace(/([^.!?؟])$/, '$1.')).join('\n');
+  };
+  const dictationRef = useRef('');
+  const voiceRef = useRef<VoiceHandlers>({});
+  voiceRef.current = {
+    next: () => {
+      if (!selectedCourse || !selectedLesson) return false;
+      const ordered = selectedCourse.modules.flatMap((m) => m.lessons.map((l) => ({ module: m, lesson: l })));
+      const n = ordered[ordered.findIndex((x) => x.lesson.id === selectedLesson.id) + 1];
+      if (!n || n.lesson.status === 'locked') return false;
+      handleStartLesson(n.module, n.lesson);
+      return true;
+    },
+    back: () => {
+      if (!selectedCourse || !selectedLesson) return false;
+      const ordered = selectedCourse.modules.flatMap((m) => m.lessons.map((l) => ({ module: m, lesson: l })));
+      const i = ordered.findIndex((x) => x.lesson.id === selectedLesson.id);
+      if (i <= 0) return false;
+      handleStartLesson(ordered[i - 1].module, ordered[i - 1].lesson);
+      return true;
+    },
+    read: () => (view === 'lesson' ? startReading(lessonReadText()) : false),
+    choose: (n: number) => {
+      const q = (selectedLesson?.quiz?.questions ?? []).find((x) => quizAnswers[x.id] === undefined);
+      if (!q || quizSubmitted || n > q.options.length) return false;
+      setQuizAnswers((prev) => ({ ...prev, [q.id]: n - 1 }));
+      return true;
+    },
+    answer: () => {
+      if (view !== 'lesson') return null;
+      setIsTutorMinimized(false);
+      dictationRef.current = '';
+      return {
+        append: (t: string) => { dictationRef.current = `${dictationRef.current} ${t}`.trim(); setInputText(dictationRef.current); },
+        submit: () => { const t = dictationRef.current.trim(); dictationRef.current = ''; if (t) void handleSendMessage(t); },
+      };
+    },
+  };
+  useVoiceHandlers({
+    next: () => voiceRef.current.next?.(),
+    back: () => voiceRef.current.back?.(),
+    read: () => voiceRef.current.read?.(),
+    choose: (n) => voiceRef.current.choose?.(n),
+    answer: () => voiceRef.current.answer?.() ?? null,
+  }, []);
+
   const calculateOverallProgress = (course: Course) => {
     if (!course || !course.modules || course.modules.length === 0) return 0;
     const totalLessons = course.modules.reduce((acc, m) => acc + (m?.lessonsCount || 0), 0);
@@ -764,6 +819,8 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId, onConte
               </button>
             )}
           </div>
+          {/* Accessibility week 2: the symbol board (set by the teacher) sends its sentence to the tutor. */}
+          <SymbolBoard onSend={(t) => void handleSendMessage(t)} sendLabel={{ en: 'Send to tutor', ar: 'أرسل للمعلّم' }} maxHeight="max-h-64" />
           <div className="flex items-end gap-2">
             <label htmlFor="tutor-input" className="sr-only">Message the AI tutor</label>
             <textarea
@@ -896,14 +953,14 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId, onConte
               </div>
             </div>
           ) : (
-            <article className="max-w-3xl mx-auto px-4 sm:px-8 py-6 sm:py-8">
+            <article className="max-w-3xl mx-auto px-4 sm:px-8 py-6 sm:py-8" data-a11y-read-main>
               <p className="text-sm text-slate-600 mb-1">
                 Lesson {selectedLesson.order}
                 {selectedLesson.duration ? ` · ${selectedLesson.duration}` : ''}
                 {selectedModule?.title ? ` · ${selectedModule.title}` : ''}
               </p>
               <h1 className="text-2xl sm:text-3xl font-bold text-slate-900 leading-tight mb-6">{selectedLesson.title}</h1>
-              <div className="-mt-4 mb-4"><ReadAloudButton text={() => [selectedLesson.title, selectedModule?.explanation, selectedLesson.content].filter(Boolean).join('. ')} /></div>
+              <div className="-mt-4 mb-4"><ReadAloudButton text={() => (a11y?.enaraVoice ? lessonReadText() : [selectedLesson.title, selectedModule?.explanation, selectedLesson.content, ...picturesForReading(selectedLesson.pictures, !!a11y?.pictureDescriptions)].filter(Boolean).join('. '))} /></div>
 
               {selectedLesson.videoUrl && (
                 <div className="mb-8">
@@ -945,6 +1002,9 @@ export const CoursePage: React.FC<CoursePageProps> = ({ initialCourseId, onConte
                   <p>In this lesson, we dive deep into the core concepts of {selectedLesson.title}. Use the AI tutor if you need any clarification or extra practice problems.</p>
                 )}
               </div>
+
+              {/* Accessibility week 2: the lesson's pictures, each with its description as alt text. */}
+              <LessonPictures pictures={selectedLesson.pictures} />
 
               {selectedLesson.quiz && (
                 <section className="mb-8 border border-[#e5e7eb] rounded-lg p-5 sm:p-6">

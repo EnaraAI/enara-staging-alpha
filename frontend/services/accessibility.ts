@@ -16,20 +16,26 @@ export interface A11ySettings {
   typeInsteadOfSpeaking: boolean;
   extraWaitSeconds: WaitSeconds;
   noPronunciationMarks: boolean;
+  // Week 2 (docs/accessibility/WEEK2_NOTES.md).
+  enaraVoice: boolean;
+  pictureDescriptions: boolean;
+  voiceCommands: boolean;
+  symbolBoard: boolean;
 }
 export const TEXT_SIZES: TextSize[] = [100, 150, 200];
 export const WAIT_SECONDS: WaitSeconds[] = [0, 3, 6];
 export const NO_SETTINGS: A11ySettings = {
   textSize: 100, highContrast: false, reduceMotion: false, readAloud: false, captionsDefault: false,
   visualAlerts: false, typeInsteadOfSpeaking: false, extraWaitSeconds: 0, noPronunciationMarks: false,
+  enaraVoice: false, pictureDescriptions: false, voiceCommands: false, symbolBoard: false,
 };
 
 export type PresetId = 'sight' | 'hearing' | 'speech';
 /** Shortcuts on the staff page: each fills its fields (the rest stay as they are). */
 export const PRESETS: Record<PresetId, { en: string; ar: string; fill: Partial<A11ySettings> }> = {
-  sight: { en: 'Sight', ar: 'البصر', fill: { textSize: 200, highContrast: true, reduceMotion: true, readAloud: true } },
+  sight: { en: 'Sight', ar: 'البصر', fill: { textSize: 200, highContrast: true, reduceMotion: true, readAloud: true, enaraVoice: true, pictureDescriptions: true, voiceCommands: true } },
   hearing: { en: 'Hearing', ar: 'السمع', fill: { captionsDefault: true, visualAlerts: true } },
-  speech: { en: 'Speech', ar: 'النطق', fill: { typeInsteadOfSpeaking: true, extraWaitSeconds: 6, noPronunciationMarks: true } },
+  speech: { en: 'Speech', ar: 'النطق', fill: { typeInsteadOfSpeaking: true, extraWaitSeconds: 6, noPronunciationMarks: true, symbolBoard: true } },
 };
 
 export function applyPreset(current: A11ySettings, preset: PresetId): A11ySettings {
@@ -46,6 +52,11 @@ export const A11Y_FIELDS: { key: Exclude<keyof A11ySettings, 'textSize' | 'extra
   { key: 'visualAlerts', en: 'Visual alerts in live calls', ar: 'تنبيهات مرئية في الحصة المباشرة' },
   { key: 'typeInsteadOfSpeaking', en: 'Type instead of speaking', ar: 'الكتابة بدل الكلام' },
   { key: 'noPronunciationMarks', en: 'No pronunciation marks', ar: 'بدون درجات للنطق' },
+  // Week 2.
+  { key: 'enaraVoice', en: "Read aloud in ENARA's voice (highlighted, sentence by sentence)", ar: 'القراءة بصوت إنارة (جملة جملة مع التظليل)' },
+  { key: 'pictureDescriptions', en: 'Picture descriptions shown and read aloud', ar: 'وصف الصور معروض ومقروء' },
+  { key: 'voiceCommands', en: 'Voice commands (move and answer by voice)', ar: 'أوامر صوتية (التنقل والإجابة بالصوت)' },
+  { key: 'symbolBoard', en: 'Symbol board (answer by tapping symbols)', ar: 'لوحة الرموز (الإجابة بلمس الرموز)' },
 ];
 
 /** A short line of what is on, in both languages. */
@@ -195,3 +206,24 @@ export const saveStudentAccessibility = (id: string, settings: A11ySettings | nu
   apiRequest<{ id: string; settings: A11ySettings | null }>('PUT', `/api/accessibility/students/${encodeURIComponent(id)}`, { settings });
 export const saveClassAccessibility = (id: string, settings: A11ySettings | null) =>
   apiRequest<{ id: string; settings: A11ySettings | null }>('PUT', `/api/accessibility/classes/${encodeURIComponent(id)}`, { settings });
+
+// ---- Week 2: lesson pictures and their descriptions (staff; GET/POST/PUT/DELETE /api/accessibility/pictures...).
+export interface StaffPicture { id: string; chapterId: string; url: string; description: string; source: '' | 'teacher' | 'ai'; missing: boolean; aiDrafted: boolean }
+export interface PicturesOverview {
+  canEdit: boolean;
+  /** The picture-reading model is configured (else teachers write every description). */
+  aiAvailable: boolean;
+  /** Pictures with no description, in every class in reach. */
+  missing: number;
+  classes: { id: string; name: string; curriculumId: string; lessons: { id: string; title: string; pictures: StaffPicture[] }[] }[];
+}
+export const fetchLessonPictures = () => apiRequest<PicturesOverview>('GET', '/api/accessibility/pictures');
+export function addLessonPicture(classId: string, lessonId: string, file: File, description: string) {
+  const form = new FormData();
+  form.append('picture', file);
+  if (description.trim()) form.append('description', description.trim());
+  return apiRequest<StaffPicture>('POST', `/api/accessibility/classes/${encodeURIComponent(classId)}/lessons/${encodeURIComponent(lessonId)}/pictures`, form);
+}
+export const savePictureDescription = (id: string, description: string) => apiRequest<StaffPicture>('PUT', `/api/accessibility/pictures/${encodeURIComponent(id)}`, { description });
+export const draftPictureDescription = (id: string, lang: 'ar' | 'en') => apiRequest<StaffPicture>('POST', `/api/accessibility/pictures/${encodeURIComponent(id)}/draft`, { lang });
+export const removeLessonPicture = (id: string) => apiRequest<void>('DELETE', `/api/accessibility/pictures/${encodeURIComponent(id)}`);

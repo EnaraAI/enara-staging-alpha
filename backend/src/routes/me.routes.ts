@@ -8,6 +8,7 @@ import { listMyEvents, recordMyEvent } from '../controllers/learningEvents.contr
 import { answerReviewItem, getNextSteps, listReviews } from '../controllers/meProactive.controller';
 import { getMyTutorFace, setMyTutorFace } from '../controllers/tutorFaces.controller';
 import { getMyAccessibility } from '../controllers/accessibility.controller';
+import { speakForMe, warmMySpeech } from '../controllers/accessibilityWeek2.controller';
 import { uploadMyPhoto } from '../controllers/studentPhoto.controller';
 import { photoUpload } from '../utils/uploadSecurity';
 import { authMiddleware, requireStudent } from '../middleware/auth.middleware';
@@ -107,6 +108,9 @@ router.get('/', getMe);
 router.put('/ui-language', setMyUiLanguage);
 // Accessibility week 1: the settings a teacher or the director set for this student, read only (LMS_ACCESSIBILITY_ENABLED; 404 while off).
 router.get('/accessibility', getMyAccessibility);
+// Accessibility week 2: read aloud in ENARA's voice (one sentence at a time, cached; 404 while the switch is off, 403 when the setting is off).
+router.post('/accessibility/speech', speakForMe);
+router.post('/accessibility/speech/warm', warmMySpeech);
 router.post('/photo', photoUpload.single('photo'), uploadMyPhoto);
 router.get('/dashboard', getDashboard);
 router.post('/study-plans', createStudyPlan);

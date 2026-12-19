@@ -229,7 +229,8 @@ services:
       # Guide accounts' tour, as on lms-test (deploy/lms-test.flags.json; docs/lms/GUIDE_TOUR.md): only guide.student@, guide.teacher@ and
       # guide.admin@school.enara.app. Scenario 84 writes them (run-guide, with the full-seed school when it is missing).
       LMS_GUIDE_TOUR: "true"
-      # Accessibility week 1, as on lms-test (deploy/lms-test.flags.json; docs/accessibility/WEEK1_NOTES.md). Scenario 85.
+      # Accessibility weeks 1 and 2, as on lms-test (deploy/lms-test.flags.json; docs/accessibility/WEEK1_NOTES.md, WEEK2_NOTES.md).
+      # Scenarios 85 and 91. No voice service and no picture-reading model here: the server says so (503).
       LMS_ACCESSIBILITY_ENABLED: "true"
       # Saudi pack PR 9: AI runs for the demo school while AI_PAUSED is set (no model in this stack: drafts fall back to the template).
       AI_UNPAUSED_SCHOOLS: "SA-RIYADH-DEMO:5"
