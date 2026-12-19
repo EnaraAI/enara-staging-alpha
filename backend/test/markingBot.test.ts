@@ -219,17 +219,15 @@ describe('marking bot: conversation', () => {
     await setupClassAndExam();
     const out = await send(file('class.txt', 'رقم: 1\nالماء\n-----\nرقم: 2\nUNSURE الماء'));
     expect(out).toHaveLength(2);
-    // An unsure paper gets no score (owner, 19 Dec 2026), only the reason; it is not counted against the free papers.
-    expect(text(out[1] ? [out[1]] : [])).toContain('⏸️ لم أضع درجة لهذه الورقة: المصحِّح غير متأكد');
-    expect(text([out[1]])).not.toContain('الدرجة');
-    expect(store.chats.get('telegram:42')!.papersUsed).toBe(1);
+    // Every paper gets its mark (owner, 19 Dec 2026); an unsure one carries a note for the teacher.
+    expect(text([out[1]])).toContain('الدرجة');
+    expect(text([out[1]])).toContain('⚠️ تحتاج مراجعتك: المصحِّح غير متأكد');
     expect(text(await send({ photo: true }))).toContain('قادم قريبًا');
     expect(text(await send(file('scan.png', 'x')))).toContain('PDF');
     const named = await send(file('منى خالد.txt', 'الماء سر الحياة'));
     expect(text(named)).toContain('👤 4. منى خالد');
     const closed = await send({ action: 'm:close' });
-    expect(text(closed)).toContain('صُحِّحت 2 من 4');
-    expect(text(closed)).toContain('و1 ورقة تحتاج تصحيحك');
+    expect(text(closed)).toContain('صُحِّحت 3 من 4');
     expect(closed[0].file?.name).toMatch(/\.xlsx$/);
     expect(closed[0].file!.body.subarray(0, 2).toString()).toBe('PK');
     expect(store.chats.get('telegram:42')!.openExamId).toBeUndefined();
@@ -432,31 +430,13 @@ describe('marking bot: the owner\'s live test (19 Dec 2026)', () => {
   });
   const essay = (words: number) => Array.from({ length: words }, (_, i) => (i % 7 ? 'التواصل' : 'الهاتف')).join(' ');
 
-  it('an unsure full-marks reply (paper 6: 240 words, human 13/32) shows no score', async () => {
+  it('every paper gets its mark, a long or unsure one too, with a note for the teacher', async () => {
     grader.mark = probe([0.91, 0.56, 0.59, 0.68]);
     await setupClassAndExam();
-    const out = text(await send({ text: `الاسم: سارة محمد\n${essay(240)}` }));
-    expect(out).toContain('⏸️ لم أضع درجة');
-    expect(out).toContain('المصحِّح غير متأكد');
-    expect(out).not.toMatch(/الدرجة|8 من 8|2\/2/);
-    expect(store.results[0]).toMatchObject({ held: true, points: 0, criteria: [] });
-  });
-
-  it('a sure full-marks reply on a long essay (paper 7: 638 words, human 29/32) shows no score either', async () => {
-    grader.mark = probe([1, 0.89, 0.99, 0.98]);
-    await setupClassAndExam();
     const out = text(await send({ text: `الاسم: سارة محمد\n${essay(638)}` }));
-    expect(out).toContain('المقال أطول من ٢٥٠ كلمة');
-    expect(out).not.toContain('الدرجة');
-    const closed = await send({ action: 'm:close' });
-    expect(text(closed)).toContain('صُحِّحت 0 من 4');
-    expect(store.chats.get('telegram:42')!.papersUsed).toBe(0);
-  });
-
-  it('a confident reply on a short answer still shows its score', async () => {
-    grader.mark = probe([0.99, 0.9, 0.9, 0.9]);
-    await setupClassAndExam();
-    expect(text(await send({ text: `الاسم: سارة محمد\n${essay(120)}` }))).toContain('الدرجة: 8 من 8');
+    expect(out).toContain('الدرجة: 8 من 8');
+    expect(out).toContain('المصحِّح غير متأكد');
+    expect(store.chats.get('telegram:42')!.papersUsed).toBe(1);
   });
 
   it('an album of 8 files (one sent twice) runs one at a time, with no error message and each paper once in order', async () => {

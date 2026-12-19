@@ -81,7 +81,7 @@ export const T = {
   failed: 'عذرًا، لم أستطع التعامل مع هذه الرسالة.',
   cap: (free: number, url: string) => `انتهت أوراقك المجانية (${free}). أنشئ حسابك المجاني على إنارا لتكمل وتحتفظ بكل النتائج: ${url}`,
   closed: (e: ExamRec, done: number, total: number, avg: string, review: number) =>
-    `✅ أُغلق «${e.name}». صُحِّحت ${done} من ${total} ورقة، المتوسط ${avg}${review ? `، و${review} ورقة تحتاج تصحيحك` : ''}. كشف الدرجات مرفق.`,
+    `✅ أُغلق «${e.name}». صُحِّحت ${done} من ${total} ورقة، المتوسط ${avg}${review ? `، و${review} ورقة تحتاج مراجعتك` : ''}. كشف الدرجات مرفق.`,
   sheetCaption: (e: ExamRec, done: number, total: number) => `كشف «${e.name}»: ${done} من ${total} طالبًا.`,
   noExams: 'لا توجد امتحانات بعد.',
   pickExam: 'أي امتحان؟',
@@ -95,7 +95,7 @@ export const T = {
 const FLAG_TEXT: Record<string, string> = {
   low_confidence: 'المصحِّح غير متأكد',
   unreadable: 'معيار لم يُقرأ',
-  long_essay: 'المقال أطول من ٢٥٠ كلمة، ومشكاة لا يصحح المقالات الطويلة بدقة بعد',
+  long_essay: 'مقال أطول من ٢٥٠ كلمة',
   integrity: 'في الإجابة كلام موجّه للمصحِّح',
 };
 

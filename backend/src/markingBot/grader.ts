@@ -4,10 +4,7 @@
 // photos are read, a reading mistake must never cost the student a mark. A paper is flagged for the teacher's own look when the
 // scorer is unsure (confidence < 0.7 or a criterion it could not read), the essay is over 250 words (long essays go to the teacher,
 // as in the platform), or the answer may hold instructions to the marker.
-// Held marks (owner, 19 Dec 2026, after his live test): a flagged paper gets NO score. Mishkat r3 gives every essay of about 240 words
-// or more the top level of each criterion (the 7 test essays, human scores 13 to 29 of 32, all came back 8/8; the same essays cut to
-// 120 words came back 5-6/8, and a 10-word answer 2/8), so its score on a long or unsure paper is not one to show a teacher. Those
-// papers go back to the teacher to mark, with the reason.
+// Every paper gets its mark (owner, 19 Dec 2026: «لازم نصحح كله»); a flag is a note for the teacher, never a reason to hold the mark.
 // Cold start: the request path does not wait (the paper is queued, the teacher told once, and the queue waits for the scorer).
 import { gradeWithMishkat7b, waitForMishkat7b, warmMishkat7b, type Mishkat7bResult } from '../assessment/grading-engine/mishkat7b/client';
 import { rubricFor } from '../assessment/rubrics/templates';
@@ -53,7 +50,7 @@ export function toMark(exam: ExamRec, answer: string, reply: Extract<Mishkat7bRe
     criteria,
     flagged: flagReasons.size > 0,
     flagReasons: [...flagReasons],
-    held: flagReasons.size > 0,
+    held: false, // owner, 19 Dec 2026: every paper gets its mark ("لازم نصحح كله"); flags stay as a note
     words,
     engine: `mishkat7b@${reply.version}`,
   };

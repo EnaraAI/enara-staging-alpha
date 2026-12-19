@@ -189,7 +189,7 @@ export async function handle(input: BotInput, deps: BotDeps): Promise<BotOutput[
     const results = await deps.store.resultsForExam(e.id);
     const scored = results.filter((r) => !r.held);
     const avg = scored.length ? `${(scored.reduce((n, r) => n + r.points, 0) / scored.length).toFixed(1)} من ${scored[0].max}` : '-';
-    const out = say(T.closed(e, scored.length, cls?.students.length ?? results.length, avg, results.length - scored.length), menu(c, true));
+    const out = say(T.closed(e, scored.length, cls?.students.length ?? results.length, avg, results.filter((r) => r.flagged).length), menu(c, true));
     return cls ? [{ ...out, file: await sheetFile(e, cls, results) }] : [out];
   }
 
