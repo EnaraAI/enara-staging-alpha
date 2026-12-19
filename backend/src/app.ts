@@ -67,6 +67,7 @@ import { guideTourRoutes } from './guideTour/gate';
 import { examIntegrityRoutes } from './examIntegrity/routes';
 import examIntegrityJobRoutes from './examIntegrity/mishkat/jobs.routes';
 import multiClassRoutes from './routes/multiClass.routes';
+import markingBotRoutes from './markingBot/telegram/routes';
 import { ltiRouter, wellKnownRouter } from './integrations/lms/routes';
 import { lmsAdminRouter, lmsConfigProblemRouter } from './integrations/lms/admin/routes';
 import { pickerRouter } from './integrations/lms/admin/pickerRoutes';
@@ -422,6 +423,7 @@ export function createApp() {
   app.use('/api/bus', busSupervisorRoutes); // Live bus map: the supervisor's phone (SCHOOL_APP_BUS_LIVE_ENABLED; 404 while off)
   app.use('/api/parents', parentsRoutes);
   app.use('/api/multi-class', multiClassRoutes);
+  app.use('/api/marking-bot', markingBotRoutes); // Marking bot for teachers on Telegram (LMS_MARKING_BOT_ENABLED + Telegram secrets; 404 while off; docs/marking-bot)
   // Test-deployment maintenance: 404 unless switched on AND pointed at the test cluster (maintenance/routes.ts).
   // A short-lived session for one seed learner (automated checks): its own guard, test cluster or isolated staging (maintenance/testSession.ts).
   app.use('/api/maintenance/test-session', maintenanceTestSession);
