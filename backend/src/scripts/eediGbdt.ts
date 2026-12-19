@@ -56,7 +56,7 @@ export function scoreStats(ps: ArrayLike<number>): { mean: number; mad: number; 
 // ------------------------------------------------------------------------------------------------ binning
 
 /** Per-feature cut points (at most maxBins - 1 of them) from quantiles of a seeded row sample. */
-export function makeBinEdges(X: Float32Array, n: number, F: number, maxBins: number, seed: number): Float32Array[] {
+export function makeBinEdges(X: Float32Array, n: number, F: number, maxBins: number, seed: number, stride = F): Float32Array[] {
   const sampleN = Math.min(n, 200_000);
   const r = rng32(seed);
   const idx = new Int32Array(sampleN);
@@ -64,7 +64,7 @@ export function makeBinEdges(X: Float32Array, n: number, F: number, maxBins: num
   const edges: Float32Array[] = [];
   const col = new Float32Array(sampleN);
   for (let f = 0; f < F; f += 1) {
-    for (let i = 0; i < sampleN; i += 1) col[i] = X[idx[i] * F + f];
+    for (let i = 0; i < sampleN; i += 1) col[i] = X[idx[i] * stride + f];
     col.sort();
     const cuts: number[] = [];
     for (let b = 1; b < maxBins; b += 1) {
@@ -85,9 +85,9 @@ function binOf(e: Float32Array, x: number): number {
   return lo;
 }
 
-export function binMatrix(X: Float32Array, n: number, F: number, edges: Float32Array[]): Uint8Array {
+export function binMatrix(X: Float32Array, n: number, F: number, edges: Float32Array[], stride = F): Uint8Array {
   const B = new Uint8Array(n * F);
-  for (let i = 0; i < n; i += 1) for (let f = 0; f < F; f += 1) B[i * F + f] = binOf(edges[f], X[i * F + f]);
+  for (let i = 0; i < n; i += 1) for (let f = 0; f < F; f += 1) B[i * F + f] = binOf(edges[f], X[i * stride + f]);
   return B;
 }
 
@@ -106,6 +106,10 @@ export interface GbdtOpts {
   bagging: number; // share of training rows per tree
   patience: number; // early stopping rounds
   seed: number;
+  /** Row width of X and valid.X when it is wider than F (the model uses the first F columns of each row). Default F. */
+  stride?: number;
+  /** Stop adding trees after this many seconds (keeps the best round so far). Default: no limit. */
+  maxSeconds?: number;
 }
 
 /** A fitted model. Trees are stored flat: node arrays, leaf when feat = -1. */
@@ -154,8 +158,9 @@ function quantileOf(a: ArrayLike<number>, n: number, q: number): number {
  */
 export function fitGbdt(X: Float32Array, y: Float32Array, n: number, F: number, valid: { X: Float32Array; y: Float32Array; n: number }, o: GbdtOpts, log: (m: string) => void): Gbdt {
   const t0 = Date.now();
-  const edges = makeBinEdges(X, n, F, o.maxBins, o.seed);
-  const Bm = binMatrix(X, n, F, edges);
+  const S = o.stride ?? F;
+  const edges = makeBinEdges(X, n, F, o.maxBins, o.seed, S);
+  const Bm = binMatrix(X, n, F, edges, S);
   const NB = o.maxBins;
   const r = rng32(o.seed + 1);
   // Base score.
@@ -254,18 +259,19 @@ export function fitGbdt(X: Float32Array, y: Float32Array, n: number, F: number, 
     const one: Gbdt = { ...model, base: 0, feat: [tree.feat], thr: [tree.thr], left: [tree.left], right: [tree.right], value: [tree.value] };
     let tl = 0;
     for (let i = 0; i < n; i += 1) {
-      let k = 0; const off = i * F;
+      let k = 0; const off = i * S;
       while (tree.feat[k] >= 0) { const f = tree.feat[k]; k = X[off + f] <= tree.thr[k] ? tree.left[k] : tree.right[k]; }
       F_[i] += tree.value[k];
       tl += lossValue(o.loss, y[i], F_[i]);
     }
     let vl = 0;
-    for (let i = 0; i < valid.n; i += 1) { Fv[i] += gbdtRaw(one, valid.X, i * F); vl += lossValue(o.loss, valid.y[i], Fv[i]); }
+    for (let i = 0; i < valid.n; i += 1) { Fv[i] += gbdtRaw(one, valid.X, i * S); vl += lossValue(o.loss, valid.y[i], Fv[i]); }
     tl /= n; vl /= Math.max(1, valid.n);
     model.trainLoss.push(tl); model.validLoss.push(vl);
     if (vl < best - 1e-7) { best = vl; bestRound = round + 1; }
     if ((round + 1) % 25 === 0 || round === 0) log(`gbdt ${o.loss.kind}${o.loss.kind === 'quantile' ? ` ${o.loss.alpha}` : ''}: round ${round + 1}, train ${tl.toFixed(4)}, valid ${vl.toFixed(4)} (${((Date.now() - t0) / 1000).toFixed(0)}s)`);
     if (round + 1 - bestRound >= o.patience) break;
+    if (o.maxSeconds && (Date.now() - t0) / 1000 > o.maxSeconds) { log(`gbdt: time cap ${o.maxSeconds}s reached at round ${round + 1}`); break; }
   }
   // Keep the trees up to the best validation round.
   for (const k of ['feat', 'thr', 'left', 'right', 'value'] as const) (model[k] as unknown[]).length = bestRound;

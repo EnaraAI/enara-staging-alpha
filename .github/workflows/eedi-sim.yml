@@ -9,6 +9,10 @@
 # for long assignments; if its download or step fails, the job goes on without that section. Range fix (eediRange.ts): fits a
 # shared per-assessment shift (sigma by history) and residual quantiles for the 80% score range on held-out training students,
 # compares them with the old independent range, and puts the live model's sigma table in eedi_gbdt_model.json (rangeShift).
+# Improvements (eediBoost.ts; report section "Improvements"): ability ratings, decayed accuracies and an ability-adjusted question
+# easiness as features, a small search over tree settings, direct test-score models for quizzes and built tests, and for
+# ASSISTments its richer columns (hints, attempts, first-response time), 5-fold cross-fitted trees and a direct assignment model;
+# old models stay in the tables. About 25-30 more minutes than before (well inside the 90-minute job limit).
 # Data is never committed.
 # Runs on a push to claude/tutor-lms-eedi-sim that changes the script or this file, or by hand (workflow_dispatch).
 name: eedi-sim
@@ -21,6 +25,7 @@ on:
       - 'backend/src/scripts/eediGbdt.ts'
       - 'backend/src/scripts/assistSim.ts'
       - 'backend/src/scripts/eediRange.ts'
+      - 'backend/src/scripts/eediBoost.ts'
       - '.github/workflows/eedi-sim.yml'
   workflow_dispatch:
     inputs:
